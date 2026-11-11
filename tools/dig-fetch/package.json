@@ -1,0 +1,18 @@
+{
+  "name": "dig-fetch",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Playwright fetch queue for the Dirt Is Good research",
+  "type": "module",
+  "main": "dig-fetch.mjs",
+  "scripts": {
+    "start": "node dig-fetch.mjs",
+    "setup": "node dig-fetch.mjs --setup"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "playwright": "^1.56.0"
+  }
+}
