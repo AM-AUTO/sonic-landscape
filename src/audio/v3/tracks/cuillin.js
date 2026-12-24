@@ -78,7 +78,7 @@ export default {
     peak: { pad: 1, pad2: 1, bright: 1, bass: ['funk2', 'funk1'], drums: ['shine', 'shine2'], fills: ['fill1', 'fill2', 'fill3'], comp: 'stab2', counter: true, theme: 'full', double: 12, fx: { size: 2.6, delay: '3/16', fb: 0.42, crunch: 0.45 }, trim: -1.5 },
     runout: { pad: 0.7, pad2: 0.6, bright: 0.4, bass: ['clip'], drums: ['clip'], theme: 'fragment', fx: { size: 5, delay: '3/16', fb: 0.5, crunch: 0.2 }, trim: -8 },
   },
-  a: { midi: 69, voice: 'fm', patch: 'bell', every: 1, step: 14, len: 5, vel: 0.34 },
+  a: { midi: 69, voice: 'fm', patch: 'bell', every: 1, step: 14, len: 7, vel: 0.46 },
   layers: {
     crag: { kind: 'edit' },
     cairn: { kind: 'kit', drums: ['clip2', 'funk1'] },

@@ -6,6 +6,8 @@ import { Rng } from '../../core/rng.js';
 import { Rig, CHANNELS } from './rig.js';
 import { Sequencer } from './sequencer.js';
 import { Pieces, ORCHESTRA } from './pieces.js';
+import { Ground } from './ground.js';
+import { Outro } from './outro.js';
 import { ALBUM, TRACKS } from './tracks/index.js';
 import { melody, fold, ladder } from './notation.js';
 
@@ -15,13 +17,13 @@ const fin = (v, d) => (Number.isFinite(v) ? v : d);
 
 /** per-track balance: channel gain multipliers (measured from renders), tape bed levels */
 export const MIX = Object.freeze({
-  corryvreckan: { level: 1, tape: { hiss: 0.3, crackle: 0.32, wow: 0.55 } },
+  corryvreckan: { level: 1, gains: { lead: 1.4 }, tape: { hiss: 0.3, crackle: 0.32, wow: 0.55 } },
   cruachan:     { level: 0.84, gains: { comp: 1.7, drums: 0.92, bass: 0.85, lead: 1.1 }, tape: { hiss: 0.08, crackle: 0.04, wow: 0.05 } },
   lyon:         { level: 1, tape: { hiss: 0.16, crackle: 0.12, wow: 0.2 } },
   rannoch:      { level: 1, gains: { comp: 1.4, bass: 0.9 }, tape: { hiss: 0.14, crackle: 0.22, wow: 0.18 } },
-  cairngorm:    { level: 1, tape: { hiss: 0.2, crackle: 0, wow: 0.1 } },
+  cairngorm:    { level: 1, gains: { lead: 1.9, pad: 0.85 }, tape: { hiss: 0.2, crackle: 0, wow: 0.1 } },
   coe:          { level: 1, bright: 0.1, tape: { hiss: 0.08, crackle: 0.16, wow: 0.08 } },
-  cuillin:      { level: 0.84, gains: { lead: 1.9, drums: 0.85, bass: 0.7, comp: 1.3, acid: 1.2 }, bright: 0.25, tape: { hiss: 0.05, crackle: 0.03, wow: 0.04 } },
+  cuillin:      { level: 0.84, gains: { lead: 1.9, drums: 0.85, bass: 0.8, comp: 1.3, acid: 1.2 }, bright: 0.25, tape: { hiss: 0.05, crackle: 0.03, wow: 0.04 } },
   nevis:        { level: 0.89, tape: { hiss: 0.24, crackle: 0.3, wow: 0.35 } },
 });
 
@@ -42,12 +44,17 @@ export function kitsFor(track) {
 const trackOf = (levelDef) => ALBUM.find((t) => t.id === levelDef.id) || ALBUM[((levelDef.index | 0) % 8 + 8) % 8];
 const breathe = () => new Promise((r) => setTimeout(r, 0));    // only ever used to bake between frames, never to play
 
+/** master level under the user's volume: keeps busy passages near -15 dBFS RMS and peaks well under -1 */
+const HEADROOM = 0.95 * 0.89;
+
 export class Score {
   constructor(engine, { voices, seed = 1 } = {}) {
     this.engine = engine; this.ctx = engine.ctx; this.seed = seed >>> 0;
     this.rig = new Rig(engine, voices, { seed: this.seed });
     this.logList = [];
     this.pieces = new Pieces(this.rig, { log: (e) => this.log(e), hush: (a, b) => this.hush(a, b) });
+    this.ground = new Ground(this.rig, { log: (e) => this.log(e) });
+    this.outro = new Outro(this);
     this.seq = null; this.levelId = null; this.level = null; this.track = null;
     this.visits = 0; this.volume = 1; this.lastNow = 0; this.energy = 0;
     this.offline = typeof this.ctx.startRendering === 'function';
@@ -86,6 +93,11 @@ export class Score {
   log(e) {
     this.logList.push(e);
     if (this.logList.length > 3000) this.logList.splice(0, 500);
+  }
+
+  setVolume(v) {
+    this.volume = Math.max(0, Math.min(1.5, Number.isFinite(v) ? v : 1));
+    if (!this.lifted) this.engine.fx.master.setGain(this.volume * HEADROOM);
   }
 
   // ------------------------------------------------------------------ levels
@@ -148,6 +160,8 @@ export class Score {
     });
     this.seq.start(t0);
     this.pieces.setTrack(track, this.seq);
+    this.ground.reset(track, this.seq);
+    this.outro.reset();
     // the kits are baked: build their players now, not in the middle of a bar
     for (const k of kitsFor(track)) this.rig.kit(k.kit, k.bpm);
     this.ahead = null;
@@ -157,7 +171,7 @@ export class Score {
     this.gateOpen = false; this.complete = false; this.lifted = false;
     this.cover = null; this.dir = 1; this.airSince = null;
     this.rig.gains = {}; this.rig.cuts = {};
-    this.engine.fx.master.setGain(this.volume * 0.95, now);
+    this.engine.fx.master.setGain(this.volume * HEADROOM, now);
     this.log({ t: t0, kind: 'track', id: track.id, bpm: track.bpm });
   }
 
@@ -210,6 +224,7 @@ export class Score {
     const target = clamp((speed - 1) / 8, 0, 1);
     this.energy += (target - this.energy) * (1 - Math.exp(-dt / (target > this.energy ? 0.5 : 2)));
     seq.energy = this.energy;
+    const playback = state.playback && state.playback.sample ? state.playback : null;
     seq.stillT = fin(p.still, speed < 0.3 ? 1 : 0);
     seq.air = !!p.airborne;
 
@@ -225,10 +240,16 @@ export class Score {
     seq.gateOpen = this.gateOpen; seq.complete = this.complete;
     seq.bend = this.magnet(state);
 
-    this.pieces.near = this.nearest(state);
+    this.pieces.near = playback ? null : this.nearest(state);
+    if (playback) {
+      const s = playback.sample;
+      this.energy = clamp((fin(s.speed, 0) - 1) / 8, 0, 1);
+      seq.energy = this.energy; seq.stillT = 0; seq.air = false;
+      this.outro.frame(playback, now);
+    } else this.outro.end();
     seq.schedule(now);
     this.pieces.update(state, now);
-    if (!this.lifted) this.continuous(state, now);
+    if (!this.lifted) this.continuous(playback ? this.replayed(state, playback.sample) : state, now);
     this.warmAhead();
   }
 
@@ -241,6 +262,8 @@ export class Score {
       case 'hit': this.clank(ev, t); this.pieces.hit(ev, t); break;
       case 'gesture': this.pieces.gesture(ev, t); break;
       case 'skim': this.pieces.skim(ev, t); break;
+      case 'cross': if (!this.complete) this.ground.cross(ev, now); break;
+      case 'zone': if (!this.complete) this.ground.zone(ev, now); break;
       case 'sink': this.rig.riser(t, 0.9, { f0: 2600, f1: 90, gain: 0.3, q: 3 }); this.rig.sub(t + 0.9, this.pieces.root(), 0.8, 0.5); break;
       case 'float': this.rig.riser(t, 0.7, { f0: 120, f1: 1400, gain: 0.14, q: 3 }); break;
       case 'poi': {
@@ -267,6 +290,18 @@ export class Score {
       }
       default: break;
     }
+  }
+
+  /** during the record the stylus reads the recorded journey instead of the stone (which has stopped) */
+  replayed(state, s) {
+    const spin = typeof s.spin === 'number' ? s.spin : s.spin && s.spin.rate;
+    return {
+      ...state,
+      player: {
+        x: s.x, y: s.y, elevation: s.elev ?? s.elevation, speed: fin(s.speed, 3), still: 0, vz: s.vz, cover: s.cover, slip: s.slip, airborne: false,
+        spin: { rate: 1.8 * fin(spin, fin(s.speed, 3) / 0.55) }, racing: true,
+      },
+    };
   }
 
   kit() { return this.track.kit ? this.rig.kit(this.track.kit, this.seq.bpm) : null; }
@@ -370,7 +405,7 @@ export class Score {
   /** a composed silence: the whole record stops between a and b */
   hush(a, b) {
     const m = this.engine.fx.master;
-    this.rig.safe(() => { m.setGain(0, Math.max(a, this.ctx.currentTime)); m.setGain(this.volume * 0.95, Math.max(b - 0.012, this.ctx.currentTime + 0.01)); });
+    this.rig.safe(() => { m.setGain(0, Math.max(a, this.ctx.currentTime)); m.setGain(this.volume * HEADROOM, Math.max(b - 0.012, this.ctx.currentTime + 0.01)); });
   }
 
   // ------------------------------------------------------------------ continuous controls
@@ -397,12 +432,13 @@ export class Score {
     lv('lead', trim * (solo ? 1.15 : strip ? 0.7 : 1), 0.2);
     lv('comp', trim * (solo || strip ? 0 : 1), strip ? 0.6 : 0.15);
     lv('acid', trim * (solo || strip ? 0 : 1) * (air ? 0.6 : 1), strip ? 0.6 : 0.1);
-    lv('kitp', strip ? 0 : trim, 0.2);
+    lv('kitp', strip ? 0 : Math.max(0.75, trim), 0.2);   // the small events stay up front, even while wandering
     lv('piece', mix.level, 0.3);
     lv('piece2', mix.level, 0.3);
     // the stylus sits under the music and comes to the front as the stone gets going
     // the stone is not part of the arrangement: it follows the section level only gently
-    const front = (0.38 + 0.4 * s * s + 0.18 * s) * (solo ? 0.15 : 1) * (strip ? 0.45 : 1) * Math.pow(trim, 0.35);
+    // on the record the journey itself is the lead voice
+    const front = p.racing ? 1.5 : (0.38 + 0.4 * s * s + 0.18 * s) * (solo ? 0.15 : 1) * (strip ? 0.45 : 1) * Math.pow(trim, 0.35);
     lv('harm', front, 0.15);
     lv('ground', front, 0.15);
 

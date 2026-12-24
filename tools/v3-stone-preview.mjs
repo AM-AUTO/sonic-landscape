@@ -42,6 +42,7 @@ function state(o) {
     spin: { x: -vy/.55, y: vx/.55, rate: o.rate ?? Math.hypot(vx,vy)/.55 }, resting: !!o.resting };
   const tod = o.tod ?? .35;
   return { world: w, level: w.level, t: clock, player, timeOfDay: tod, phase: dayPhase(tod), events: [], proximity: [],
+    awake: (o.awake || []).map(id => ({ poiId: id, type: w.pois.find(q=>q.id===id).type, t: 0 })),
     resonance: (o.awake || []).map(id => ({ poiId: id, type: w.pois.find(q=>q.id===id).type, strength: .8 })),
     chainProgress: w.gate.chain.map((type,i) => ({ type, resonating: i < (o.lit||0), remaining: 60, nearest: { x: w.gate.x, y: w.gate.y, dist: 40 } })),
     gateOpen: !!o.gateOpen, knowledge: o.knowledge || {}, discovered: [], trail: [], gesture: o.gesture || null };
@@ -112,6 +113,25 @@ window.P = {
   screen(name) { level(0); const s = state({ poi: 'cairn', lit: 1, gateOpen: name === 'complete' }); fresh(); for (let i = 0; i < 40; i++) { clock += 1/60; draw(s, { screen: name }); } audit(); return full(3); },
   perf(li_, o) { level(li_); fresh(); const rot = [1,0,0,0,1,0,0,0,1]; const ts = []; for (let k = 0; k < 260; k++) { clock += 1/60; rotateMatrix(rot,0,1,0,.25); const s = state({ x: w.spawn.x + k*.15, y: w.spawn.y+20, vx: 9, rot, ...o }); if (k % 12 === 0) R.flashContour(Math.floor(s.player.elevation/w.contourInterval), 0, 1); const a = performance.now(); draw(s, { clock: { beat: k/30 } }); if (k > 60) ts.push(performance.now()-a); } ts.sort((a,b)=>a-b); return { avg: ts.reduce((a,b)=>a+b,0)/ts.length, p95: ts[Math.floor(ts.length*.95)] }; },
 };
+/** a mock recorder: a looping run across the sheet with marks at the POIs it passes */
+function mockRec(i) {
+  const W = level(i); const pts = [W.spawn, ...W.pois.slice(0, 6).map(q => ({ x: q.x, y: q.y })), { x: W.gate.x, y: W.gate.y }];
+  const samples = [], marks = []; let t = 0;
+  for (let k = 0; k + 1 < pts.length; k++) { const a = pts[k], b = pts[k+1], L = Math.hypot(b.x-a.x, b.y-a.y), n = Math.max(2, L/1.2|0);
+    for (let j = 0; j < n; j++) { const f = j/n, sw = Math.sin(f*Math.PI) * (k%2?1:-1) * L*.22, nx = -(b.y-a.y)/L, ny = (b.x-a.x)/L;
+      samples.push({ t: t += .1, x: Math.max(4, Math.min(W.size-5, a.x+(b.x-a.x)*f+nx*sw)), y: Math.max(4, Math.min(W.size-5, a.y+(b.y-a.y)*f+ny*sw)), speed: 8 }); }
+    marks.push({ t, x: b.x, y: b.y, kind: k + 2 === pts.length ? 'gate' : 'poi', type: k + 2 === pts.length ? 'gate' : 'poi' }); }
+  return { samples, marks };
+}
+const routeOf = (rec) => ({ points: rec.samples.filter((_, i) => i % 6 === 0).map(p => [Math.round(p.x), Math.round(p.y)]), marks: rec.marks.map(m => ({ x: Math.round(m.x), y: Math.round(m.y), type: m.type })) });
+Object.assign(window.P, {
+  record(i, u) { const rec = mockRec(i); fresh(); const s = state({}); const k = Math.min(rec.samples.length-1, Math.floor(u*rec.samples.length)); clock += .1; R.draw(s, { screen: 'record', time: clock, record: { u, seconds: 14, sample: rec.samples[k], rec } }); audit(); return full(3); },
+  album(u) { const routes = {}; for (let i = 0; i < 8; i++) routes[LEVELS[i].id] = routeOf(mockRec(i)); level(7); const s = state({}); for (let k = 0; k < 12; k++) { clock += .3; R.draw(s, { screen: 'record', time: clock, progress: { routes }, record: { u, seconds: 28, album: true } }); } audit(); return full(3); },
+  select() { const routes = { [LEVELS[0].id]: routeOf(mockRec(0)) }; level(0); clock += 1; const ui = { screen: 'select', time: clock, selected: 0, unlocked: 3, completed: [LEVELS[0].id], progress: { routes, completed: [LEVELS[0].id] }, levels: LEVELS }; R.draw(null, ui); R.draw(null, ui); audit(); return full(3); },
+  place(li_, o) { level(li_); const q = o.poi != null ? w.pois.find(p => p.type === o.poi) : null; if (o.wake) o.awake = [q.id]; if (o.gate) { o.x = w.gate.x + (o.gx || 0); o.y = w.gate.y + (o.gy || 0); o.gateOpen = true; }
+    if (o.gest) o.gesture = { poiId: q.id, type: o.poi, kind: q.gesture, progress: .5, primed: true, need: 7, have: 4.6 };
+    fresh(); for (let k = 0; k < (o.n || 130); k++) { clock += 1/60; draw(state(o), { clock: { beat: 4 + k/40 } }); } audit(); return full(o.sc || 3); },
+});
 window.ready = true;
 </script>`;
 
@@ -129,6 +149,12 @@ if (sel('levels')) for (let i = 0; i < 8; i++) { await save(`level-${i + 1}-day`
 if (sel('fx')) for (const n of ['groove', 'snow', 'water', 'gate', 'gatenight', 'tear']) await save('fx-' + n, `P.fx('${n}')`);
 if (sel('hud')) for (const n of ['prompt', 'north', 'banner', 'rest']) await save('hud-' + n, `P.hud('${n}')`);
 if (sel('screens')) for (const n of ['map', 'complete', 'pause']) await save('screen-' + n, `P.screen('${n}')`);
+if (sel('record')) { for (const [i, u] of [[0, 0.3], [6, 0.62], [0, 1], [5, 0.8]]) await save(`record-${i + 1}-${Math.round(u * 100)}`, `P.record(${i},${u})`); for (const u of [0.55, 1]) await save(`record-album-${Math.round(u * 100)}`, `P.album(${u})`); await save('select', 'P.select()'); }
+if (sel('levelsr2')) for (let i = 0; i < 8; i++) for (const [t, n] of [[0.35, 'day'], [0.75, 'dusk'], [0.88, 'night']]) await save(`r2-${i + 1}-${n}`, `P.place(${i},{tod:${t},n:8,sc:1})`);
+if (sel('awake')) for (const [i, t] of [[0, 'cairn'], [0, 'lochan'], [0, 'bothy'], [0, 'stone'], [1, 'waterfall'], [5, 'crag'], [1, 'summit'], [5, 'trig']]) await save('awake-' + t, `P.place(${i},{poi:'${t}',dx:7,dy:5,wake:true})`);
+if (sel('gesture')) for (const [i, t] of [[0, 'cairn'], [5, 'trig']]) await save('gest-' + t, `P.place(${i},{poi:'${t}',dx:8,dy:6,gest:true})`);
+if (sel('gatef')) for (const [i, gx, gy] of [[0, 16, -14], [5, 20, 8]]) await save('gate-' + i, `P.place(${i},{gate:true,gx:${gx},gy:${gy},n:200})`);
+if (sel('fast')) await save('fast', `P.place(5,{vx:17,vy:6,tod:.35,n:90})`);
 if (sel('perf')) for (const [i, o, n] of [[0, {}, 'I day'], [5, { tod: 0.88 }, 'VI night'], [5, { tod: 0.88, gateOpen: true }, 'VI night peak'], [4, { gateOpen: true }, 'V peak']]) console.log('draw()', n, JSON.stringify(await page.evaluate(`P.perf(${i},${JSON.stringify(o)})`)));
 console.log('off-palette pixels:', await page.evaluate('P.bad()'));
 await browser.close();

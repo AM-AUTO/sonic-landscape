@@ -17,10 +17,13 @@
  * Hidden valley (look signature 'hiddenValley'): the sheet is baked with it blank; it is drawn in once the stone
  * steps inside (or state.revealed has its key), with a ripple, and the overviews are re-baked.
  */
-import { COVER, CELL_PX, SCREEN_W, SCREEN_H, dayPhase, seasonOf } from '../world/codes.js';
-import { PAL, PAL_U32 as U, applyTint, tintAt, BAYER8 } from './palette.js';
+import { COVER, CELL_PX, GRID_CELLS, SCREEN_W, SCREEN_H, seasonOf } from '../world/codes.js';
+import { PAL, PAL_U32 as U, tintAt, BAYER8, PAL_NAMES } from './palette.js';
+import { buildSheet, palettesFor, createBlitter, bankThreshold, paintCollar, ROLE } from './sheet.js';
+import { createLasting } from './lasting.js';
+import { createRecordScreen } from './recordscreen.js';
 import { LVL_OFF, bakeMap, bakeOverview, gatePlacement } from './mapbake.js';
-import { iconSprite, gateSprite, blit, symbolArt, tickSprite } from './sprites.js';
+import { iconSprite, gateSprite, blit, symbolArt } from './sprites.js';
 import { rasterBoulder, rotateMatrix, lightVector, TILE, BASE_R } from './boulder.js';
 import { drawPoiObject } from './poiart.js';
 import { createGroove } from './groove.js';
@@ -38,6 +41,8 @@ const RIPPLE_MAX = 170;
 const PULSE_DUR = 0.9;
 const LOOK_AHEAD = 0.34;          // seconds of travel the view leads by
 const LOOK_MAX_X = 68, LOOK_MAX_Y = 34;
+const MARGIN = 72;                // how far past the neatline the view may look (the printed collar)
+const SWEEP_S = 2.6;              // a change of light crosses the sheet like a shadow
 const ACCENTS = ['lamp', 'magenta', 'ice', 'bolt', 'ice', 'ember', 'flame', 'magenta'];
 const COVER_CHIPS = {
   [COVER.MOOR]: [U.woodDark, U.contourIdx, U.wood, U.heather], [COVER.PATH]: [U.contour, U.contourIdx, U.paper2],
@@ -46,11 +51,6 @@ const COVER_CHIPS = {
   [COVER.SHALLOW]: [U.snow, U.water, U.waterDeep], [COVER.DEEP]: [U.snow, U.water, U.waterInk],
 };
 const chipsOf = (c) => COVER_CHIPS[c] || COVER_CHIPS[COVER.MOOR];
-
-const PULSE_COLOR = {
-  trig: 'waterInk', cairn: 'contourIdx', lochan: 'waterDeep', waterfall: 'waterInk',
-  bothy: 'magenta', stone: 'ink', crag: 'ink', summit: 'magenta',
-};
 
 export function createRenderer(canvas) {
   const SW = SCREEN_W, SH = SCREEN_H;
@@ -73,6 +73,7 @@ export function createRenderer(canvas) {
     screen: null, screenSince: 0, lastState: null, bakeMs: 0,
     flashLut: new Uint32Array(1024),
     fx: createFx(),
+    sheet: null, pal: null, blit: createBlitter(), lasting: createLasting(), light: { phase: null, prev: null, t0: -1e9 }, records: null,
     scale: 1,
   };
 
@@ -88,6 +89,10 @@ export function createRenderer(canvas) {
     R.bakeMs = R.baked.bakeMs;
     R.revealed = new Set();
     R.fx.setSheet(R.baked);
+    R.fx.noVeil = true;
+    R.sheet = buildSheet(R.baked, world);
+    R.pal = palettesFor(world.level && world.level.id);
+    R.lasting.clear(); R.light.phase = null;
     R.groove.reset(R.baked.W);
     R.travel.reset(R.baked);
     bakeOverviews();
@@ -96,6 +101,17 @@ export function createRenderer(canvas) {
     const world = R.world, revealed = !!(R.baked && R.baked.reveal && R.revealed.has(R.baked.reveal.key));
     R.mini = bakeOverview(world, 48, { contourEvery: (world.contourInterval || 10) * 5, revealed });
     R.bigMap = bakeOverview(world, 188, { contourEvery: (world.contourInterval || 10) * 5, grid: true, revealed });
+    reprint(R.mini); reprint(R.bigMap);
+  }
+  /** an overview raster in this sheet's own colours */
+  function reprint(cv) {
+    const g = cv.getContext('2d'), img = g.getImageData(0, 0, cv.width, cv.height), u = new Uint32Array(img.data.buffer);
+    const pr = lookOf(R.world.level).print, day = R.pal.day;
+    const map = new Map();
+    for (const [name, v] of Object.entries(U)) map.set(v, day[Object.keys(PAL).indexOf(name)]);
+    map.set(U[pr.rock], day[ROLE.ROCK]); map.set(U[pr.shade], day[ROLE.SHADE]); map.set(U[pr.base], day[ROLE.BASE]);
+    for (let i = 0; i < u.length; i++) { const v = map.get(u[i]); if (v !== undefined) u[i] = v; }
+    g.putImageData(img, 0, 0);
   }
 
   // ------------------------------------------------------- hidden valley
@@ -115,7 +131,9 @@ export function createRenderer(canvas) {
       B.pixels.set(rv.pixels.subarray(k, k + rv.w), o);
       B.lvl.set(rv.lvl.subarray(k, k + rv.w), o);
       B.lvlKind.set(rv.lvlKind.subarray(k, k + rv.w), o);
+      if (B.under) B.under.set(rv.pixels.subarray(k, k + rv.w), o);
     }
+    R.sheet = buildSheet(B, R.world);
     R.fx.setSheet(B);                                            // the sheet changed: forget what was label ink
     bakeOverviews();
     ripple(rv.x, rv.y, 0, 'magenta');
@@ -140,6 +158,8 @@ export function createRenderer(canvas) {
     R.travel.start(level + LVL_OFF, sheetX(p), p.y * CELL_PX, R.clock);
   }
   function ripple(x, y, t, color) {
+    // a woken place no longer throws a ring: it changes the sheet instead (lasting.js)
+    if (color === 'magenta' && R.world && (R.world.pois || []).some((q) => Math.abs(q.x + 0.5 - x) < 1 && Math.abs(q.y + 0.5 - y) < 1)) return;
     const c = resolveColor(color, 'magenta');
     R.ripples.push({ x: x * CELL_PX, y: y * CELL_PX, t0: R.clock, u32: c.u32 });
     if (R.ripples.length > 6) R.ripples.shift();
@@ -147,8 +167,6 @@ export function createRenderer(canvas) {
   function pulse(type) {
     R.pulses.push({ type, t0: R.clock });
     if (R.pulses.length > 4) R.pulses.shift();
-    const p = playerNow();
-    if (p) ripple(p.x, p.y, 0, PULSE_COLOR[type] || 'magenta');
   }
 
   function findPoi(ref) {
@@ -269,24 +287,25 @@ export function createRenderer(canvas) {
   function updateCamera(state, dt) {
     const p = state.player, mapPx = R.world.size * CELL_PX, c = R.cam;
     const sx = p.x * CELL_PX, sy = p.y * CELL_PX;
-    const tx = clamp((p.vx || 0) * CELL_PX * LOOK_AHEAD, -LOOK_MAX_X, LOOK_MAX_X);
-    const ty = clamp((p.vy || 0) * CELL_PX * LOOK_AHEAD, -LOOK_MAX_Y, LOOK_MAX_Y);
+    const sp = Math.hypot(p.vx || 0, p.vy || 0), fast = clamp((sp - 9) / 8, 0, 1);
+    const la = LOOK_AHEAD + 0.14 * fast, mx = LOOK_MAX_X + 30 * fast, my = LOOK_MAX_Y + 16 * fast;
+    let tx = clamp((p.vx || 0) * CELL_PX * la, -mx, mx);
+    let ty = clamp((p.vy || 0) * CELL_PX * la, -my, my);
+    // the open gate draws the eye: frame stone and arch together as they close
+    const gp = state.gateOpen ? gatePlacement(R.world) : null;
+    if (gp) {
+      const dx = gp.x + gp.w / 2 - sx, dy = gp.y + gp.h / 2 - sy, d = Math.hypot(dx, dy);
+      const w = clamp((230 - d) / 110, 0, 1);
+      tx += (clamp(dx * 0.7, -150, 150) - tx) * w; ty += (clamp(dy * 0.7, -72, 72) - ty) * w;
+    }
     if (!c.ready || Math.hypot(sx - c.px, sy - c.py) > 80) { c.lx = tx; c.ly = ty; c.ready = true; }
     else {
       const k = 1 - Math.exp(-Math.max(dt, 0) * 2.6);
       c.lx += (tx - c.lx) * k; c.ly += (ty - c.ly) * k;
     }
     c.px = sx; c.py = sy;
-    c.x = clamp(Math.round(sx) - Math.round(SW / 2 - c.lx), 0, mapPx - SW);
-    c.y = clamp(Math.round(sy) - Math.round(STRIP_H + (SH - STRIP_H) / 2 - c.ly), 0, mapPx - SH);
-  }
-
-  function copyMapRegion(camX, camY) {
-    const MW = R.baked.W, src = R.baked.pixels;
-    for (let y = 0; y < SH; y++) {
-      const so = (camY + y) * MW + camX;
-      fb.set(src.subarray(so, so + SW), y * SW);
-    }
+    c.x = clamp(Math.round(sx) - Math.round(SW / 2 - c.lx), -MARGIN, mapPx - SW + MARGIN);
+    c.y = clamp(Math.round(sy) - Math.round(STRIP_H + (SH - STRIP_H) / 2 - c.ly), -MARGIN, mapPx - SH + MARGIN);
   }
 
   function applyRipples(camX, camY) {
@@ -320,6 +339,57 @@ export function createRenderer(canvas) {
             fb[y * SW + x] = r.u32;
           }
         }
+      }
+    }
+  }
+
+  // ------------------------------------------------------- what is awake
+  const awakeList = [];
+  function awakeOf(state) {
+    if (Array.isArray(state.awake)) return state.awake;
+    awakeList.length = 0;
+    for (const r of state.resonance || []) awakeList.push(r);
+    const know = state.knowledge;
+    if (know) for (const id in know) if (know[id] && know[id].woken && !awakeList.some((a) => a.poiId === id)) awakeList.push({ poiId: id });
+    return awakeList;
+  }
+  const isAwake = (state, id) => { const l = awakeOf(state); for (let i = 0; i < l.length; i++) if (l[i].poiId === id) return true; return false; };
+
+  /** three chevrons running away downhill: which way the land wants to take you */
+  function paintSlope(sx, sy, p) {
+    const w = R.world, N = w.size, h = w.height;
+    const x = clamp(Math.round(p.x), 3, N - 4), y = clamp(Math.round(p.y), 3, N - 4);
+    const gx = (h[y * N + x + 3] - h[y * N + x - 3]) / 6, gy = (h[(y + 3) * N + x] - h[(y - 3) * N + x]) / 6;
+    const m = Math.hypot(gx, gy);
+    if (!(m > 2.2)) return;
+    const dx = -gx / m, dy = -gy / m, n = m > 9 ? 3 : m > 4.5 ? 2 : 1, ph = Math.floor(R.clock * 6) % 3;
+    for (let k = 0; k < n; k++) {
+      const d = 13 + k * 5, cx = sx + dx * d, cy = sy + 2 + dy * d, hot = k === ph % n;
+      for (let pass = 0; pass < 2; pass++) for (let s = -3; s <= 3; s++) {
+        const a = Math.abs(s);
+        const X = Math.round(cx - dy * s - dx * a * 0.8), Y = Math.round(cy + dx * s - dy * a * 0.8);
+        if (pass === 0) { put(fb, X, Y + 1, U.ink); put(fb, X + 1, Y, U.ink); } else put(fb, X, Y, hot ? U.flame : U.snow);
+      }
+    }
+  }
+
+  /** at a lick the contour lines smear out behind the eye */
+  function paintStreaks(camX, camY, p, lut) {
+    const sp = Math.hypot(p.vx || 0, p.vy || 0);
+    if (sp < 11 || reducedMotion()) return;
+    const L = Math.min(16, Math.round((sp - 10) * 2)), ux = -(p.vx || 0) / sp, uy = -(p.vy || 0) / sp;
+    const lvl = R.baked.lvl, W = R.baked.W, col = lut[ROLE.IDX];
+    const scroll = Math.floor(R.clock * 9);
+    for (let y = STRIP_H; y < SH; y += 2) {
+      const wy = camY + y;
+      if (wy < 0 || wy >= W) continue;
+      for (let x = (y >> 1) & 1; x < SW; x += 2) {
+        const wx = camX + x;
+        if (wx < 0 || wx >= W || !lvl[wy * W + wx]) continue;
+        if ((((wx >> 2) * 7 + (wy >> 2) * 13 + scroll) % 11) !== 0) continue;
+        const d = Math.hypot(x - SW / 2, y - SH / 2);
+        if (d < 46) continue;                      // never smear what the stone is about to meet
+        for (let s = 1; s <= L; s++) put(fb, Math.round(x + ux * s), Math.round(y + uy * s), col);
       }
     }
   }
@@ -410,8 +480,7 @@ export function createRenderer(canvas) {
   // ------------------------------------------------------------------ POIs
   const poiOpts = {};
   function poiState(state, poi, p) {
-    const res = state.resonance || [];
-    for (let i = 0; i < res.length; i++) if (res[i].poiId === poi.id) return 'awake';
+    if (isAwake(state, poi.id)) return 'awake';
     const g = state.gesture;
     if (g && g.poiId === poi.id && (g.primed || g.progress > 0)) return 'primed';
     if (Math.hypot(poi.x - p.x, poi.y - p.y) < 9) return 'primed';
@@ -451,14 +520,13 @@ export function createRenderer(canvas) {
     if (know) {
       for (const poi of w.pois || []) {
         const k = know[poi.id];
-        if (!k || (!k.woken && !(k.heard > 0))) continue;
+        if (!k || k.woken || !(k.heard > 0)) continue;              // woken places speak for themselves
         const x = Math.round(poi.x * CELL_PX + CELL_PX / 2 - camX), y = Math.round(poi.y * CELL_PX + CELL_PX / 2 - camY);
         if (x < -20 || y < -20 || x > SW + 20 || y > SH + 20) continue;
         const mx = x + 11, my = y - 18;
         rect(ctx, mx - 2, my - 2, 9, 9, PAL.paper);
-        frame(ctx, mx - 2, my - 2, 9, 9, k.woken ? PAL.magenta : PAL.rock);
-        if (k.woken) ctx.drawImage(tickSprite(PAL.ink), mx, my);
-        else drawText(ctx, '?', mx + 1, my - 1, PAL.ink, { font: 'small' });
+        frame(ctx, mx - 2, my - 2, 9, 9, PAL.rock);
+        drawText(ctx, '?', mx + 1, my - 1, PAL.ink, { font: 'small' });
       }
     }
     // gate: open glow
@@ -507,12 +575,29 @@ export function createRenderer(canvas) {
   }
 
   const scratch = new Uint32Array(SW);
+  const blitOpts = { lut: null, lutB: null, veil: null, veilB: null, sweep: -1, bankT: 256, drift: 0, pool: null, bareR: 0 };
+  const pool = { x: 0, y: 0, r: 0, lut: null };
+
+  /** day / dusk / night, and the wipe between them */
+  function lightPhase(state, dim) {
+    const lv = state.world && state.world.level;
+    const tod = state.timeOfDay != null ? state.timeOfDay : 0.3;
+    const season = state.season ? seasonOf(state.season) : seasonOf(lv);
+    const tint = tintAt(tod, lv && lv.palette && lv.palette.tint, season);
+    const phase = dim ? 'night' : tint.night > 0.42 ? 'night' : tint.night > 0.12 || tint.warm > 0.25 ? 'dusk' : 'day';
+    const L = R.light;
+    if (dim) return { phase, prev: phase, k: 1 };
+    if (L.phase == null) { L.phase = L.prev = phase; L.t0 = -1e9; }
+    else if (phase !== L.phase && R.clock - L.t0 > SWEEP_S) { L.prev = L.phase; L.phase = phase; L.t0 = R.clock; }
+    return { phase: L.phase, prev: L.prev, k: clamp((R.clock - L.t0) / SWEEP_S, 0, 1) };
+  }
+
   function renderWorldLayer(state, ui, dt, dim) {
     if (state.world && state.world !== R.world) setWorld(state.world);
     if (!R.baked) { rect(ctx, 0, 0, SW, SH, PAL.night); return false; }
     if (!dim) checkReveal(state);
     updateCamera(state, dt);
-    const FX = R.fx, S = R.stone;
+    const FX = R.fx, S = R.stone, pal = R.pal;
     const mapPx = R.world.size * CELL_PX;
     let camX = R.cam.x, camY = R.cam.y;
     if (!dim) {                                                  // weather and impacts shake the sheet (visual only)
@@ -524,8 +609,7 @@ export function createRenderer(canvas) {
         const step = Math.floor(sa * 30);
         shx += Math.round((step & 1 ? -1 : 1) * amp * 0.6); shy += Math.round((step & 2 ? -1 : 1) * amp);
       }
-      camX = clamp(camX + shx, 0, mapPx - SW);
-      camY = clamp(camY + shy, 0, mapPx - SH);
+      camX += shx; camY += shy;
     }
     const pl = state.player || { x: 0, y: 0 };
     const lv = state.world && state.world.level;
@@ -533,30 +617,43 @@ export function createRenderer(canvas) {
     const light = lightVector(look.light.az, look.light.el);
     if (!dim && state.player) updateStone(state, dt, light);
     const ppx = Math.round(pl.x * CELL_PX) - camX, ppy = Math.round(pl.y * CELL_PX) - camY;
-    copyMapRegion(camX, camY);
-    const tod = state.timeOfDay != null ? state.timeOfDay : 0.3;
-    const season = state.season ? seasonOf(state.season) : seasonOf(lv);
-    const tint = tintAt(tod, lv && lv.palette && lv.palette.tint, season);
-    const beat = ui.clock && Number.isFinite(ui.clock.beat) ? ui.clock.beat : R.clock * 1.6;
-    let night = 0;
-    if (dim) {
-      applyTint(fb, SW, SH, { night: dim, warm: 0, wash: [] }, camX, camY);
-      night = 1;
-    } else {
-      // the stone carries its own pool of light
-      const pre = FX.prepare(fb, camX, camY, tint, tod, R.clock, ppx, ppy, R.baked.lvl, R.baked.W);
-      applyTint(fb, SW, SH, pre.tint, camX, camY, 0, SH, pre.lightMap);
-      FX.paintGround(fb, camX, camY, R.clock, R.baked.lvl, R.baked.W);   // mist, banks, cloud shadow, lamp dither, glints, stars
-      night = FX.night;
-    }
+    const ph = lightPhase(state, dim);
+    const night = ph.phase === 'night' ? 1 : ph.phase === 'dusk' ? 0.4 : 0;
     R.night = night;
-    // ---- sound made visible: after the tint so it stays bright at night
+    const beat = ui.clock && Number.isFinite(ui.clock.beat) ? ui.clock.beat : R.clock * 1.6;
+    FX.frame(night >= 1 ? 0.7 : night, ppx, ppy);
+
+    // ---- the sheet, through its palette
+    const o = blitOpts, weather = FX.weather;
+    const sweeping = ph.k < 1 && ph.prev !== ph.phase;
+    o.lut = pal[sweeping ? ph.prev : ph.phase]; o.veil = pal[(sweeping ? ph.prev : ph.phase) + 'Veil'];
+    o.lutB = pal[ph.phase]; o.veilB = pal[ph.phase + 'Veil'];
+    o.sweep = sweeping ? Math.round(ph.k * (SW + 200)) : -1;
+    let bankT = dim ? 256 : bankThreshold(weather);
+    if (!dim && bankT < 256 && FX.effects && (FX.effects.has('whiteout') || FX.effects.has('squalls'))) bankT -= Math.round(60 * Math.pow(Math.max(0, Math.sin(R.clock / 7)), 4));
+    o.bankT = bankT;
+    o.drift = Math.floor(R.clock * 9 * (weather && weather.wind ? weather.wind[0] : 1));
+    pool.x = ppx; pool.y = ppy;
+    // a clean ring of ground round the stone: unveiled, and after dark lit a stop brighter
+    pool.r = dim ? 0 : ph.phase === 'night' ? 46 : bankT < 256 ? 50 : 0;
+    pool.lut = pal[ph.phase === 'night' ? 'dusk' : ph.phase];
+    o.pool = pool;
+    o.bareR = dim ? 0 : 30;
+    fb.fill(U.night);
+    R.blit(fb, R.sheet, camX, camY, o);
+    const lut = pal[ph.phase];
+
+    // ---- what the woken places have done to the map
+    if (state.player) R.lasting.paint(fb, { world: R.world, sheet: R.sheet, baked: R.baked, awake: awakeOf(state), camX, camY, clock: R.clock, night, lut, still: !!dim });
+    // ---- sound made visible
     if (!dim) {
+      FX.paintSignature(fb, camX, camY, R.clock);
       if (state.gateOpen) {
         if (S.gateT == null) S.gateT = R.clock;
         paintCycle(fb, camX, camY, R.baked, R.clock, R.clock - S.gateT, ppx, ppy, night, reducedMotion());
       } else S.gateT = null;
       if (ui.clock) paintBeat(fb, camX, camY, R.baked, beat, ppx, ppy, night);
+      if (state.player) paintStreaks(camX, camY, state.player, lut);
     }
     R.groove.paint(fb, camX, camY, night);
     if (!dim) {
@@ -564,20 +661,37 @@ export function createRenderer(canvas) {
       R.travel.paint(fb, camX, camY, R.clock, night);
     }
     applyRipples(camX, camY);
-    if (state.player) paintPois(state, camX, camY, dim ? 1 : night, beat);
+    paintCollar(fb, R.sheet, camX, camY, lut, GRID_CELLS * CELL_PX);
+    if (state.player) paintPois(state, camX, camY, night, beat);
     if (!dim) {
-      if (state.player) paintShadow(fb, ppx, ppy, state.player, light, night);
+      if (state.player) { paintShadow(fb, ppx, ppy, state.player, light, night); paintSlope(ppx, ppy, state.player); }
       R.parts.paint(fb, camX, camY, R.clock, dt);
       FX.paintAir(fb, camX, camY, R.clock, R.baked.lvl, R.baked.W);   // smoke, rain/snow, lightning: over the map, under the HUD
       const ta = (R.clock - S.tearT) / S.tearDur;
       if (ta >= 0 && ta < 1) paintTear(fb, ta, R.baked.W, R.clock, scratch);
     }
     ctx.putImageData(fbImg, 0, 0);
+    drawCollarText(camX, camY);
     drawMarkLayer(state, camX, camY);
     if (state.player) drawStone(state, camX, camY, light, night);
     R.cam.drawX = camX; R.cam.drawY = camY;
     return true;
   }
+
+  /** the sheet's own name and figures printed in the margin */
+  function drawCollarText(camX, camY) {
+    const W = R.sheet.W;
+    if (camX >= -14 && camY >= -14 - STRIP_H && camX + SW <= W + 14 && camY + SH <= W + 14) return;
+    const lv = R.world.level || {}, day = R.pal[R.light.phase || 'day'];
+    const ink = '#' + [0, 8, 16].map((b) => ((day[PAL_NAMES.indexOf('ink')] >>> b) & 255).toString(16).padStart(2, '0')).join('');
+    const name = String(lv.name || '').toUpperCase() + '  ·  SHEET ' + ((lv.index | 0) + 1) + ' OF 8';
+    if (camY + SH > W + 14) drawText(ctx, name, clamp(W / 2 - camX, 90, SW - 90), W - camY + 13, ink, { font: 'small', align: 'center', spacing: 2 });
+    if (camY < -14 - STRIP_H) drawText(ctx, name, clamp(W / 2 - camX, 90, SW - 90), -camY - 17, ink, { font: 'small', align: 'center', spacing: 2 });
+  }
+
+  // ------------------------------------------------------------ THE RECORD
+  const records = createRecordScreen({ R, ctx, fb, fbImg, setWorld, reprint });
+  R.records = records;
 
   // ------------------------------------------------------------------ draw
   function draw(state, ui) {
@@ -600,6 +714,10 @@ export function createRenderer(canvas) {
         if (state && renderWorldLayer(state, ui, dt, 0.97)) { drawHud(ctx, state, { ...ui, message: null }, R); }
         else rect(ctx, 0, 0, SW, SH, PAL.night);
         Screens.pause(env);
+        break;
+      case 'record':
+        if (state && state.world && state.world !== R.world) setWorld(state.world);
+        records.draw(ui, R.clock);
         break;
       case 'map': Screens.map(env); break;
       case 'notes': Screens.notes(env); break;                  // field notes: a plain dark page, one note at a time

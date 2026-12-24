@@ -293,12 +293,12 @@ function drawMessage(ctx, ui, R) {
   const elapsed = Math.max(0, dur - rem);
   const fade = rem < 0.35;
   const col = fade ? PAL.rock : PAL.ink;
-  const y0 = STRIP_H + 5;
+  const foot = (h) => SCREEN_H - h - 3;
   if (kind === 'partial') {
     // STILL SLEEPIN: muted contour-brown banner. Title, poetic hint (italic), plain instruction (main font, wrapped).
     const title = String(msg).toUpperCase();
     const { poetic, plain, bw, bh } = partialLayout(title, ui.messageSub, ui.messageSub2);
-    const x = Math.round(SCREEN_W / 2 - bw / 2);
+    const x = Math.round(SCREEN_W / 2 - bw / 2), y0 = foot(bh);
     const band = fade ? PAL.rock : PAL.contourIdx, edge = fade ? PAL.rock : PAL.contour;
     panel(ctx, x, y0, bw, bh, { fill: PAL.paper2, border: PAL.contourIdx });
     rect(ctx, x + 1, y0 + 1, bw - 2, 12, band);
@@ -318,7 +318,7 @@ function drawMessage(ctx, ui, R) {
   } else if (kind === 'artefact') {
     const { text, lines, spacing, subLines, bw, bh } = artefactLayout(msg, ui.messageSub);
     let left = Math.min(text.length, Math.floor(elapsed * 40) + 1);   // typewriter reveal across all lines
-    const x = Math.round(SCREEN_W / 2 - bw / 2);
+    const x = Math.round(SCREEN_W / 2 - bw / 2), y0 = foot(bh);
     panel(ctx, x, y0, bw, bh, { fill: PAL.paper, inner: null });
     rect(ctx, x + 1, y0 + 1, bw - 2, 2, fade ? PAL.rock : PAL.magenta);
     // end ticks
@@ -339,6 +339,7 @@ function drawMessage(ctx, ui, R) {
     const lw = Math.max(...lines.map((l) => measureText(l, {})));
     const bw = lw + 16, bh = lines.length * 10 + 7;
     const x = Math.round(SCREEN_W / 2 - bw / 2);
+    const y0 = foot(bh);
     panel(ctx, x, y0, bw, bh, { fill: PAL.paper2 });
     rect(ctx, x + 1, y0 + 1, 3, bh - 2, fade ? PAL.rock : PAL.magenta);
     lines.forEach((l, i) => drawText(ctx, l, x + 9, y0 + 4 + i * 10, col, {}));
@@ -438,8 +439,8 @@ function drawTouch(ctx, ui, R) {
     const sc = Math.max(1, Math.min(3, Math.floor((Math.min(w, h) - 4) / 9)));
     const ic = touchIcon(b.id, held ? PAL.snow : PAL.ink);
     ctx.drawImage(ic, Math.round(x + (w - 9 * sc) / 2), Math.round(y + (h - 9 * sc) / 2), 9 * sc, 9 * sc);
-    const cap = b.id === 'run' ? HUD.touchRun : HUD.touchRest;
-    if (h >= 22 && (b.id === 'run' || b.id === 'rest') && measureText(cap, { font: 'small' }) <= w - 4) drawText(ctx, cap, x + w / 2, y + h - 7, held ? PAL.snow : PAL.contourIdx, { font: 'small', align: 'center' });
+    const cap = b.id === 'hop' ? HUD.touchHop : HUD.touchGrip;
+    if (h >= 22 && (b.id === 'hop' || b.id === 'grip') && measureText(cap, { font: 'small' }) <= w - 4) drawText(ctx, cap, x + w / 2, y + h - 7, held ? PAL.snow : PAL.contourIdx, { font: 'small', align: 'center' });
   }
 }
 
@@ -484,40 +485,46 @@ export function activeGesture(st) {
   return best ? { poi: best, kind: best.gesture || GESTURE_BY_TYPE[best.type], progress: 0, primed: false } : null;
 }
 
-/** Where the prompt goes: above the object, else below it, never over the stone. Screen px. */
-export function promptBox(px0, py0, w, stone) {
-  const h = 15;
-  let x = Math.round(px0 - w / 2), y = Math.round(py0 - 40);
-  const hits = () => stone && x < stone.x + stone.r + 3 && x + w > stone.x - stone.r - 3 && y < stone.y + stone.r + 3 && y + h > stone.y - stone.r - 3;
-  if (y < STRIP_H + 3 || hits()) y = Math.round(py0 + 14);
-  if (hits()) y = Math.round(stone.y + stone.r + 6);
-  x = clamp(x, 3, SCREEN_W - w - 3);
-  y = clamp(y, STRIP_H + 3, SCREEN_H - h - 30);
-  if (hits()) y = clamp(stone.y - stone.r - h - 6, STRIP_H + 3, SCREEN_H - h - 30);
+/** Where the prompt goes: the bottom margin, beside the key bar (above it when there is no room). Screen px. */
+export function promptBox(w, chain = 0) {
+  const h = 24, key = chain ? keyBoxLayout(chain) : null;
+  let x = SCREEN_W - w - 3, y = SCREEN_H - h - 3;
+  if (key && x < key.x + key.w + 3) y = key.y - h - 2;
   return { x, y, w, h };
 }
 
+/** have / need of the gesture under way, 0..1 each against the dial */
+export function needle(g) {
+  if (!g) return null;
+  if (Number.isFinite(g.need) && g.need > 0 && Number.isFinite(g.have)) return { have: clamp(g.have / (g.need * 1.25), 0, 1), need: 0.8, met: g.have >= g.need };
+  return { have: clamp((g.progress || 0) * 0.8, 0, 1), need: 0.8, met: (g.progress || 0) >= 1 };
+}
+
 function drawPrompt(ctx, st, R, a) {
-  if (!R.cam) return;
-  const sx = a.poi.x * CELL_PX + CELL_PX / 2 - (R.cam.drawX != null ? R.cam.drawX : R.cam.x);
-  const sy = a.poi.y * CELL_PX + CELL_PX / 2 - (R.cam.drawY != null ? R.cam.drawY : R.cam.y);
-  if (sx < -10 || sx > SCREEN_W + 10 || sy < 0 || sy > SCREEN_H + 10) return;
   const label = gestureLabel(a.kind);
-  const w = 18 + measureText(label, { font: 'small' }) + 5;
-  const B = promptBox(sx, sy, w, R.stoneScreen);
+  const w = Math.max(64, 22 + measureText(label, { font: 'small' }) + 6);
+  const B = promptBox(w, (st.chainProgress || []).length);
   panel(ctx, B.x, B.y, B.w, B.h, {});
-  const cx = B.x + 8, cy = B.y + 7;
-  // progress ring: 20 steps round the icon
-  for (let i = 0; i < 20; i++) {
-    const q = (i / 20) * Math.PI * 2 - Math.PI / 2;
-    const on = i < Math.round(a.progress * 20);
-    px(ctx, Math.round(cx + Math.cos(q) * 6), Math.round(cy + Math.sin(q) * 6), on ? PAL.magenta : PAL.paper2);
+  const cx = B.x + 10, cy = B.y + 11;
+  for (let i = 0; i < 24; i++) {
+    const q = (i / 24) * Math.PI * 2 - Math.PI / 2;
+    px(ctx, Math.round(cx + Math.cos(q) * 7), Math.round(cy + Math.sin(q) * 7), i < Math.round(a.progress * 24) ? PAL.magenta : PAL.paper2);
   }
   const art = GESTURE_ICON[a.kind] || GESTURE_ICON.strike;
   const blink = a.primed && Math.floor((R.clock || 0) * 4) % 2 === 0;
   ctx.fillStyle = blink ? PAL.magenta : PAL.ink;
   for (let j = 0; j < 7; j++) for (let i = 0; i < 7; i++) if (art[j][i] === 'k') ctx.fillRect(cx - 3 + i, cy - 3 + j, 1, 1);
-  drawText(ctx, label, B.x + 18, B.y + 5, a.primed ? PAL.magenta : PAL.ink, { font: 'small' });
+  drawText(ctx, label, B.x + 21, B.y + 5, a.primed ? PAL.magenta : PAL.ink, { font: 'small' });
+  // the dial: a rule, a tick at what the place needs, a needle at what you have
+  const g = st.gesture && st.gesture.poiId === a.poi.id ? st.gesture : { progress: a.progress };
+  const n = needle(g), x0 = B.x + 21, len = B.w - 27, y = B.y + 17;
+  rect(ctx, x0, y, len, 1, PAL.rock);
+  for (let k = 0; k <= 8; k++) rect(ctx, x0 + Math.round((len - 1) * k / 8), y + 1, 1, 1, PAL.rock);
+  const tick = x0 + Math.round((len - 1) * n.need);
+  rect(ctx, tick, y - 4, 1, 4, PAL.ink); rect(ctx, tick - 1, y - 5, 3, 1, PAL.ink);
+  const nx = x0 + Math.round((len - 1) * n.have);
+  rect(ctx, x0, y - 1, nx - x0, 1, n.met ? PAL.magenta : PAL.contourIdx);
+  rect(ctx, nx, y - 3, 1, 5, PAL.magenta); px(ctx, nx - 1, y - 3, PAL.magenta); px(ctx, nx + 1, y - 3, PAL.magenta);
 }
 
 /** Full HUD. R = { mini, clock, cam, stoneScreen } from the renderer. */
@@ -539,10 +546,12 @@ export function drawHud(ctx, st, ui, R) {
   const banner = !!(ui && ui.message && ui.messageT > 0);
   const resting = !!(st.player && st.player.resting);
   const prompt = !banner && !resting && (!ui || ui.screen == null || ui.screen === 'play') ? activeGesture(st) : null;
-  drawChain(ctx, st, R);
-  if (banner) drawMessage(ctx, ui, R);
-  else if (resting) drawResting(ctx, st, R);
-  else if (prompt) drawPrompt(ctx, st, R, prompt);
-  else if (!ui || ui.showMinimap !== false) drawMinimap(ctx, st, R);
+  if (banner) drawMessage(ctx, ui, R);              // the banner takes the key bar's place while it speaks
+  else {
+    drawChain(ctx, st, R);
+    if (resting) drawResting(ctx, st, R);
+    else if (prompt) drawPrompt(ctx, st, R, prompt);
+  }
+  if (!banner && !resting && !prompt && (!ui || ui.showMinimap !== false)) drawMinimap(ctx, st, R);
   drawTouch(ctx, ui, R);
 }

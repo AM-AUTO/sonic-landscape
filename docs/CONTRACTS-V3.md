@@ -55,3 +55,18 @@ export class Strings { constructor(engine, channel) .chord(midis[], t, dur, vel,
 export class Keys { constructor(engine, channel) .note(midi,t,dur,vel) }  // prepared FM piano: hammer/key noise, per-note fixed random detune, damper thunk
 export class Tape { constructor(engine) .set({hiss, crackle, wow}, t) .lift(t) }  // bed; lift = needle-lift end
 export const PATCHES = { ...named FM patches: warmPad, glassEP, hollowOrgan, slapBass, solidBass, metalPluck, brass, bell(dark), growl, choir ... }
+
+# Round 2 additions
+## THE RECORD (the ending of every track)
+The route you roll is cut into the sheet for good. On level-complete the game does not show a card: it plays the record.
+- src/game/record.js (PHYSICS): `class Recorder` samples the run at 10 Hz: {t,x,y,z,elev,speed,spin,slip,cover,vz,form} + marks [{t,x,y,kind,type,power}] (poi full, big lands, skims, hits, gate).
+  `playback(rec, seconds)` → object with `.at(u)` → {x,y,z,elev,speed,spin,slip,cover,vz,rot,heading,form,marksPassed:[...]}; time-warped so it takes `seconds` (default 14), eased start and finish.
+- progress.routes[levelId] = compact polyline (≤ 300 points, ints, plus marks). Persisted. Old saves tolerated.
+- main.js: ui.screen='record' after level-complete: each frame ui.record={u, seconds, sample, rec}; GameState passed to audio gets `playback:{u,seconds,sample,marksPassed}` and events=[]. ENTER/hop skips. Then the complete screen.
+- AUDIO: during playback the Stylus is driven by the sample (the whole journey heard in 14 s, granular, over the run-out section, with each mark re-triggering its POI's hit in key and time), ending with the metric modulation into the next track's tempo and its opening chord. After VIII: all eight routes in sequence (28 s), then the held A, the needle lift, silence.
+- RENDER: draws the sheet whole, the stone racing its groove, contours igniting as it passes, marks flaring; then the sheet sits as a finished record. select screen shows each finished sheet's groove on its thumbnail. After VIII: all eight sheets laid out, played one after another.
+## Ground instruments (sim events so there is something to feel every 4-6 s)
+{type:'cross', what:'burn'|'path'|'railway'|'wall'|'woodedge'|'shore'|'gully'|'crest', dir, speed, power}  debounced; walls (Lyon) and crests can pop the stone up.
+{type:'zone', id, name}  on entering a level zone.
+## Lasting consequence of each woken POI (state.awake:[{poiId,type,t}])
+RENDER gives each type its own lasting change to the map around it (no more universal ring + tick): trig: sight-lines to the other trigs/summits; cairn: scattered stones stay; lochan: mirror-calm with the sky's colours; waterfall: its burn runs bright all the way down; bothy: a lit window and warm paper around it; stone: contours within ~30 cells straighten into rings around it; crag: a torn, misregistered strip of sheet; summit: the whole hill's contours glow by height.

@@ -501,12 +501,13 @@ export function bakeMap(world, opts = {}) {
       if (cls[idx] !== COVER.CRAG) continue;
       const [gx, gy] = gAt(idx, X, Y);
       const m = Math.hypot(gx, gy);
+      if (look.present && m < 10) continue;                    // easy ground keeps its contours
       let dx = 0, dy = 1;
       if (m > 0.05) { dx = -gx / m; dy = -gy / m; }
       const len = 2 + ((h1 >>> 11) % 4);
       line(buf, W, X, Y, Math.round(X + dx * len), Math.round(Y + dy * len), C.ink, (px, py) => {
         const cc = cls[py * W + px];
-        if (cc === COVER.CRAG || cc === COVER.SCREE) buf[py * W + px] = C.ink;
+        if (cc === COVER.CRAG || (!look.present && cc === COVER.SCREE)) buf[py * W + px] = C.ink;
       });
     }
   }
@@ -523,13 +524,14 @@ export function bakeMap(world, opts = {}) {
         if (cls[idx] !== COVER.CRAG || !gabbroAt(S, X, Y)) continue;
         const [gx, gy] = gAt(idx, X, Y);
         const m = Math.hypot(gx, gy);
+        if (m < 13) continue;                                  // only the real cliffs take the heavy drawing
         let dx = 0, dy = 1;
         if (m > 0.05) { dx = -gx / m; dy = -gy / m; }
-        const len = 3 + ((h1 >>> 11) % 5);
+        const len = 3 + ((h1 >>> 11) % 4);
         const col = (h1 >>> 20) & 1 ? C.ink : U.char;
         line(buf, W, X, Y, Math.round(X + dx * len), Math.round(Y + dy * len), col, (px, py) => {
           const cc = cls[py * W + px];
-          if (cc === COVER.CRAG || cc === COVER.SCREE || cc === COVER.ROCK) buf[py * W + px] = col;
+          if (cc === COVER.CRAG) buf[py * W + px] = col;
         });
       }
     }
@@ -622,6 +624,12 @@ export function bakeMap(world, opts = {}) {
   if (S && !opts.revealed) {
     canvas.reveal = sigVeil(S, canvas.pixels, lvl, lvlKind);
     if (canvas.reveal) ctx.putImageData(img, 0, 0);
+  }
+  // the sheet before lettering (names fade out round the stone); over a veiled valley it shows the veil too
+  canvas.under = buf;
+  if (canvas.reveal) {
+    const rv = canvas.reveal;
+    for (let y = 0; y < rv.h; y++) { const o = (rv.y0 + y) * W + rv.x0; buf.set(canvas.pixels.subarray(o, o + rv.w), o); }
   }
   HALO = PAL.paper;
   mark('text');

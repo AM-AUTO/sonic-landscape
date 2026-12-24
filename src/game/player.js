@@ -12,6 +12,11 @@
  *   |friction needed| = |drive − 2/7·gravity| ≤ μ·N, else the contact slips and friction spins it up/down.
  * Rolling resistance (crr + visc·v + drag·v²) acts on v and s alike.
  *
+ * The mountain is the engine: gravity is strong, loss at speed is small and the flat push is modest, so the
+ * fast runs are the ones the land gives. At speed, leaning across the line carves (turns the velocity without
+ * losing it). Grip is a low gear whose pace falls with the gradient; momentum carries into a climb, and a lean
+ * surge or hop on the beat shoves the stone up it.
+ *
  * World axes: x east, y south (screen down), z toward the viewer. `rot` is row-major body -> world.
  */
 import { COVER, CELL_METERS } from '../world/codes.js';
@@ -19,33 +24,39 @@ import { COVER, CELL_METERS } from '../world/codes.js';
 export const BALL_RADIUS = 0.55;      // visual / rolling radius, cells
 export const WALL_RADIUS = 0.42;      // collision radius against rock (so one-cell gaps stay open)
 export const PLAYER_RADIUS = WALL_RADIUS;
-export const GRAVITY = 26;            // cells/s² (level physics.gravity multiplies it)
+export const GRAVITY = 44;            // cells/s² (level physics.gravity multiplies it)
 export const VEX = 1;                 // vertical exaggeration of the heightfield
 export const MAX_SPEED = 30;
 export const MAX_SUBSTEP = 0.18;      // cells moved per substep, at most
 export const MOVING_SPEED = 0.3;      // speed > this => moving
 export const VZ_TAU = 0.3;            // s, smoothing of the ground's vertical velocity (m/s)
 
-export const DRIVE = 9.5;             // cells/s² of lean at rest
-export const DRIVE_VREF = 12;         // forward authority reaches zero at this speed
+export const DRIVE = 8.5;             // cells/s² of lean at rest
+export const DRIVE_VREF = 8.5;        // forward authority reaches zero at this speed: the flat is not where speed is
+export const CARVE = 16;              // cells/s² of lean across the line at speed (turns, never brakes or pumps)
 export const AIR_CONTROL = 1.6;       // cells/s² of lean in the air
-export const DRAG = 0.012;            // quadratic drag
+export const DRAG = 0.0032;           // quadratic drag
+export const RUN_EASE = 0.75;         // share of rolling resistance a stone at a run has shed
 
-export const GRIP_SPEED = 2.3;        // low gear crawl, cells/s, on any slope
+export const GRIP_SPEED = 4;          // low gear on gentle ground, cells/s
+export const GRIP_STEEP = 1.5;        // low gear up the steepest passable ground
 export const GRIP_ACCEL = 24;         // grip braking / crawling acceleration
+export const SURGE_KICK = 2.6;        // cells/s from a lean surge or hop on the beat while climbing
+export const SURGE_PUSH = 2.4;        // extra low-gear pace it leaves behind, fading
 
-export const HOP_SPEED = 5.0;         // take-off speed of a hop, cells/s
+export const HOP_SPEED = 8.5;         // take-off speed of a hop, cells/s
 export const HOP_HOLD = 0.35;         // s the button keeps lifting
 export const HOP_LIFT = 0.45;         // share of gravity cancelled while held
 export const BEAT_WINDOW = 0.12;      // phase either side of the beat that counts
 export const BEAT_KICK = 1.5;         // cells/s
 
-export const SKIM_SPEED = 6;          // over deep water
-export const SKIM_SPEED_SHALLOW = 7;
+export const SKIM_SPEED = 5.5;        // over deep water
+export const SKIM_SPEED_SHALLOW = 6.5;
 export const SKIM_LOSS = 0.18;
-export const SKIM_HOP = 3.6;          // vertical speed of the first skip
+export const SKIM_HOP = 5.2;          // vertical speed of the first skip
 export const SKIM_HOP_DECAY = 0.75;
-export const SINK_SECONDS = 2.2;      // sink -> washed ashore
+export const SINK_SECONDS = 1.6;      // sink -> spat out ashore
+export const SPIT_SPEED = 5;          // cells/s it comes out with, the way it was going
 
 const LAUNCH_LOOKAHEAD = 0.12;        // s
 const LAUNCH_MARGIN = 0.06;           // cells the ground must fall below the ballistic path
@@ -55,19 +66,19 @@ const DEG = 180 / Math.PI;
 /** Per-cover surface: mu friction limit, crr + visc rolling resistance, e restitution on landing. */
 const surf = (mu, crr, visc, e, name) => Object.freeze({ mu, crr, visc, e, name });
 export const COVER_PHYS = Object.freeze({
-  [COVER.PATH]:    surf(0.9, 1.15, 0.055, 0.34, 'path'),
-  [COVER.ROCK]:    surf(0.9, 1.15, 0.055, 0.44, 'rock'),
-  [COVER.MOOR]:    surf(0.8, 1.3, 0.08, 0.24, 'heather'),
-  [COVER.WOOD]:    surf(0.75, 1.5, 0.11, 0.2, 'wood'),
-  [COVER.BOG]:     surf(0.5, 3.0, 0.65, 0.04, 'bog'),
-  [COVER.SCREE]:   surf(0.26, 1.2, 0.06, 0.3, 'scree'),
-  [COVER.SNOW]:    surf(0.45, 1.5, 0.15, 0.1, 'snow'),
-  [COVER.SHALLOW]: surf(0.5, 2.6, 0.45, 0.08, 'water'),
-  [COVER.DEEP]:    surf(0.3, 2.6, 0.45, 0.05, 'water'),
-  [COVER.CRAG]:    surf(0.8, 1.3, 0.08, 0.4, 'crag'),
+  [COVER.PATH]:    surf(0.9, 0.8, 0.006, 0.34, 'path'),
+  [COVER.ROCK]:    surf(0.9, 0.85, 0.006, 0.44, 'rock'),
+  [COVER.MOOR]:    surf(0.8, 1.15, 0.012, 0.24, 'heather'),
+  [COVER.WOOD]:    surf(0.75, 1.6, 0.04, 0.2, 'wood'),
+  [COVER.BOG]:     surf(0.5, 3.4, 0.6, 0.04, 'bog'),
+  [COVER.SCREE]:   surf(0.26, 1.05, 0.015, 0.3, 'scree'),
+  [COVER.SNOW]:    surf(0.45, 1.35, 0.02, 0.1, 'snow'),
+  [COVER.SHALLOW]: surf(0.5, 2.6, 0.35, 0.08, 'water'),
+  [COVER.DEEP]:    surf(0.3, 2.6, 0.35, 0.05, 'water'),
+  [COVER.CRAG]:    surf(0.8, 1.15, 0.02, 0.4, 'crag'),
 });
-export const ICE_PHYS = surf(0.055, 0.12, 0.008, 0.2, 'ice');
-const FROZEN_BOG = surf(0.45, 0.8, 0.05, 0.15, 'frozen bog');
+export const ICE_PHYS = surf(0.055, 0.1, 0.004, 0.2, 'ice');
+const FROZEN_BOG = surf(0.45, 0.7, 0.02, 0.15, 'frozen bog');
 const FALLBACK = COVER_PHYS[COVER.MOOR];
 
 const isWater = (c) => c === COVER.DEEP || c === COVER.SHALLOW;
@@ -96,7 +107,7 @@ export function createPlayer(x, y) {
     // internals
     _sx: 0, _sy: 0, _wz: 0, _za: null, _asleep: true, _prevElev: null,
     _roll: 0, _deg: 0, _hopPrev: false, _hopBuf: 0, _hopT: -1, _hopped: false, _airSaid: false,
-    _skims: 0, _grace: 0, _sink: null, _coyote: 0, _stuckT: 0, _stuckX: x, _stuckY: y, _contact: new Map(), _wallCool: 0,
+    _skims: 0, _grace: 0, _sink: null, _push: 0, _surgeT: 0, _magPrev: 0, _gripPrev: false, _coyote: 0, _stuckT: 0, _stuckX: x, _stuckY: y, _contact: new Map(), _wallCool: 0,
   };
 }
 
@@ -142,7 +153,7 @@ function emitHit(p, events, key, kind, vn, speed, poiId) {
   const last = p._contact.get(key) || 0;
   p._contact.set(key, 0.2);
   if (last > 0) return;
-  const ev = { type: 'hit', kind, impact: clamp(vn / 14, 0, 1), vn, speed };
+  const ev = { type: 'hit', kind, impact: clamp(vn / 18, 0, 1), vn, speed };
   if (poiId) ev.poiId = poiId;
   events.push(ev);
 }
@@ -239,10 +250,27 @@ function findShore(world, x, y) {
   return shallow || [x, y];
 }
 
+/** The first dry cell along (ux,uy): where a sinking stone is spat out. */
+function shoreAhead(world, x, y, ux, uy) {
+  let wet = true;
+  for (let d = 0.5; d < 30; d += 0.5) {
+    const px = x + ux * d, py = y + uy * d;
+    if (px < 1 || py < 1 || px > world.size - 1 || py > world.size - 1) return null;
+    const c = world.coverAt(px, py);
+    if (c === COVER.CRAG) return null;
+    const dry = c !== COVER.DEEP && c !== COVER.SHALLOW;
+    if (dry && !wet) return [px, py];                       // a full half cell past the edge
+    wet = !dry;
+  }
+  return null;
+}
+
 function startSink(p, world, events) {
-  const [tx, ty] = findShore(world, p.x, p.y);
+  const sp = Math.hypot(p.vx, p.vy);
+  const hx = sp > 0.3 ? p.vx / sp : Math.cos(p.heading), hy = sp > 0.3 ? p.vy / sp : Math.sin(p.heading);
+  const [tx, ty] = shoreAhead(world, p.x, p.y, hx, hy) || findShore(world, p.x, p.y);
   p.sunk = true; p.airborne = false; p.z = 0; p.vzAir = 0; p.airTime = 0; p._airSaid = false; p._hopped = false;
-  p._sink = { t: 0, tx, ty, x0: p.x, y0: p.y, moved: false };
+  p._sink = { t: 0, tx, ty, x0: p.x, y0: p.y, hx, hy };
   p._skims = 0;
   events.push({ type: 'sink' });
 }
@@ -252,21 +280,21 @@ function stepSink(p, world, h, events) {
   k.t += h;
   const damp = Math.exp(-4 * h);
   p.vx *= damp; p.vy *= damp; p._sx *= damp; p._sy *= damp;
-  if (k.t < 0.5) {
+  if (k.t < 0.35) {
     p.x = clamp(p.x + p.vx * h, WALL_RADIUS, world.size - WALL_RADIUS);
     p.y = clamp(p.y + p.vy * h, WALL_RADIUS, world.size - WALL_RADIUS);
     k.x0 = p.x; k.y0 = p.y;
   } else {
-    const u = clamp((k.t - 0.5) / (SINK_SECONDS - 0.5), 0, 1), e = u * u * (3 - 2 * u);
+    const u = clamp((k.t - 0.35) / (SINK_SECONDS - 0.35), 0, 1), e = u * u * (3 - 2 * u);
     const nx = k.x0 + (k.tx - k.x0) * e, ny = k.y0 + (k.ty - k.y0) * e;
     let vx = (nx - p.x) / h, vy = (ny - p.y) / h;          // the wash, as a velocity (capped: it is a drift)
     const sp = Math.hypot(vx, vy);
-    if (sp > 4) { vx *= 4 / sp; vy *= 4 / sp; }
+    if (sp > 6) { vx *= 6 / sp; vy *= 6 / sp; }
     p.vx = vx; p.vy = vy; p._sx = vx * 0.3; p._sy = vy * 0.3;
     p.x = nx; p.y = ny;
     if (u >= 1) {
       p.sunk = false; p._sink = null;
-      p.vx = 0; p.vy = 0; p._sx = 0; p._sy = 0; p._asleep = true;
+      p.vx = k.hx * SPIT_SPEED; p.vy = k.hy * SPIT_SPEED; p._sx = p.vx; p._sy = p.vy; p._asleep = false;
       p._za = groundAt(world, p.x, p.y);
       events.push({ type: 'float' });
     }
@@ -293,11 +321,11 @@ function touchDown(p, world, env, surface, input, events) {
   const nx = -gx / nl, ny = -gy / nl, nz = 1 / nl;
   let vx = p.vx, vy = p.vy, vz = p.vzAir;
   const vn = vx * nx + vy * ny + vz * nz;
-  const impact = clamp(-vn / 14, 0, 1);
+  const impact = clamp(-vn / 19, 0, 1);
   if (vn < 0) {
-    const e = -vn * surface.e > 2.2 ? surface.e : 0;
+    const e = -vn * surface.e > 2.8 ? surface.e : 0;
     vx -= (1 + e) * vn * nx; vy -= (1 + e) * vn * ny; vz -= (1 + e) * vn * nz;
-    const keep = 1 - 0.12 * impact - (surface.name === 'bog' ? 0.3 * impact : 0);
+    const keep = 1 - 0.07 * impact - (surface.name === 'bog' ? 0.3 * impact : 0);
     vx *= keep; vy *= keep;
     p.vx = vx; p.vy = vy; p.vzAir = vz;
     const said = p._airSaid || p._hopped;
@@ -321,6 +349,37 @@ function touchDown(p, world, env, surface, input, events) {
 }
 
 const G1 = { gx: 0, gy: 0 }, GP = { gx: 0, gy: 0 };
+
+/**
+ * A survey pillar holds a fast stone lightly: within reach, and unless it is braking or leaning away, the
+ * velocity is banked round the pillar (turned, not braked) and wound up, so it can be swung and flung.
+ */
+function tether(p, input, o, h) {
+  const dx = p.x - o.x, dy = p.y - o.y, d = Math.hypot(dx, dy);
+  if (d >= o.r || d < 1.1) return;
+  const ux = dx / d, uy = dy / d;
+  const sp = Math.hypot(p.vx, p.vy);
+  const vt = -uy * p.vx + ux * p.vy;
+  if (sp < 4 || Math.abs(vt) < sp * 0.4 || input.ix * ux + input.iy * uy > 0.6) return;
+  const dir = vt > 0 ? 1 : -1;
+  const lean = clamp((3.4 - d) * 0.3, -0.55, 0.55);                // drift toward a comfortable radius
+  const tx = -uy * dir + ux * lean, ty = ux * dir + uy * lean, tm = Math.hypot(tx, ty);
+  const cur = Math.atan2(p.vy, p.vx);
+  let turn = Math.atan2(ty / tm, tx / tm) - cur;
+  if (turn > Math.PI) turn -= 2 * Math.PI; else if (turn < -Math.PI) turn += 2 * Math.PI;
+  const max = (sp / d + 2.5) * h * clamp((sp - 4) / 3, 0.35, 1);
+  turnBy(p, clamp(turn, -max, max));
+  if (sp < 10) { const k = 1 + (3.5 * h) / sp; p.vx *= k; p.vy *= k; p._sx *= k; p._sy *= k; }
+  else if (sp > 13) { const k = 1 - (6 * h) / sp; p.vx *= k; p.vy *= k; p._sx *= k; p._sy *= k; }
+}
+
+function turnBy(p, a) {
+  const c = Math.cos(a), s = Math.sin(a);
+  const vx = p.vx * c - p.vy * s, vy = p.vx * s + p.vy * c;
+  p.vx = vx; p.vy = vy;
+  const sx = p._sx * c - p._sy * s, sy = p._sx * s + p._sy * c;
+  p._sx = sx; p._sy = sy;
+}
 
 function substep(p, world, input, h, env, events) {
   const physics = env.physics;
@@ -374,26 +433,38 @@ function substep(p, world, input, h, env, events) {
     const N = Math.max(0.3 * G, G + kv2) / Math.sqrt(1 + s2);
 
     if (p.grip) {
-      // low gear: heel in, no gravity, crawl or stop
-      const tx = ix * GRIP_SPEED, ty = iy * GRIP_SPEED;
-      const dx = tx - p.vx, dy = ty - p.vy, d = Math.hypot(dx, dy);
-      const amax = surface === ICE_PHYS ? (mag > 0.05 ? 8 : 6) : GRIP_ACCEL;
-      const step = Math.min(d, amax * h);
-      if (d > 1e-9) { p.vx += (dx / d) * step; p.vy += (dy / d) * step; }
+      // low gear: heel in. Its pace falls with the gradient it is pointed up; momentum carries into a climb
+      const dirx = mag > 0.05 ? ix / mag : 0, diry = mag > 0.05 ? iy / mag : 0;
+      const grade = gx * dirx + gy * diry;                 // + uphill
+      const pace = gripPace(grade) * mag + (mag > 0.05 ? p._push : 0);
+      const along = p.vx * dirx + p.vy * diry;
+      if (mag > 0.05 && grade > 0.05 && along > pace + 0.2 && surface !== ICE_PHYS) {
+        const across = p.vy * dirx - p.vx * diry, keep = Math.exp(-5 * h);
+        let va = along + (5 / 7) * (gtx * dirx + gty * diry) * h;
+        va = Math.max(pace, va - (surface.crr + surface.visc * along + DRAG * along * along) * h);
+        p.vx = dirx * va - diry * across * keep; p.vy = diry * va + dirx * across * keep;
+      } else {
+        const tx = dirx * pace, ty = diry * pace;
+        const dx = tx - p.vx, dy = ty - p.vy, d = Math.hypot(dx, dy);
+        const amax = surface === ICE_PHYS ? (mag > 0.05 ? 8 : 6) : GRIP_ACCEL;
+        const step = Math.min(d, amax * h);
+        if (d > 1e-9) { p.vx += (dx / d) * step; p.vy += (dy / d) * step; }
+      }
       p._sx = p.vx; p._sy = p.vy;
       p._asleep = mag < 0.05 && Math.hypot(p.vx, p.vy) < 0.05;
       if (p._asleep) { p.vx = 0; p.vy = 0; p._sx = 0; p._sy = 0; }
     } else if (!p._asleep) {
-      // lean: authority falls with speed; steering keeps more of it than pushing
+      // lean: push along the line (authority falls with speed); across it, carve
       let dx = 0, dy = 0;
       if (mag > 0.01) {
-        if (speed > 0.5) {
+        if (speed > 2.5) {
           const ux = p.vx / speed, uy = p.vy / speed;
           let along = ix * ux + iy * uy;
-          const px = ix - along * ux, py = iy - along * uy;
+          const across = iy * ux - ix * uy;
           if (along > 0) along *= Math.max(0, 1 - speed / DRIVE_VREF);
-          const steer = Math.max(0.55, 1 - speed / 36);
-          dx = DRIVE * (along * ux + px * steer); dy = DRIVE * (along * uy + py * steer);
+          dx = DRIVE * along * ux; dy = DRIVE * along * uy;
+          const bite = Math.min(1, surface.mu / 0.75);
+          turnBy(p, ((CARVE * bite * across) / Math.max(5, speed)) * h);
         } else { dx = DRIVE * ix; dy = DRIVE * iy; }
       }
       const Tx = 1.4 * dx, Ty = 1.4 * dy;                 // torque / R
@@ -423,7 +494,8 @@ function substep(p, world, input, h, env, events) {
       // rolling resistance and drag, on translation and spin alike
       const sp = Math.hypot(p.vx, p.vy);
       if (sp > 1e-9) {
-        const dec = (surface.crr * crrScale + surface.visc * crrScale * sp + DRAG * sp * sp) * h;
+        const ease = 1 - RUN_EASE * clamp((sp - 4.5) / 5, 0, 1);   // a stone at a run barely feels the ground
+        const dec = (surface.crr * crrScale * ease + surface.visc * crrScale * sp + DRAG * sp * sp) * h;
         const k = Math.max(0, sp - dec) / sp;
         p.vx *= k; p.vy *= k; p._sx *= k; p._sy *= k;
       }
@@ -437,16 +509,14 @@ function substep(p, world, input, h, env, events) {
     p._sx += ix * 2 * AIR_CONTROL * h; p._sy += iy * 2 * AIR_CONTROL * h;
   }
 
+  if (env.tethers && !p.airborne && !p.grip) for (let i = 0; i < env.tethers.length; i++) tether(p, input, env.tethers[i], h);
+
   // magnetic rock turns the velocity (and the spin with it): heading bends, speed does not
   if (physics && physics.magnet) {
     for (const m of physics.magnet) {
       const d = Math.hypot(p.x - m.x, p.y - m.y);
       if (d >= m.r) continue;
-      const a = m.strength * (1 - d / m.r) * h, c = Math.cos(a), s = Math.sin(a);
-      const vx = p.vx * c - p.vy * s, vy = p.vx * s + p.vy * c;
-      p.vx = vx; p.vy = vy;
-      const sx = p._sx * c - p._sy * s, sy = p._sx * s + p._sy * c;
-      p._sx = sx; p._sy = sy;
+      turnBy(p, m.strength * (1 - d / m.r) * h);
     }
   }
 
@@ -469,7 +539,7 @@ function substep(p, world, input, h, env, events) {
       const T = LAUNCH_LOOKAHEAD;
       const lx = p.x + p.vx * T, ly = p.y + p.vy * T;
       if (world.coverAt(lx, ly) !== COVER.CRAG && H + vg * T - 0.5 * G * T * T - groundAt(world, lx, ly) > LAUNCH_MARGIN) {
-        leaveGround(p, clamp(vg, -14, 14), events, false);
+        leaveGround(p, clamp(vg, -22, 22), events, false);
       }
     }
   } else {
@@ -485,7 +555,7 @@ function substep(p, world, input, h, env, events) {
       p._grace -= h;
       if (p._za <= H) {                                   // still on the lip: ride it
         const g = normalGradient(world, p.x, p.y, G1);
-        p._za = H; p.vzAir = clamp(g.gx * p.vx + g.gy * p.vy, -14, 14); p.airTime = 0;
+        p._za = H; p.vzAir = clamp(g.gx * p.vx + g.gy * p.vy, -22, 22); p.airTime = 0;
         if (p._grace <= 0) { p.airborne = false; p._grace = 0; }
       }
     }
@@ -496,15 +566,23 @@ function substep(p, world, input, h, env, events) {
   const wet = !iced && isWater(p.cover);
   const contact = !p.airborne || (p._za <= H && p.vzAir <= 0);
   if (wet && contact) {
-    const sp = Math.hypot(p.vx, p.vy);
+    let sp = Math.hypot(p.vx, p.vy);
     const whirling = physics && physics.whirl && Math.hypot(p.x - physics.whirl.x, p.y - physics.whirl.y) < physics.whirl.r;
-    const need = p.cover === COVER.DEEP ? (whirling ? 4 : SKIM_SPEED) : SKIM_SPEED_SHALLOW;
+    let help = null;
+    if (env.skimHelp) for (const q of env.skimHelp) if (Math.hypot(p.x - q.x, p.y - q.y) < q.r) { help = q; break; }
+    let need = p.cover === COVER.DEEP ? (whirling ? 4 : SKIM_SPEED) : SKIM_SPEED_SHALLOW;
+    if (help) need = Math.min(need, help.speed);
+    // the helping hand: after two misses the water throws a slow stone across
+    if (help && help.lift && !p.grip && sp >= 1.5 && sp < help.lift && p._skims === 0) {
+      const k = help.lift / sp;
+      p.vx *= k; p.vy *= k; p._sx *= k; p._sy *= k; sp = help.lift;
+    }
     const flat = !p.airborne || -p.vzAir < 0.75 * sp;
     // a skimming stone stays skimming through the shallows while it has the legs
-    const can = sp >= need || (p._skims > 0 && sp >= SKIM_SPEED * 0.85 && p.cover === COVER.DEEP);
+    const can = sp >= need || (p._skims > 0 && sp >= need * 0.85 && p.cover === COVER.DEEP);
     if (can && flat && !p.grip && (p._skims > 0 || sp >= need)) {
       const n = ++p._skims;
-      const loss = whirling ? SKIM_LOSS * 0.25 : SKIM_LOSS;
+      const loss = whirling ? SKIM_LOSS * 0.25 : help ? help.loss : SKIM_LOSS;
       p.vx *= 1 - loss; p.vy *= 1 - loss; p._sx *= 1 - loss; p._sy *= 1 - loss;
       if (p.airborne && p._airSaid) { p._airSaid = false; }
       p.airborne = true; p.airTime = 0; p._hopped = false; p._hopT = -1; p._grace = 0;
@@ -568,6 +646,21 @@ function orthonormalise(R) {
   R[8] = R[0] * R[4] - R[1] * R[3];
 }
 
+/** Low-gear pace for a gradient (rise per cell, + uphill): brisk on gentle ground, slow up the steepest. */
+export function gripPace(grade) {
+  if (grade < -0.05) return 3;
+  const u = clamp((grade - 0.06) / 0.84, 0, 1);
+  return GRIP_SPEED - (GRIP_SPEED - GRIP_STEEP) * Math.sqrt(u) * (0.4 + 0.6 * Math.sqrt(u));
+}
+
+/** Something underfoot (a dyke, a sharp crest) throws the stone up. */
+export function popStone(p, vz, events) {
+  if (p.airborne || p.sunk || p.grip) return false;
+  leaveGround(p, Math.max(p.vzAir, 0) + vz, events, false);
+  p._grace = 0;
+  return true;
+}
+
 /** Wake, place or reset the stone on the ground at its current x,y (used at spawn and by tools). */
 export function settlePlayer(p, world) {
   p.elevation = world.heightAt(p.x, p.y);
@@ -599,7 +692,10 @@ export function stepPlayer(p, world, input, dt, pass, events, env = {}) {
     if (cx < 0 || cy < 0 || cx >= world.size || cy >= world.size) return false;   // the map edge is handled separately
     return !pass(cx, cy);
   };
-  const stepEnv = { physics: env.physics || null, solids: env.solids || null, solid: solidFn, t: env.t || 0 };
+  const stepEnv = {
+    physics: env.physics || null, solids: env.solids || null, solid: solidFn, t: env.t || 0,
+    tethers: env.tethers || null, skimHelp: env.skimHelp || null,
+  };
 
   // hop: on the press, with a short buffer before landing and a short grace after leaving the ground
   const press = hop && !p._hopPrev;
@@ -612,6 +708,22 @@ export function stepPlayer(p, world, input, dt, pass, events, env = {}) {
     const base = p.airborne ? Math.max(p.vzAir, 0) : clamp(g.gx * p.vx + g.gy * p.vy, -3, 8);
     leaveGround(p, base + HOP_SPEED, events, true);
     p._airSaid = true; events.push({ type: 'air' });
+  }
+
+  // rhythm on a climb: a lean surge (or grip, or hop) that lands on the beat shoves the stone up the hill
+  const surged = (mag > 0.7 && p._magPrev < 0.35) || press || (p.grip && !p._gripPrev && mag > 0.5);
+  p._magPrev = mag; p._gripPrev = p.grip;
+  p._surgeT = Math.max(0, p._surgeT - dt);
+  p._push = p._push > 0.05 ? p._push * Math.exp(-1.6 * dt) : 0;
+  const beat = input.beat;
+  if (surged && mag > 0.3 && p._surgeT <= 0 && !p.sunk && typeof beat === 'number' && Math.min(beat, 1 - beat) <= BEAT_WINDOW) {
+    const g = normalGradient(world, p.x, p.y, G1);
+    const ux = ix / mag, uy = iy / mag;
+    if (g.gx * ux + g.gy * uy > 0.08) {
+      p._surgeT = 0.3; p._push = SURGE_PUSH; p._asleep = false;
+      p.vx += ux * SURGE_KICK; p.vy += uy * SURGE_KICK; p._sx += ux * SURGE_KICK; p._sy += uy * SURGE_KICK;
+      events.push({ type: 'surge', speed: Math.hypot(p.vx, p.vy), onBeat: true });
+    }
   }
 
   for (const [k, v] of p._contact) { if (v - dt <= 0) p._contact.delete(k); else p._contact.set(k, v - dt); }

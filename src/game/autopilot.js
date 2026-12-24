@@ -12,7 +12,7 @@
  * It rolls expressively: it carries speed, lets the descents run, and hops now and then.
  */
 import { COVER, CELL_METERS } from '../world/codes.js';
-import { GRAVITY, DRIVE, normalGradient } from './player.js';
+import { normalGradient, gripPace, CARVE } from './player.js';
 import { centre, gestureOf, SOLIDS } from './pois.js';
 
 const CLEARANCE = 0.55;
@@ -43,7 +43,9 @@ function mapsFor(world) {
         const xx = x + dx, yy = y + dy;
         if (xx < 0 || yy < 0 || xx >= n || yy >= n || !pass[yy * n + xx]) { near = Math.max(near, Math.abs(dx) <= 1 && Math.abs(dy) <= 1 ? 2 : 1); if (near === 2) break; }
       }
-      pen[y * n + x] = near === 2 ? 1.6 : near === 1 ? 0.4 : 0;
+      // a steep side is hard to hold a line on, whichever way it is crossed
+      const steep = world.slopeAt(x + 0.5, y + 0.5);
+      pen[y * n + x] = (near === 2 ? 1.6 : near === 1 ? 0.4 : 0) + Math.min(5, Math.max(0, steep - 0.45) * 5);
     }
   }
   for (const p of world.pois || []) {                    // standing things are in the way
@@ -98,9 +100,14 @@ function segCost(world, a, b) {
   }
   return c;
 }
-/** Uphill is dear (a boulder would rather go round), downhill nearly free. */
+/**
+ * Uphill is dear and steep uphill dearer still (so the line switches back rather than crawls); a good
+ * running descent is cheaper than the flat (so the line goes looking for them).
+ */
 function climbCost(slope) {
-  return slope > 0 ? 1 + 3 * slope + 6 * slope * slope : 1 + Math.max(0, -slope - 0.6) * 2;
+  if (slope > 0) return 1 + 3 * slope + 16 * Math.max(0, slope - 0.28);
+  const d = -slope;
+  return d < 0.05 ? 1 : d < 0.6 ? 1 - 0.4 * Math.min(1, (d - 0.05) / 0.2) : 0.6 + (d - 0.6) * 4;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -172,7 +179,7 @@ export function findPath(world, from, to, opts = {}) {
   const heap = new Heap();
   const hf = (cx, cy) => {
     const dx = Math.abs(cx - t[0]), dy = Math.abs(cy - t[1]);
-    return 0.9 * (Math.max(dx, dy) + (Math.SQRT2 - 1) * Math.min(dx, dy));
+    return 0.75 * (Math.max(dx, dy) + (Math.SQRT2 - 1) * Math.min(dx, dy));
   };
   seen[sIdx] = gen; g[sIdx] = 0; parent[sIdx] = -1;
   heap.push(hf(s[0], s[1]), sIdx);
@@ -285,7 +292,7 @@ export class Autopilot {
     if (w.gesture) out = this._perform(state, w, dt);
     else {
       if (dist(p, w) <= (w.radius ?? this.opts.arriveRadius ?? 1.5)) { this._next(); return ZERO(); }
-      out = this._travel(state, w, { vEnd: 8 });
+      out = this._travel(state, w, { vEnd: 10 });
     }
     // a tap of the hop button is one press: hold it for as long as asked, then let go
     if (this._hopT > 0) { this._hopT -= dt; out.hop = true; }
@@ -305,21 +312,45 @@ export class Autopilot {
     return [g.gx * k + (w ? w.x : 0), g.gy * k + (w ? w.y : 0)];
   }
 
-  /** Lean (or grip) so that the velocity tends to (vx, vy). */
+  /** Lean (or grip) so that the velocity tends to (vx, vy): push along the line, carve across it. */
   _drive(state, vx, vy, dt, { mayGrip = true } = {}) {
     const p = state.player;
     const want = Math.hypot(vx, vy);
-    const [ux, uy] = unit(vx, vy);
-    const [gx, gy] = this._pull(p.x, p.y);
-    const along = gx * ux + gy * uy;                 // + the slope helps, - it resists
+    const [dx, dy] = unit(vx, vy);
+    const g = normalGradient(this.world, p.x + dx * 0.6, p.y + dy * 0.6, this._g || (this._g = { gx: 0, gy: 0 }));
+    const grade = g.gx * dx + g.gy * dy;             // + uphill
     if (mayGrip && !p.airborne) {
-      this._slow = want > 2.5 && p.speed < 1.4 ? this._slow + dt : 0;
-      if ((along < -0.55 * DRIVE && p.speed < 3) || this._slow > 0.5) { this._grip = Math.max(this._grip, 0.7); this._slow = 0; }
-      if (p.speed > want + 4) this._grip = Math.max(this._grip, 0.15);
+      this._slow = want > 2.5 && p.speed < 1.6 ? this._slow + dt : 0;
+      // a climb is taken in low gear once the momentum is spent
+      const here = normalGradient(this.world, p.x, p.y, this._h || (this._h = { gx: 0, gy: 0 }));
+      const climb = Math.max(grade, here.gx * dx + here.gy * dy);
+      // on a steep side, only the low gear holds a line
+      const side = Math.hypot(here.gx, here.gy) > 0.55 && Math.abs(here.gx * -dy + here.gy * dx) > 0.35;
+      if ((climb > 0.09 && p.speed < gripPace(climb) + 0.8) || (side && p.speed < 8) || this._slow > 0.5) { this._grip = Math.max(this._grip, 0.3); this._slow = 0; }
+      if (p.speed > want + 6) this._grip = Math.max(this._grip, 0.1);
     }
     this._grip = Math.max(0, this._grip - dt);
-    if (this._grip > 0 && mayGrip) return { x: ux, y: uy, hop: false, grip: true };
-    let ix = (vx - p.vx) * 0.45 - gx / DRIVE, iy = (vy - p.vy) * 0.45 - gy / DRIVE;
+    if (this._grip > 0 && mayGrip) {
+      const slow = p.speed > want + 6;
+      return { x: slow ? 0 : dx, y: slow ? 0 : dy, hop: false, grip: true };
+    }
+    let ix, iy;
+    if (p.speed > 2.5) {
+      const ux = p.vx / p.speed, uy = p.vy / p.speed;
+      const err = Math.atan2(ux * dy - uy * dx, ux * dx + uy * dy);
+      let along, across;
+      if (Math.abs(err) > 2.2) { along = -1; across = 0; }           // wrong way: brake
+      else {
+        across = Math.max(-1, Math.min(1, (err * Math.max(5, p.speed) * 2.5) / CARVE));
+        const target = want * Math.max(0.3, Math.cos(err));
+        along = target > p.speed - 0.5 ? 1 : Math.max(-1, (target - p.speed) * 0.35);
+      }
+      const k = Math.sqrt(Math.max(0, 1 - across * across));
+      along = along > 0 ? Math.min(along, Math.max(k, 0.3)) : along;
+      ix = along * ux - across * uy; iy = along * uy + across * ux;
+    } else {
+      ix = (vx - p.vx) * 0.45 - g.gx * 2; iy = (vy - p.vy) * 0.45 - g.gy * 2;
+    }
     const m = Math.hypot(ix, iy);
     if (m > 1) { ix /= m; iy /= m; }
     return { x: ix, y: iy, hop: false, grip: false };
@@ -332,7 +363,7 @@ export class Autopilot {
   }
 
   /** Roll along an A* path to `goal`, arriving at about vEnd cells/s. */
-  _travel(state, goal, { vEnd = 3, vMax = 14, mayHop = true } = {}) {
+  _travel(state, goal, { vEnd = 3, vMax = 26, mayHop = true } = {}) {
     const p = state.player, dt = state.dt || 1 / 60;
     if (!this._path || this._goal !== goal) this._plan(p, goal);
     this._planT += dt;
@@ -353,7 +384,7 @@ export class Autopilot {
     if (!this._prog || Math.hypot(p.x - this._prog.x, p.y - this._prog.y) > 1.5) this._prog = { x: p.x, y: p.y, t: this._planT };
     if (pr.off > 4.5 && this._planT > 0.6 || this._planT - this._prog.t > 2.5) { this._plan(p, goal); path = this._path; pr = project(); }
     this._k = pr.i;
-    const L = 1.4 + 0.28 * p.speed;
+    const L = 1.6 + 0.32 * p.speed;
     // the point L ahead along the path, pulled back while the straight line to it is blocked
     const at = (ahead) => {
       let i = pr.i, t = pr.t, left = ahead;
@@ -372,10 +403,10 @@ export class Autopilot {
     while (look > 0.8 && !lineClear(this._m, p, tgt, 0.45)) { look *= 0.65; tgt = at(look); }
     // speed: slow for corners ahead and for the end of the road
     const iced = !!this._physics.ice;
-    const brake = iced ? 2.5 : 7;
+    const brake = iced ? 2.5 : 14;
     let limit = vMax;
     let s = 0, prev = { x: p.x, y: p.y };
-    for (let i = pr.i + 1; i < path.length && s < 22; i++) {
+    for (let i = pr.i + 1; i < path.length && s < 36; i++) {
       s += Math.hypot(path[i].x - prev.x, path[i].y - prev.y);
       prev = path[i];
       let corner;
@@ -385,16 +416,16 @@ export class Autopilot {
         let turn = Math.abs(Math.atan2(c.y - b.y, c.x - b.x) - Math.atan2(b.y - a.y, b.x - a.x));
         if (turn > Math.PI) turn = 2 * Math.PI - turn;
         const short = Math.min(1, (Math.hypot(c.x - b.x, c.y - b.y) + Math.hypot(b.x - a.x, b.y - a.y)) / 6);
-        corner = turn < 0.25 ? vMax : 4 + (vMax - 4) * Math.pow(1 - Math.min(1, turn / 1.6), 2) + (1 - short) * 3;
+        corner = turn < 0.6 ? vMax : 7 + (vMax - 7) * Math.pow(1 - Math.min(1, (turn - 0.4) / 1.3), 2) + (1 - short) * 3;
       }
       limit = Math.min(limit, Math.sqrt(corner * corner + 2 * brake * s));
     }
     const nearWall = this._m.pen[(p.y | 0) * this._m.n + (p.x | 0)] > 1;
-    if (nearWall) limit = Math.min(limit, 7);
+    if (nearWall) limit = Math.min(limit, 9);
     const [dx, dy] = unit(tgt.x - p.x, tgt.y - p.y);
     const out = this._drive(state, dx * limit, dy * limit, dt);
     // a hop now and then on a fast, straight run
-    if (mayHop && !p.airborne && p.speed > 8.5 && limit > 11 && !out.grip && this._hopRest < -5) this._hop(0.12);
+    if (mayHop && !p.airborne && p.speed > 8 && limit > 10 && !out.grip && this._hopRest < -1.6) this._hop(p.speed > 13 ? 0.3 : 0.15);
     return out;
   }
 
@@ -559,8 +590,11 @@ export class Autopilot {
       if (d < 4.5) this._phase(a, 'hit');
       else return this._travel(state, a.c, { vEnd: 4 });
     }
-    if (d > 8 || a.t > 16) { this._phase(a, 'go'); return ZERO(); }
+    if (d > 8 || a.t > 16) { a.n++; this._phase(a, 'go'); return ZERO(); }
     const [ux, uy] = unit(c.x - p.x, c.y - p.y);
+    // on a brae the low gear does the bumping: it climbs where a lean will not
+    const g = normalGradient(this.world, c.x, c.y, this._g || (this._g = { gx: 0, gy: 0 }));
+    if (Math.hypot(g.gx, g.gy) > 0.18 || a.n > 0) return { x: ux, y: uy, hop: false, grip: true };
     return this._drive(state, ux * 6, uy * 6, state.dt || 1 / 60, { mayGrip: false });
   }
 
@@ -666,7 +700,7 @@ export class Autopilot {
     const line = a.lines[a.n % a.lines.length];
     if (a.t > 14 || (d > 2.6 && dist(p, line) < 2)) { this._again(a); return ZERO(); }
     if (a.goal !== line) { a.goal = line; this._path = null; }
-    return this._travel(state, line, { vEnd: 14, vMax: 22 });
+    return this._travel(state, line, { vEnd: 14, vMax: 26 });
   }
 }
 

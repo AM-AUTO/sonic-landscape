@@ -937,6 +937,20 @@ export function createFx() {
     }
   };
 
+  // ----------------------------------------------- palette-plane rendering
+  /** The play view swaps palettes (sheet.js) instead of tinting; this only tells the air effects how dark it is. */
+  fx.frame = function frame(night, lx, ly) {
+    fx.night = night; fx.lit = night > 0.2; fx.lx = lx; fx.ly = ly;
+    fx.twilight = 0;
+  };
+  /** the two ground effects that are small moving marks rather than veils */
+  fx.paintSignature = function paintSignature(fb, camX, camY, clock) {
+    const A = fx.atmos, E = fx.effects;
+    if (!A) return;
+    if (E.has('whirlpool')) paintWhirlpool(A, fb, camX, camY, clock, fx.night);
+    if (E.has('frostGlint')) paintGlint(A, fb, camX, camY, clock, fx.night);
+  };
+
   // --------------------------------------------------------------- paintAir
   fx.paintAir = function paintAir(fb, camX, camY, clock, lvl, MW) {
     void lvl; void MW;
@@ -944,7 +958,7 @@ export function createFx() {
     const A = fx.atmos, E = fx.effects;
     if (A && E.has('deer')) paintDeer(A, fb, camX, camY, clock, night);
     if (A && E.has('spindrift')) paintSpindrift(A, fb, camX, camY, clock, fx.weather.wind, night);
-    if (A && E.has('squalls')) paintSquallVeil(A, fb, camX, camY, clock, fx.weather.wind, night);
+    if (!fx.noVeil && A && E.has('squalls')) paintSquallVeil(A, fb, camX, camY, clock, fx.weather.wind, night);
     // ---- chimney smoke
     if (bothies.length) {
       nNear = visibleBothies(bothies, fx.playerX, fx.playerY, 40, near);
@@ -955,7 +969,7 @@ export function createFx() {
     if (wa.rain > 0 || wa.snow > 0) drawPrecip(fb, clock, night, camX, camY);
     if (A && E.has('clearing')) paintRainbow(A, fb, camX, camY, clock, night, fx.lx, fx.ly);
     if (A && E.has('aurora')) paintAurora(A, fb, camX, camY, clock, night);
-    if (A && E.has('whiteout')) fx.whiteout = paintWhiteout(A, fb, camX, camY, clock, night, fx.lx, fx.ly);
+    if (!fx.noVeil && A && E.has('whiteout')) fx.whiteout = paintWhiteout(A, fb, camX, camY, clock, night, fx.lx, fx.ly);
     // ---- lightning: flash dither, then the bolt
     const st = fx.strike;
     if (st) {

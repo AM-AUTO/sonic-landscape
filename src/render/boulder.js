@@ -30,7 +30,7 @@ export const FACETS = (() => {
 })();
 const NF = FACETS.length;
 
-export const CUP = norm(0.15, -0.2, 1);              // the carved face (up, at rest)
+export const CUP = norm(0.42, -0.38, 0.8);              // the carved face (up, at rest)
 const GUTTER = norm(0.9, 0.35, 0.45);
 const CUP2 = norm(-0.55, -0.75, -0.3);
 export const LICHEN = norm(-0.8, 0.55, 0.15);
@@ -145,15 +145,21 @@ export function rasterBoulder(tile, o = {}) {
         if (vein < 0.085 && vein > -0.085) col = VEINC[band];
         if (lich > 0.86 - 0.05 * (((f * 7) % 3))) col = (((x * 3 + y * 5) & 3) === 0 ? LICH2 : LICH)[band];
         const gut = GUTTER[0] * bx + GUTTER[1] * by + GUTTER[2] * bz;
-        if (cup > 0.978) col = U.ink;                                             // the cup
-        else if (cup > 0.93) col = band === 2 ? U.rock : U.char;                  // its lip
-        else if (cup > 0.775 && cup < 0.885) col = CUT[band];                     // the ring
-        if (cup > 0.5 && cup <= 0.93 && gut > 0.45) {                             // the gutter running out of the cup
+        // cup-and-ring: a shallow cup, two concentric pecked rings, and the gutter cut from the cup out through both
+        if (cup > 0.62) {
+          if (cup > 0.982) col = CUT[band];                                       // the cup, pale where it was pecked
+          else if (cup > 0.952) col = band === 0 ? U.ink : U.char;                // its shadowed wall
+          else if (cup > 0.898 && cup < 0.94) col = CUT[band];                    // first ring
+          else if (cup > 0.855 && cup <= 0.898) col = band === 0 ? U.ink : U.char;
+          else if (cup > 0.68 && cup < 0.775) col = CUT[band];                    // second ring
+          else if (cup > 0.62 && cup <= 0.68) col = band === 0 ? U.ink : U.char;
+        }
+        if (cup > 0.5 && cup <= 0.982 && gut > 0.2) {
           const gx = CUP[1] * GUTTER[2] - CUP[2] * GUTTER[1], gy = CUP[2] * GUTTER[0] - CUP[0] * GUTTER[2], gz = CUP[0] * GUTTER[1] - CUP[1] * GUTTER[0];
           const off = gx * bx + gy * by + gz * bz;
-          if (off < 0.09 && off > -0.09) col = CUT[band];
+          if (off < 0.075 && off > -0.075) col = band === 0 ? U.ink : U.char;
         }
-        if (c2 > 0.975) col = U.ink; else if (c2 > 0.9 && c2 < 0.94) col = CUT[band];
+        if (c2 > 0.975) col = CUT[band];                                        // a lone peck mark
         for (let p = 0; p < PITS.length; p++) {
           const v = PITS[p];
           if (v[0] * bx + v[1] * by + v[2] * bz > 0.986) col = band ? U.ink : ramp[step > 0 ? step - 1 : 0];

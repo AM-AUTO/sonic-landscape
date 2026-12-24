@@ -2,6 +2,7 @@
 // (audio.update every 50 ms of audio time, the sim's input.beat fed from audio.clock() as main.js does). Every state the
 // audio saw is recorded; replay() plays exactly that stream into a fresh audio with only some channels connected (stems).
 import { createAudio } from '../../src/audio/index.js';
+import { syncV3 } from '../../src/audio/v3/voices/index.js';
 import { Game } from '../../src/game/sim.js';
 import { Autopilot, planChainRoute } from '../../src/game/autopilot.js';
 import { LEVELS } from '../../src/world/levels/index.js';
@@ -65,12 +66,13 @@ async function session(id, { seed, length, solo, names, tick }) {
   const at = (k) => {
     const t = k * UPDATE;
     if (t >= length - 0.01) return;
-    ctx.suspend(t).then(() => {
-      try { tick(k, audio, update); } catch (e) { fatal = fatal || String(e.stack || e); }
+    ctx.suspend(t).then(async () => {
+      try { tick(k, audio, update); await syncV3(ctx); } catch (e) { fatal = fatal || String(e.stack || e); }
       at(k + 1);
       ctx.resume();
     });
   };
+  await syncV3(ctx);
   at(1);
   const buf = await ctx.startRendering();
   if (fatal) throw new Error(fatal);

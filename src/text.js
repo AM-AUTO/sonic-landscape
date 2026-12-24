@@ -80,7 +80,7 @@ export const HINT = Object.freeze({
 
 // ------------------------------------------------------------------ title and menus
 export const TITLE = Object.freeze({
-  masthead: 'TAE BE ROWED',
+  masthead: 'TAE BE WALKIT',
   prompt: 'PRESS ENTER',
   promptTouch: 'TAP TO START',
   controlsKeys: 'HEIDPHONES · ARROWS/WASD LEAN · SPACE HOP · SHIFT GRIP · M MAP · L NOTES',

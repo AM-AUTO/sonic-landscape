@@ -67,18 +67,28 @@ const ART = {
     }
     if (o.state === 'awake') p(AX, 11 - Math.round(hop * 3), o.acc);
   },
-  // a crannog: a round thatched house on stilts, standing in its own water
+  // a lochan: a ringed pool lying flat, a skipped stone's three kisses running across it
   lochan(o) {
-    for (let y = -4; y <= 4; y++) { const w = Math.round(10 * Math.sqrt(1 - (y / 4.6) ** 2)); span(24 + y, AX - w, AX + w, y < -2 ? U.waterDeep : y > 2 ? U.waterInk : U.water); }
-    for (const x of [-5, -2, 2, 5]) { box(AX + x, 20, 1, 5, U.char); p(AX + x, 25, U.water); }
-    span(19, AX - 7, AX + 7, U.woodDark); span(20, AX - 7, AX + 7, U.char);
-    box(AX - 5, 16, 11, 3, U.contourIdx); for (let x = -4; x <= 4; x += 2) p(AX + x, 17, U.contour);
-    const lit = o.state !== 'idle';
-    box(AX - 1, 16, 3, 3, lit ? (o.state === 'awake' && pulseOf(o.beat) > 0.4 ? U.flame : U.lamp) : U.ink);
-    for (let y = 8; y <= 15; y++) { const hw = (y - 8) * 1.1 + 0.5; span(y, AX - hw, AX + hw, y & 1 ? U.lamp : U.contour); span(y, AX + hw * 0.35, AX + hw, y & 1 ? U.contourIdx : U.contour); p(AX - hw, y, U.flame); }
-    p(AX, 6, U.char); p(AX, 7, U.char);
-    const sway = lit ? Math.round(Math.sin(o.t * 3)) : 0;
-    for (const [dx, h] of [[-10, 4], [-8, 6], [9, 5]]) { line3(AX + dx, 25, AX + dx + sway, 25 - h, U.woodDark); p(AX + dx + sway, 25 - h, U.lamp); }
+    const cy = 21, rx = 13, ry = 7;
+    for (let y = -ry - 1; y <= ry + 1; y++) for (let x = -rx - 1; x <= rx + 1; x++) {
+      const d = Math.sqrt((x / rx) ** 2 + (y / ry) ** 2);
+      if (d > 1.1) continue;
+      let c = d > 0.98 ? U.ink : d > 0.84 ? U.waterDeep : U.water;
+      if (d > 0.52 && d < 0.66) c = y < 0 ? U.waterInk : U.snow;            // the pool's own ring
+      if (d < 0.26) c = y > 0 ? U.snow : U.waterDeep;
+      p(AX + x, cy + y, c);
+    }
+    const live = o.state !== 'idle';
+    const beat = live ? Math.floor(o.t * (o.state === 'awake' ? 3 : 6)) % 3 : -1;
+    const hops = [[-8, 1, 3], [0, -1, 2], [6, -2, 1]];
+    hops.forEach(([dx, dy, r], k) => {
+      const on = k === beat;
+      for (let x = -r; x <= r; x++) { p(AX + dx + x, cy + dy + (Math.abs(x) === r ? 0 : 1), on ? U.magenta : U.waterInk); if (Math.abs(x) < r) p(AX + dx + x, cy + dy - 1, U.snow); }
+      p(AX + dx, cy + dy, on ? U.flame : U.snow);
+    });
+    // the flight of the stone between the kisses
+    for (const [x, y] of [[-6, -2], [-4, -4], [-2, -3], [2, -4], [4, -4], [8, -4], [10, -5], [11, -6]]) p(AX + x, cy + y, U.ink);
+    p(AX + 12, cy - 7, U.ink); p(AX + 13, cy - 7, U.ink); p(AX + 12, cy - 8, U.ash); p(AX + 13, cy - 8, U.slate);
   },
   // the fall: a split rock step, the water fanning out into its pool
   waterfall(o) {
@@ -210,13 +220,11 @@ function effects(fb, type, x, y, o) {
   const acc = o.acc, foot = y + 5, ph = ((o.beat % 1) + 1) % 1;
   const awake = o.state === 'awake';
   if (type === 'lochan') {
-    if (awake) for (let k = 0; k < 2; k++) { const a = ((o.beat * 0.5 + k * 0.5) % 1 + 1) % 1; ring(fb, x, foot - 3, 10 + a * 14, 5 + a * 7, k ? acc : U.snow, 1 - a * 0.8); }
-    else if (o.state === 'primed') ring(fb, x, foot - 3, 13, 7, U.waterInk, 0.6);
+    if (o.state === 'primed') ring(fb, x, foot - 3, 15, 9, U.waterInk, 0.6);
   } else if (type === 'trig') {
     if (awake) { const a = o.beat * Math.PI / 2; for (let i = 0; i < 3; i++) { const q = a + i * 2.09; const nx = Math.round(x + Math.cos(q) * 12), ny = Math.round(foot - 17 + Math.sin(q) * 5); put(fb, nx, ny, acc); put(fb, nx + 1, ny, acc); put(fb, nx, ny + 1, U.ink); put(fb, nx + 1, ny + 1, U.ink); put(fb, nx + 1, ny - 1, acc); put(fb, nx + 1, ny - 2, acc); } }
   } else if (type === 'stone') {
     if (o.hitAge >= 0 && o.hitAge < 1.4) for (let k = 0; k < 3; k++) { const a = o.hitAge * 1.6 - k * 0.22; if (a > 0 && a < 1) { ring(fb, x, foot - 9, 7 + a * 26, 9 + a * 20, k === 0 ? U.snow : acc, 1 - a); } }
-    else if (awake) ring(fb, x, foot - 1, 11 + (1 - ph) * 1, 4, acc, 0.35 + pulseOf(o.beat) * 0.65);
   } else if (type === 'summit') {
     const k = o.state === 'primed' ? 1 : awake ? 0.7 : 0;
     if (k) for (let i = 0; i < 9; i++) {
@@ -226,12 +234,8 @@ function effects(fb, type, x, y, o) {
     }
   } else if (type === 'bothy') {
     if (awake || (o.progress || 0) > 0.05) { const k = awake ? 1 : o.progress; for (let j = 0; j < 7; j++) for (let i = -2 - j; i <= 2 + j; i++) dput(fb, x + i, foot + j, j < 3 ? U.flame : U.lamp, (1 - j / 7) * 0.7 * k); }
-  } else if (type === 'cairn') {
-    if (awake) ring(fb, x, foot - 1, 12, 4, acc, pulseOf(o.beat));
   } else if (type === 'crag') {
     if (awake && ph < 0.2) for (let i = 0; i < 4; i++) { const bx = x - 12 + ((i * 11 + Math.floor(o.beat) * 7) % 24), by = foot - 20 + ((i * 7 + Math.floor(o.beat) * 5) % 16); for (let d = 0; d < 4; d++) put(fb, bx + d, by, i & 1 ? acc : U.ice); }
-  } else if (type === 'waterfall' && awake) {
-    ring(fb, x, foot, 11 + ph * 6, 3 + ph * 2, U.snow, 1 - ph);
   }
   // an orbit / knock gauge: eight segments round the object, filled by progress
   if (o.gauge) {

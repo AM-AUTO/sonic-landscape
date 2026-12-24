@@ -24,12 +24,12 @@ export const GESTURES = Object.freeze({
 
 export const NEED = Object.freeze({
   orbit: Object.freeze({ deg: 360, radius: 7.5 }),
-  strike: Object.freeze({ speed: 7 }),
+  strike: Object.freeze({ speed: 6.5 }),
   skim: Object.freeze({ skips: 2, radius: 14, iceCells: 2.5 }),
   fall: Object.freeze({ air: 0.45, radius: 7.5, dropM: 5 }),
   bide: Object.freeze({ dwell: 2, radius: 3, still: 0.5 }),
   ring: Object.freeze({ hits: 3, window: 12 }),
-  ricochet: Object.freeze({ speed: 6, radius: 12, normal: 2 }),
+  ricochet: Object.freeze({ speed: 5.5, radius: 12, normal: 2 }),
   drop: Object.freeze({ dropM: 120, time: 14, radius: 2.6 }),
 });
 

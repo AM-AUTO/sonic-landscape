@@ -210,6 +210,16 @@ export function buildWorld(levelDef) {
     }
     return true;
   }
+  /** Ground the stone can work on: gentle all round, so a bump or a circle is not fought uphill. */
+  function gentle(x, y, r = 4, most = 0.34) {
+    let sum = 0, n = 0;
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      const xx = x + dx, yy = y + dy;
+      if (xx < 0 || yy < 0 || xx >= S || yy >= S) continue;
+      sum += slope[yy * S + xx]; n++;
+    }
+    return sum / n <= most;
+  }
   /** A rock face within 6 cells with a clear run at it. */
   function hasFace(x, y) {
     for (let dy = -6; dy <= 6; dy++) for (let dx = -6; dx <= 6; dx++) {
@@ -281,12 +291,14 @@ export function buildWorld(levelDef) {
         if (idx < 0) tryAll((sep) => (x, y, i) => base(x, y, i, sep) && slope[i] < 0.25 && pathNear[i]);
         break;
       case 'cairn':
-        tryAll((sep) => (x, y, i) => base(x, y, i, sep) && slope[i] < 0.4 && cover[i] !== COVER.BOG && cover[i] !== COVER.WOOD && hasRunUp(x, y));
+        tryAll((sep) => (x, y, i) => base(x, y, i, sep) && slope[i] < 0.3 && cover[i] !== COVER.BOG && cover[i] !== COVER.WOOD && gentle(x, y) && hasRunUp(x, y));
+        if (idx < 0) tryAll((sep) => (x, y, i) => base(x, y, i, sep) && slope[i] < 0.4 && cover[i] !== COVER.BOG && cover[i] !== COVER.WOOD && hasRunUp(x, y));
         if (idx < 0) tryAll((sep) => (x, y, i) => base(x, y, i, sep) && slope[i] < 0.5 && cover[i] !== COVER.BOG && cover[i] !== COVER.WOOD);
         break;
       case 'stone':
       default:
-        tryAll((sep) => (x, y, i) => base(x, y, i, sep) && slope[i] < 0.35 && cover[i] !== COVER.WOOD);
+        tryAll((sep) => (x, y, i) => base(x, y, i, sep) && slope[i] < 0.25 && cover[i] !== COVER.WOOD && gentle(x, y));
+        if (idx < 0) tryAll((sep) => (x, y, i) => base(x, y, i, sep) && slope[i] < 0.35 && cover[i] !== COVER.WOOD);
         break;
     }
     if (idx < 0) idx = search(tx, ty, 60, (x, y, i) => isLand(i));

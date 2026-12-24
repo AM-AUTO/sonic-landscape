@@ -35,7 +35,7 @@ export class Sequencer {
     this.section = null; this.step = 0; this.bar = -1; this.origin = 0; this.tNext = 0; this.plan = null;
     this.bpm = track.bpm; this.history = []; this.recipeN = 0; this.seqCount = 0;
     this.segments = [];               // tempo map for the clock: {t, beat, bpm}
-    this.pulse = null; this.silent = false; this.melodyCache = new Map(); this.drumCache = new Map();
+    this.pulse = null; this.silent = false; this.journey = false; this.holding = false; this.finalFrom = null; this.quick = false; this.melodyCache = new Map(); this.drumCache = new Map();
     this.bars = 0;
   }
 
@@ -81,6 +81,8 @@ export class Sequencer {
   }
   /** the 16th nearest to t (either side) */
   nearestGrid(t) { const sd = this.sd; return this.tNext + Math.round((t - this.tNext) / sd) * sd; }
+  /** the record is over: the last chord may come (and, having waited, lifts sooner) */
+  release() { if (this.holding) { this.holding = false; this.quick = true; } }
   /** the start time of the first bar not yet planned */
   upcomingBar() { return this.tNext + ((16 - (this.step % 16)) % 16) * this.sd; }
 
@@ -153,7 +155,14 @@ export class Sequencer {
       if (this.hooks.onChord) this.hooks.onChord(chord, t, this.chordBars * this.barDur);
     }
 
-    if (this.track.final && this.section === 'runout') { this.finalRunout(rel, info); if (this.hooks.onBar) this.hooks.onBar(info); return; }
+    if (this.track.final && this.section === 'runout' && !this.holding) {
+      if (this.finalFrom === null) this.finalFrom = this.bar;
+      this.finalRunout(this.bar - this.finalFrom, info);
+      if (this.hooks.onBar) this.hooks.onBar(info);
+      return;
+    }
+    // while the record is turning over, only the common tone and a light step carry on
+    if (this.journey) { this.partA(info, 1); this.partDrums(info, 0.6, rel); this.bars++; return; }
 
     // the run-out thins itself bar by bar
     const fade = this.section === 'runout' ? Math.max(0.45, 1 - rel * 0.07) : 1;
@@ -592,7 +601,7 @@ export class Sequencer {
         const kit = this.kitFor(this.bpm);
         this.rig.hit(kit, 'crash', t, 0.6); this.rig.hit(kit, 'kick', t, 0.9);
       });
-    } else if (rel === 4) {
+    } else if (rel === (this.quick ? 2 : 4)) {
       add(0, (t) => { this.log({ t, kind: 'needle-lift' }); if (this.hooks.onLift) this.hooks.onLift(t); this.silent = true; });
     }
   }

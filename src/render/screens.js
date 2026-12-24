@@ -2,6 +2,7 @@
  * Full-screen scenes: title, select (track list), pause, map, notes, complete.
  * Each takes an env { R, ctx, state, ui, t, since, SW, SH } from the renderer.
  */
+import { LEVELS } from '../world/levels/index.js';
 import { PAL } from './palette.js';
 import { drawText, measureText, wrapText } from './font.js';
 import { rect, frame, hline, vline, pline, panel, px, ditherRect, clamp, ruler, pcircle } from './draw.js';
@@ -140,6 +141,10 @@ function select(env) {
     drawText(ctx, lv.gridLetters || '', gx + 9, y + 7, unlocked ? PAL.waterInk : PAL.rock, { align: 'center' });
     if (!unlocked) blit(ctx, padlockSprite(PAL.rock), gx - 12, y + 6);
     else if (done) check(ctx, gx - 11, y + 7, PAL.ink);
+    if (done && ui.progress && ui.progress.routes && ui.progress.routes[lv.id]) {   // a little groove under a pressed side
+      ctx.fillStyle = acc;
+      for (let k = 0; k < 22; k++) ctx.fillRect(x0 + lw - 62 + k, y + 16 + Math.round(Math.sin(k * 0.7 + i * 2) * 1.4), 1, 1);
+    }
   });
 
   // right: a black film frame, the track's night skyline between two rows of sprocket holes, then its details
@@ -151,6 +156,12 @@ function select(env) {
   frame(ctx, rx + 2, 21, rw - 4, SH - 19 - 15 - 4, PAL.night);
   const tx = rx + Math.round((rw - THUMB.w) / 2), ty = 28;
   drawPanel(ctx, thumbSpec(sel, !unlocked), tx, ty, THUMB.w, THUMB.h, t);
+  // a finished side shows its sheet with the groove cut into it
+  const routes = ui.progress && ui.progress.routes, def = LEVELS.find((l) => l.id === lv.id);
+  if (unlocked && routes && routes[lv.id] && def && env.R.records) {
+    rect(ctx, tx, ty, THUMB.w, THUMB.h, PAL.ink);
+    env.R.records.sleeve(def, routes[lv.id], tx + Math.round((THUMB.w - THUMB.h) / 2), ty, THUMB.h, t);
+  }
   frame(ctx, tx - 1, ty - 1, THUMB.w + 2, THUMB.h + 2, unlocked ? accent : PAL.rock);
   rect(ctx, tx, ty, 14, 9, PAL.ink);
   drawText(ctx, lv.gridLetters || '', tx + 2, ty + 2, unlocked ? accent : PAL.rock, { font: 'small', spacing: 1 });

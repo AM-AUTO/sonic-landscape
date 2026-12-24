@@ -75,7 +75,7 @@ export default {
     peak: { pad: 1, pad2: 1, bright: 0.8, bass: ['e2', 'e1'], drums: ['wide', 'wide2'], fills: ['fill1', 'fill2'], comp: 'blip', counter: true, theme: 'full', fx: { size: 9, delay: '3/8', fb: 0.6, crunch: 0.35 }, trim: -1 },
     runout: { pad: 0.6, pad2: 0.5, bright: 0.2, bass: ['far'], drums: ['rail'], theme: 'fragment', fx: { size: 13, delay: '3/8', fb: 0.65, crunch: 0.15 }, trim: -8 },
   },
-  a: { midi: 57, voice: 'psg', every: 1, step: 0, len: 1, vel: 0.2, again: [8] },
+  a: { midi: 57, voice: 'psg', every: 1, step: 0, len: 3, vel: 0.3, again: [8] },
   layers: {
     lochan: { kind: 'echo', voice: 'fm', patch: 'glassEP', vel: 0.3, bars: ['~ . . . . . . . . . 0 . . . . .', '~ . . . 2 . . . . . . . 1 . . .'] },
     stone: { kind: 'gong', vel: 0.55, every: 4 },

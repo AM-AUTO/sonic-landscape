@@ -16,7 +16,7 @@
  * lookahead, so it behaves identically under an OfflineAudioContext driven by ctx.suspend(t) steps (offline, the baking
  * is done synchronously). Timers are used only to yield between slices of baking.
  */
-import { createEngine } from './engine.js';
+import { createEngineV3 } from './v3/engine.js';
 import * as voices from './v3/voices/index.js';
 import { Score } from './v3/score.js';
 
@@ -37,7 +37,7 @@ async function bakeTables(ctx, engine) {
 }
 
 export async function createAudio(ctx, { seed = 1 } = {}) {
-  const engine = await createEngine(ctx, { seed });
+  const engine = await createEngineV3(ctx, { seed });
   await voices.loadV3Worklets(ctx);
   await bakeTables(ctx, engine);
   const score = new Score(engine, { voices, seed });
@@ -54,8 +54,7 @@ export async function createAudio(ctx, { seed = 1 } = {}) {
     update(state) { guard(() => score.update(state)); },
     clock() { return score.clock(); },
     setMasterVolume(v) {
-      score.volume = Math.max(0, Math.min(1.5, Number.isFinite(v) ? v : 1));
-      if (!score.lifted) engine.fx.master.setGain(score.volume * 0.95);
+      score.setVolume(v);
     },
     audit() { return engine.auditReport(); },
     inspect() {
