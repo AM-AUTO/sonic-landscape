@@ -1,0 +1,57 @@
+# V3 contracts. Exact names. All ES modules, no deps, no build step. Math.random is banned in sim and world code.
+
+## Files and owners (edit ONLY your files; ask in your report if you need a change elsewhere)
+- PHYSICS: src/game/** , src/world/levels/*.js (pois/gate/physics/fieldNotes fields only), src/world/terrain.js (only if needed), src/text.js, src/main.js, tests/ for game+text+world+level design
+- VOICES: src/audio/v3/worklets/** , src/audio/v3/voices/** , tests/v3-voices.test.js , tools/v3-voices.*
+- SCORE: src/audio/v3/*.js , src/audio/v3/tracks/** , src/audio/index.js , tests/v3-score.test.js
+- RENDER: src/render/** , index.html , render/look/palette tests
+- HARNESS: tools/v3-render.mjs, tools/v3-shots.mjs, tools/v3-lib/**
+Do not commit; the director commits. Do not run the old tools/render-audio.mjs (slow). 4 CPU cores are shared: at most 2 heavy processes at once.
+
+## Player state (superset of the existing GameState.player; keep all existing fields meaningful)
+x,y,vx,vy,speed,heading,elevation (ground height, m),vz,slope,cover,moving,still,resting,contourIndex,climb +
+  z        height above ground in cells (0 = touching)      vzAir   vertical velocity, cells/s
+  airborne bool      airTime  s in the current/last flight
+  spin:{x,y,rate}    angular velocity: axis components in map plane (rad/s), rate = magnitude (rad/s)
+  slip     0..1      how much the contact patch is sliding rather than rolling
+  rot:[9]  row-major 3x3 rotation matrix of the stone, for the sprite
+  grip     bool      radius  cells (0.55)
+`running`=false always; `sliding` = slip > 0.35 on ground.
+
+## Input: {x,y (−1..1), hop:bool (held), grip:bool, beat?:0..1 phase of the current beat or null}
+
+## Events (existing contour, grid, cover, poi, resonance-end, chain, gate-open, level-complete, gate-near, bothy-near, bothy-guide stay) +
+{type:'roll', deg:number}            every 45° of rolling (facet touches ground); carries {speed, cover, slip}
+{type:'hop'}  {type:'air'}           leaves ground
+{type:'land', impact:0..1, airTime, cover, onBeat:bool}
+{type:'hit', kind:'crag'|'stone'|'cairn'|'trig'|'edge', impact:0..1, poiId?}
+{type:'skim', n, speed}              {type:'sink'}  {type:'float'} (washed back ashore)
+{type:'gesture', poi, kind, progress:0..1, n}    partial progress of a POI's gesture (e.g. each 45° of orbit)
+poi event: {type:'poi', poi, full, quality, gesture, power:0..1, missing:['gesture'], hint?} power = how well/hard it was performed
+state.gesture = null | {poiId, type, kind, progress, primed}   nearest active one, for HUD and audio pre-echo
+state.form = number of chain types woken so far this level (monotonic)
+
+## LevelDef additions
+physics: { wind?:{x,y,gust}, whirl?:{x,y,r,strength}, magnet?:[{x,y,r,strength}], ice?:bool (DEEP/SHALLOW are rideable ice), current?:number (streams carry you), gravity?:number }
+poi.condition is replaced by poi.gesture (string; default by type per ALBUM.md table) + optional poi.need overrides ({deg, speed, skips, air, dwell, hits, dropM}).
+
+## Audio facade (src/audio/index.js): same as today: createAudio(ctx,{seed}) → {ctx, engine, setLevel, update(state), setMasterVolume, inspect, dispose, errors}
++ audio.clock() → {bpm, beat (float beats since start), phase 0..1, bar, section}   main.js feeds phase to sim input.beat and state to renderer as ui.clock
++ audio.log = [{t, kind, ...}] musical event log (section changes, POI pieces, chords), used by the harness.
+No timers: schedule inside update() with 0.15 s lookahead. update() may be called every 16 ms (live) or 50 ms (offline).
+
+## Voices (src/audio/v3/voices/index.js) — built on the existing engine (engine.channel, fx sends)
+export async function loadV3Worklets(ctx)                      // idempotent
+export class FM   { constructor(engine, channel, {voices=8})    // YM2612-style 4-op worklet: 8 algorithms, op1 feedback, per-op {mul,det,tl,ar,dr,sl,sr,rr}, LFO, optional 9-bit 'ladder' crunch
+  .note(patch, midi, t, dur, vel, {glideFrom?, detune?, pan?}) .cc({bright, crunch, lfo}, t) .allOff(t) }
+export class PSG  { constructor(engine, channel) .tone(ch 0..2, midi, t, dur, vel, {env, vib, duty}) .noise(t, dur, vel, {mode:'white'|'periodic', rate}) }
+export class Breaks { constructor(engine, channel, {seed, bpm, kit:'dusty'|'electro'|'drill'|'gabbro'})  // synthesised break, baked to low-rate 8-bit, 16 slices per 2 bars
+  .slice(i, t, vel, {rate, reverse, dur, retrig:{n, div, curve, pitch}, pan}) .hit('kick'|'snare'|'ghost'|'hat'|'open'|'ride'|'rim'|'tom'|'crash', t, vel, opts) }
+export class Acid { constructor(engine, channel) .note(midi, t, dur, vel, {accent, slide}) .set({cutoff, res, env, drive}, t) }   // continuous osc → 4-pole ladder worklet
+export class Stylus { constructor(engine, channels{harm, ground}) .setHarmony(midis[], t, glide) .setMaterial(coverCode, t)
+  .drive({rate, pos, dir, slip, level, air}, t)  // called every update; rate = grains/s from spin; pos 0..1 from elevation; fuses to chord-quantised pitch above ~28/s
+  .freeze(on,t) }
+export class Strings { constructor(engine, channel) .chord(midis[], t, dur, vel, {bright, attack}) }   // detuned, lo-fi, slightly pitch-unstable ensemble
+export class Keys { constructor(engine, channel) .note(midi,t,dur,vel) }  // prepared FM piano: hammer/key noise, per-note fixed random detune, damper thunk
+export class Tape { constructor(engine) .set({hiss, crackle, wow}, t) .lift(t) }  // bed; lift = needle-lift end
+export const PATCHES = { ...named FM patches: warmPad, glassEP, hollowOrgan, slapBass, solidBass, metalPluck, brass, bell(dark), growl, choir ... }
