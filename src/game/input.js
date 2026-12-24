@@ -2,16 +2,17 @@
  * Browser input mapper (DOM). Not imported by the simulation.
  *
  *   const input = createInput(window or an element);
- *   input.state()    -> { x, y, run, rest }     held controls, diagonals normalised (|v| <= 1)
+ *   input.state()    -> { x, y, hop, grip }         held controls, diagonals normalised (|v| <= 1)
  *   input.consume()  -> ['map','notes','pause','confirm','up','down','left','right','back', ...]  edge-triggered, drained
  *   input.touch      -> { stick:{active,cx,cy,x,y,radius}, buttons:[{id,x,y,w,h,held}], layout() }  (client px; nothing is drawn here)
  *   input.dispose()
  *
- * Keys: WASD/arrows move, Shift run, Space rest/listen (held while walking: tread softly), M map, L notes, Esc pause, Enter confirm,
- *       Backspace back. Arrows/WASD (and gamepad d-pad) also emit up/down/left/right actions for menus.
- * Touch: floating stick in the left 45 % of the target; buttons on the right: run (hold), rest (hold),
+ * Keys: WASD/arrows lean, Space hop (hold for higher), Shift grip (low gear), M map, L notes, Esc pause,
+ *       Enter confirm, Backspace back. Arrows/WASD (and gamepad d-pad) also emit up/down/left/right actions for menus.
+ * Touch: floating stick in the left 45 % of the target; buttons on the right: hop (hold), grip (hold),
  *        map / notes / pause (tap). Any other tap emits 'confirm'.
- * Gamepad (optional): left stick, A confirm, B back, X rest, Y notes, RB/RT run, Start pause, Select map.
+ * Gamepad (optional): left stick, A hop (and confirm in menus), B back, Y notes, RB/RT grip, Start pause, Select map.
+ * A hop pressed and released between two reads is still reported once.
  */
 
 const KEY_ACTIONS = {
@@ -23,7 +24,6 @@ const NAV_KEYS = {
 const MOVE_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight', 'Space']);
 const STICK_RADIUS = 56;
 const DEADZONE = 0.18;
-export const SOFT_TREAD = 0.35; // input magnitude while walking with listen held (≈1.5–1.8 cells/s)
 
 export function createInput(target) {
   const root = target || (typeof window !== 'undefined' ? window : null);
@@ -37,6 +37,7 @@ export function createInput(target) {
   };
   const heldButtons = new Set();   // touch button ids currently held (by pointer id -> id)
   const pointerButton = new Map(); // pointerId -> button id
+  let hopLatch = false;
 
   const rectOf = () => {
     if (root && root.getBoundingClientRect) return root.getBoundingClientRect();
@@ -48,8 +49,8 @@ export function createInput(target) {
     const R = r.left + r.width, B = r.top + r.height, g = s * 0.25;
     const btn = (id, x, y, w = s, h = s, hold = false) => ({ id, x, y, w, h, hold, held: heldButtons.has(id) });
     touch.buttons = [
-      btn('run', R - s - g, B - s - g, s, s, true),
-      btn('rest', R - 2 * s - 2 * g, B - s - g, s, s, true),
+      btn('hop', R - s - g, B - s - g, s, s, true),
+      btn('grip', R - 2 * s - 2 * g, B - s - g, s, s, true),
       btn('map', R - s - g, r.top + g, s * 0.8, s * 0.6),
       btn('notes', R - 2 * s * 0.8 - 2 * g, r.top + g, s * 0.8, s * 0.6),
       btn('pause', R - 3 * s * 0.8 - 3 * g, r.top + g, s * 0.8, s * 0.6),
@@ -68,11 +69,12 @@ export function createInput(target) {
     if (!e.repeat) {
       if (KEY_ACTIONS[c]) push(KEY_ACTIONS[c]);
       if (NAV_KEYS[c]) push(NAV_KEYS[c]);
+      if (c === 'Space') hopLatch = true;
     } else if (NAV_KEYS[c] && (c === 'ArrowUp' || c === 'ArrowDown')) push(NAV_KEYS[c]);
     keys.add(c);
   };
   const onKeyUp = (e) => { keys.delete(e.code); };
-  const onBlur = () => { keys.clear(); touch.stick.active = false; heldButtons.clear(); pointerButton.clear(); };
+  const onBlur = () => { keys.clear(); hopLatch = false; touch.stick.active = false; heldButtons.clear(); pointerButton.clear(); };
 
   // ---- touch / pointer (only touch & pen are treated as virtual controls)
   const hitButton = (px, py) => {
@@ -84,7 +86,7 @@ export function createInput(target) {
     if (e.pointerType === 'mouse') return;
     const b = hitButton(e.clientX, e.clientY);
     if (b) {
-      if (b.hold) { heldButtons.add(b.id); pointerButton.set(e.pointerId, b.id); } else push(b.id);
+      if (b.hold) { heldButtons.add(b.id); pointerButton.set(e.pointerId, b.id); if (b.id === 'hop') hopLatch = true; } else push(b.id);
       return;
     }
     const r = rectOf();
@@ -123,7 +125,7 @@ export function createInput(target) {
 
   // ---- gamepad
   function readPad() {
-    const out = { x: 0, y: 0, run: false, rest: false };
+    const out = { x: 0, y: 0, hop: false, grip: false };
     if (typeof navigator === 'undefined' || !navigator.getGamepads) return out;
     const pads = navigator.getGamepads();
     for (const gp of pads) {
@@ -138,7 +140,7 @@ export function createInput(target) {
       if (!pad.prev.axisUp && y < -0.7) push('up');
       if (!pad.prev.axisDown && y > 0.7) push('down');
       pad.prev.axisUp = y < -0.7; pad.prev.axisDown = y > 0.7;
-      out.x = x; out.y = y; out.run = b(5) || b(7); out.rest = b(2);
+      out.x = x; out.y = y; out.hop = b(0); out.grip = b(5) || b(7);
       break;
     }
     return out;
@@ -152,20 +154,18 @@ export function createInput(target) {
       if (keys.has('ArrowRight') || keys.has('KeyD')) x += 1;
       if (keys.has('ArrowUp') || keys.has('KeyW')) y -= 1;
       if (keys.has('ArrowDown') || keys.has('KeyS')) y += 1;
-      let run = keys.has('ShiftLeft') || keys.has('ShiftRight');
-      let rest = keys.has('Space');
+      let hop = keys.has('Space') || hopLatch;
+      let grip = keys.has('ShiftLeft') || keys.has('ShiftRight');
+      hopLatch = false;
       const s = touch.stick;
       if (s.active) { x += s.x; y += s.y; }
-      if (heldButtons.has('run')) run = true;
-      if (heldButtons.has('rest')) rest = true;
+      if (heldButtons.has('hop')) hop = true;
+      if (heldButtons.has('grip')) grip = true;
       const g = readPad();
-      x += g.x; y += g.y; run = run || g.run; rest = rest || g.rest;
+      x += g.x; y += g.y; hop = hop || g.hop; grip = grip || g.grip;
       const m = Math.hypot(x, y);
       if (m > 1) { x /= m; y /= m; }
-      // Listen while walking = tread softly: a keyboard has no analogue magnitude, and some
-      // places only answer a slow approach. (Standing still with listen held rests instead.)
-      if (rest && !run && m > 0.05) { x *= SOFT_TREAD; y *= SOFT_TREAD; }
-      return { x, y, run, rest };
+      return { x, y, hop, grip };
     },
     consume() { if (!queue.length) return queue; const q = queue; queue = []; return q; },
     dispose() {

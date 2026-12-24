@@ -36,7 +36,7 @@ export default {
   contourInterval: 20,
   elevation: { min: 110, max: 1083 },
 
-  // December: hard frost, still air, stars; the rite ends at dusk, so the walk starts at first light
+  // December: hard frost, still air, stars; the rite ends at dusk, so the track starts at first light
   season: { night: 0.63, dawn: 0.08, dusk: 0.08, startTime: 0.02, snowline: 650 },
 
   look: {
@@ -159,29 +159,32 @@ export default {
     },
   },
 
+  // frozen river and lochans; the glen walls are the halfpipe
+  physics: { ice: true },
+
   spawn: { x: 368, y: 237 },
   pois: [
-    // the rite: the fall in the Pass from above, the stones by dwelling, their house at dusk
-    { id: 'eas-easain', type: 'waterfall', name: 'Eas Easain', x: 273, y: 204, condition: { approach: 'descending' }, hint: 'A burn draps aff the hingin glen intae the Pass. Come doun tae it.' },   // * invented name
-    { id: 'na-clachan', type: 'stone', name: 'Na Clachan', x: 40, y: 186, condition: { dwell: 5 }, hint: 'The Cailleach, the Bodach an their bairns. Bide wi them a while.' },
-    { id: 'tigh-nam-bodach', type: 'bothy', name: 'Tigh nam Bodach', x: 50, y: 78, condition: { time: 'dusk' }, hint: 'Their wee hoose. Come at the gloamin an shut them in for the winter.' },
+    // the rite: the fall in the Pass, ring the stones, bide at their house
+    { id: 'eas-easain', type: 'waterfall', name: 'Eas Easain', x: 273, y: 204, hint: 'A burn draps intae the Pass. Come ower the lip fast an flee.' },   // * invented name
+    { id: 'na-clachan', type: 'stone', name: 'Na Clachan', x: 40, y: 186, hint: 'The Cailleach, the Bodach an the bairns. Chap them three times.' },
+    { id: 'tigh-nam-bodach', type: 'bothy', name: 'Tigh nam Bodach', x: 50, y: 78, hint: 'Their wee hoose. Haud SHIFT at the door an bide wi them.' },
     // the rest of the glen
-    { id: 'invermearan', type: 'bothy', name: 'Invermearan', x: 8, y: 226, condition: {}, hint: 'An auld lodge at the heid o the loch. Reek frae the lum.' },
-    { id: 'eas-ghallabhaich', type: 'waterfall', name: 'Eas Ghallabhaich', x: 196, y: 204, condition: {}, hint: 'The Làirig burn comes ower its lip at Innerwick.' },   // * invented name
-    { id: 'carn-nam-marbh', type: 'cairn', name: 'Càrn nam Marbh', x: 336, y: 244, condition: { approach: 'descending' }, hint: 'The plague stane in the field. Come doun tae it.' },
-    { id: 'lochan-nan-damh', type: 'lochan', name: 'Lochan nan Damh', x: 140, y: 104, condition: { speed: 'slow' }, hint: 'Ice on the moss. Gang canny ower it.' },   // * invented name
-    { id: 'carn-mairg', type: 'cairn', name: 'Càrn Mairg', x: 318, y: 120, condition: { approach: 'descending' }, hint: 'Grey stanes on the north rig. Come on the cairn fae abune.' },
-    { id: 'trig-ghaordaidh', type: 'trig', name: 'Meall Ghaordaidh', x: 100, y: 284, condition: { climb: 2 }, hint: 'Twa thick contours up the sooth wa, nae step doun.' },
-    { id: 'creag-na-caillich', type: 'crag', name: 'Creag na Caillich', x: 210, y: 300, condition: { speed: 'fast' }, hint: 'The auld wife\'s craig. It answers a rinnin fit.' },
-    { id: 'schiehallion', type: 'summit', name: 'Sìdh Chailleann', x: 338, y: 340, condition: { climb: 3 }, hint: 'The cone ye see fae the haill glen. Three thick contours tae the tap.' },
+    { id: 'invermearan', type: 'bothy', name: 'Invermearan', x: 8, y: 226, hint: 'An auld lodge at the loch heid. Stop by the door.' },
+    { id: 'eas-ghallabhaich', type: 'waterfall', name: 'Eas Ghallabhaich', x: 196, y: 204, hint: "The Làirig burn's lip at Innerwick. Row ower it an get air." },   // * invented name
+    { id: 'carn-nam-marbh', type: 'cairn', name: 'Càrn nam Marbh', x: 336, y: 244, hint: 'The plague stane in the field. Tak a rin an dunt it.' },
+    { id: 'lochan-nan-damh', type: 'lochan', name: 'Lochan nan Damh', x: 140, y: 104, hint: 'Ice on the moss. Fling yersel richt across it.' },   // * invented name
+    { id: 'carn-mairg', type: 'cairn', name: 'Càrn Mairg', x: 318, y: 120, hint: 'Grey stanes on the north rig. Dunt them hard.' },
+    { id: 'trig-ghaordaidh', type: 'trig', name: 'Meall Ghaordaidh', x: 100, y: 284, hint: 'A pillar on the sooth wa. Row aw the wey roond it.' },
+    { id: 'creag-na-caillich', type: 'crag', name: 'Creag na Caillich', x: 210, y: 300, hint: "The auld wife's craig. Stot aff it at a lick." },
+    { id: 'schiehallion', type: 'summit', name: 'Sìdh Chailleann', x: 338, y: 340, hint: 'The cone ye see fae the haill glen. Touch the tap, syne flee doun.' },
   ],
   gate: { x: 198, y: 0, chain: ['waterfall', 'stone', 'bothy'], name: 'Làirig Ghallabhaich' },
 
   fieldNotes: [
     'Twa strangers cam in a snawstorm. The glen took them in, an it was aye guid tae the glen efter.',
-    'The stanes gang oot at Bealltainn an come in at Samhain. Big yin, wee yins. Bide wi them.',
-    'Naebody kens wha keeps them, but they\'re aye keepit. Shut the door at the gloamin.',
-    'The burns hing ower the glen. Meet the fa\'s fae abune.',
+    'The stanes gang oot at Bealltainn an come in at Samhain. Big yin, wee yins. Chap them.',
+    "Naebody kens wha keeps them, but they're aye keepit. Stop at the door an bide.",
+    "The burns hing ower the glen. Row ower the fa's an flee.",
   ],
   palette: { tint: '#6a7f94', accent: 'lamp', paper: '#d8d6d0' },
 };

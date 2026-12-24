@@ -1,4 +1,4 @@
-// Proves every real level is completable: Autopilot + planChainRoute drive the headless sim.
+// Proves every real level is completable: the autopilot performs the chain's gestures in the headless sim.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Game } from '../src/game/sim.js';
@@ -31,7 +31,7 @@ export function runLevel(index) {
     }
     if (ap.done && !game.state.levelComplete && t > 5) {
       // route finished without completing; give the sim a moment then stop
-      for (let i = 0; i < 60; i++) game.step({ x: 0, y: 0, run: false, rest: false }, DT);
+      for (let i = 0; i < 60; i++) game.step({ x: 0, y: 0, hop: false, grip: false }, DT);
       break;
     }
   }
@@ -50,6 +50,8 @@ if (!loadError) {
       console.log(`  [chain] ${LEVELS[i].id}: ${ok ? 'complete' : 'FAILED'} in ${t.toFixed(1)} s (${route.length} waypoints)${route.warnings.length ? ' warnings: ' + route.warnings.join(' | ') : ''}`);
       if (!ok) console.log(log.map((l) => '    ' + l).join('\n') + `\n    failed waypoints: ${JSON.stringify(ap.failed)}, stopped at waypoint ${ap.waypointIndex}/${route.length}`);
       assert.ok(ok, `level ${LEVELS[i].id} not completed within ${CAP_SECONDS} s; route warnings: ${route.warnings.join(' | ')}`);
+      assert.ok(t < 300, `took ${t.toFixed(0)} s`);
+      assert.equal(game.state.form, game.world.gate.chain.length);
       assert.ok(game.progress.completed.includes(LEVELS[i].id));
       assert.ok(game.progress.fragments.includes(LEVELS[i].id));
     });

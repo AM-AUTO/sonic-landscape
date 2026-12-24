@@ -51,8 +51,8 @@ test('lookOf: no look is the legacy sheet; values are normalised and defaulted',
 test('no look = the bake is pixel-identical to the sheet before the look system (hash of the reference world)', () => {
   const w = lookWorld({ size: 96 });
   const c = bakeMap(w);
-  // reference hashes taken from the bake as it was before level.look existed
-  assert.equal(fnvHex(c.pixels), '3adbbafa');
+  // reference hashes of the no-look bake (pixels re-taken when the baked POI glyphs gave way to live objects)
+  assert.equal(fnvHex(c.pixels), '542ac7fb');
   assert.equal(fnvHex(c.lvl), '3a137b4d');
   assert.equal(fnvHex(c.lvlKind), '64e527a7');
   assert.equal(c.reveal, null);
@@ -61,7 +61,7 @@ test('no look = the bake is pixel-identical to the sheet before the look system 
   assert.equal(fnvHex(o2.getContext('2d').getImageData(0, 0, 96, 96).data), 'f970bb4c');
   // an explicit default look (paper print, no light, no signatures) changes nothing either
   const d = bakeMap(lookWorld({ size: 96, look: { paper: 'paper', signature: [] } }));
-  assert.equal(fnvHex(d.pixels), '3adbbafa');
+  assert.equal(fnvHex(d.pixels), '542ac7fb');
 });
 
 // -------------------------------------------------------------------------------------- prints and light

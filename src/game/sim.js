@@ -1,10 +1,10 @@
 /**
  * Game simulation. Pure JS, no DOM. Fixed-step: call step(input, 1/60).
- * See docs/CONTRACTS.md section 2 for GameState / Event shapes; deviations are noted inline.
+ * See docs/CONTRACTS.md section 2 and docs/CONTRACTS-V3.md for GameState / Event shapes; deviations are noted inline.
  */
-import { GRID_CELLS, DAY_SECONDS, RESONANCE_SECONDS, dayPhase, seasonOf, startTimeOf } from '../world/codes.js';
-import { createPlayer, stepPlayer } from './player.js';
-import { PoiSystem, centre, conditionKeys } from './pois.js';
+import { COVER, GRID_CELLS, DAY_SECONDS, RESONANCE_SECONDS, dayPhase, seasonOf, startTimeOf } from '../world/codes.js';
+import { createPlayer, stepPlayer, settlePlayer } from './player.js';
+import { PoiSystem, centre, gestureOf, solidsOf } from './pois.js';
 import {
   normalizeProgress, revealNote, completeLevel, chainProgress, chainSatisfied, gateCentre, GATE_RADIUS, knowledgeFor,
 } from './progression.js';
@@ -28,9 +28,8 @@ export const GATE_NEAR_RADIUS = 10;
 export const GATE_REARM_DIST = 20;
 export const GATE_REARM_SECONDS = 30;
 const NEAREST_EVERY = 10;            // steps between nearest-per-chain-type recomputes
-const ZERO_INPUT = Object.freeze({ x: 0, y: 0, run: false, rest: false });
+const ZERO_INPUT = Object.freeze({ x: 0, y: 0, hop: false, grip: false, beat: null });
 
-const conditionKeysOf = (poi) => conditionKeys(poi.condition);
 const mod = (n, m) => ((n % m) + m) % m;
 
 export class Game {
@@ -45,6 +44,8 @@ export class Game {
     this.player = null; this.pois = null;
     this.state = null;
     this._pass = (cx, cy) => this._passable(cx, cy);
+    this._env = { physics: null, solids: [], t: 0 };
+    this._woken = new Set();
     this._gateCell = { x: -1, y: -1 };
     this._gateLatched = false;
     this._onFire = (poi, full, ev) => this._handleFire(poi, full, ev);
@@ -57,9 +58,10 @@ export class Game {
     this._stepN = 0;
   }
 
+  /** Rock and the shut gate are walls to the stone; deep water is not (it skims or sinks). */
   _passable(cx, cy) {
     if (cx === this._gateCell.x && cy === this._gateCell.y) return this._gateLatched;
-    return this.world.passable(cx, cy);
+    return this.world.coverAt(cx, cy) !== COVER.CRAG;
   }
 
   _handleFire(poi, full, ev) {
@@ -88,46 +90,41 @@ export class Game {
     ev.learnedNow = [];
     if (full) {
       e.woken = true;
+      if (ev.inChain) { this._woken.add(poi.type); this.state.form = this._woken.size; }
     } else {
       e.heard++;
       const reveal = this.level.index === 0 || e.heard >= 2;
-      if (reveal) {
-        for (const key of ev.missing) {
-          if (!e.learned.includes(key)) { e.learned.push(key); ev.learnedNow.push(key); }
-        }
-      }
-      for (const key of ev.missing) {
-        if (e.learned.includes(key)) ev.plain.push(describeCondition(key, poi.condition, this.level));
-      }
+      const key = gestureOf(poi);
+      if (reveal && !e.learned.includes(key)) { e.learned.push(key); ev.learnedNow.push(key); }
+      if (e.learned.includes(key)) ev.plain.push(describeCondition(key, poi, this.level));
     }
     if (poi.type === 'bothy') this._bothyGuide(poi, events);
   }
 
-  /** A bothy note points at one unlearned condition of the nearest un-woken POI of the first silent key. */
+  /** A bothy note tells the gesture of the nearest un-woken, unexplained POI of the first silent key. */
   _bothyGuide(bothy, events) {
     const chain = this._chainTypes();
     const pl = this.player, pois = this.pois.pois, pc = this.pois.centres, k = this._knowledge;
     for (let ci = 0; ci < chain.length; ci++) {
       const type = chain[ci];
       if (this.pois.isResonating(type)) continue;
-      let best = -1, bestD = Infinity, bestKey = null;
+      let best = -1, bestD = Infinity;
       for (let i = 0; i < pois.length; i++) {
         const p = pois[i];
-        if (p.type !== type) continue;
+        if (p.type !== type || p === bothy) continue;
         const e = k[p.id];
-        if (e && e.woken) continue;
-        const key = conditionKeysOf(p).find((kk) => !e || !e.learned.includes(kk));
-        if (!key) continue;
+        if (e && (e.woken || e.learned.includes(gestureOf(p)))) continue;
         const d = Math.hypot(pl.x - pc[i].x, pl.y - pc[i].y);
-        if (d < bestD) { bestD = d; best = i; bestKey = key; }
+        if (d < bestD) { bestD = d; best = i; }
       }
       if (best < 0) continue;
       const target = pois[best];
+      const key = gestureOf(target);
       const e = k[target.id] || (k[target.id] = { heard: 0, woken: false, learned: [] });
-      e.learned.push(bestKey);
-      const plain = describeCondition(bestKey, target.condition, this.level);
+      e.learned.push(key);
+      const plain = describeCondition(key, target, this.level);
       const text = fmt(BANNER.bothyGuide, { place: target.name || target.id, plain: plain.charAt(0).toLowerCase() + plain.slice(1) });
-      events.push({ type: 'bothy-guide', poi: bothy, target, key: bestKey, text });
+      events.push({ type: 'bothy-guide', poi: bothy, target, key, text });
       return;
     }
   }
@@ -146,16 +143,15 @@ export class Game {
 
     const sp = centre(world.spawn);
     const p = createPlayer(sp.x, sp.y);
-    p.elevation = world.heightAt(p.x, p.y);
-    p._prevElev = p.elevation;
-    p.cover = world.coverAt(p.x, p.y);
-    const gr = world.gradientAt(p.x, p.y);
-    p.slope = Math.hypot(gr.gx, gr.gy);
+    settlePlayer(p, world);
     p.contourIndex = Math.floor(p.elevation / world.contourInterval);
     this.player = p;
 
     this._knowledge = knowledgeFor(this.progress, level.id);
-    this.pois = new PoiSystem(world, { onFire: this._onFire, afterFire: this._afterFire });
+    const physics = level.physics || null;
+    this.pois = new PoiSystem(world, { onFire: this._onFire, afterFire: this._afterFire }, { physics });
+    this._env = { physics, solids: solidsOf(world), t: 0 };
+    this._woken = new Set();
     this._chainIdx = this._chainTypes().map((type) => {
       const idx = [];
       this.pois.pois.forEach((q, i) => { if (q.type === type) idx.push(i); });
@@ -181,6 +177,8 @@ export class Game {
       events: [],
       proximity: [],
       resonance: this.pois.resonance,
+      gesture: null,                        // nearest gesture under way (or near): {poiId,type,kind,progress,primed}
+      form: 0,                              // chain types woken so far this level (monotonic)
       gateOpen: false,
       chainProgress: chainProgress(g, (type) => this.pois.isResonating(type)),
       knowledge: this._knowledge,
@@ -247,10 +245,11 @@ export class Game {
     s.events = events;
     s.dt = dt; s.t += dt;
 
-    // --- walker
+    // --- the stone
     const prevCover = p.cover;
-    stepPlayer(p, world, input, dt, this._pass, events);
-    p.resting = !!input.rest && !p.moving;
+    this._env.t = s.t;
+    stepPlayer(p, world, input, dt, this._pass, events, this._env);
+    p.resting = p.grip && !p.moving && !p.airborne && Math.hypot(+input.x || 0, +input.y || 0) < 0.05;
     if (p.cover !== prevCover) events.push({ type: 'cover', from: prevCover, to: p.cover });
 
     // --- time of day
@@ -299,7 +298,8 @@ export class Game {
     }
 
     // --- artefacts
-    this.pois.update(s.t, dt, p, s.phase, events);
+    this.pois.update(s.t, dt, p, events);
+    s.gesture = this.pois.active(p, s.t);
 
     // --- gate chain
     const cp = s.chainProgress;

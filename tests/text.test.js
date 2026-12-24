@@ -10,12 +10,12 @@ import assert from 'node:assert/strict';
 import { POI_TYPES } from '../src/world/codes.js';
 import { LEVELS } from '../src/world/levels/index.js';
 import { buildWorld } from '../src/world/terrain.js';
-import { conditionKeys } from '../src/game/pois.js';
+import { GESTURES, gestureOf } from '../src/game/pois.js';
 import { describeCondition } from '../src/game/describe.js';
 import { hasGlyph, measureText, wrapText } from '../src/render/font.js';
 import {
   TEXT, TITLE, SELECT, PAUSE, NOTES, COMPLETE, HUD, MAP, INTRO, BANNER, HINT,
-  TYPE_LABEL, SHORT_LABEL, ARTEFACT_NAMES, TYPE_ROLE, TYPE_NOUN, PHASE_WORD, CONDITION_TAG, ROMAN, allStrings, fmt,
+  TYPE_LABEL, SHORT_LABEL, ARTEFACT_NAMES, TYPE_ROLE, TYPE_NOUN, PHASE_WORD, GESTURE_TAG, ROMAN, allStrings, fmt,
 } from '../src/text.js';
 import {
   BANNER_BOX, CHAIN_W, GATE_W, STRIP_H, RESTING_W, RESTING_LABEL_X, artefactLayout, noteLayout, partialLayout, stripLayout,
@@ -27,8 +27,8 @@ const MINIMAP_LEFT = 330;                 // frame of the minimap, top right; ce
 const SUBTITLES = ['I. The Plaid', 'II. The Well', 'III. The Stane Hoose', 'IV. The Muir', 'V. The Heich Grund', 'VI. The Glen o Greetin', 'VII. The Black Rig', 'VIII. Hamecomin'];
 const small = { font: 'small' };
 
-/** Every condition key of a POI as the plain sentences the game would show (all missing at once = worst case). */
-function plainOf(poi, level) { return conditionKeys(poi.condition).map((k) => describeCondition(k, poi.condition, level)); }
+/** The plain instruction the game would show for a POI. */
+function plainOf(poi, level) { return [describeCondition(gestureOf(poi), poi, level)]; }
 
 // ------------------------------------------------------------------ (c) coverage
 test('coverage: eight types and eight tracks have every string', () => {
@@ -42,8 +42,11 @@ test('coverage: eight types and eight tracks have every string', () => {
   }
   assert.equal(Object.keys(TYPE_LABEL).length, 8);
   for (const ph of ['dawn', 'day', 'dusk', 'night']) {
-    assert.ok(PHASE_WORD[ph] && CONDITION_TAG.time[ph], ph);
-    assert.equal(CONDITION_TAG.time[ph], PHASE_WORD[ph].toUpperCase(), `${ph}: tag is the capitalised word`);
+    assert.ok(PHASE_WORD[ph], ph);
+  }
+  for (const t of POI_TYPES) {
+    const k = GESTURES[t];
+    assert.ok(HINT[k] && GESTURE_TAG[k], `${k} has a hint and a map tag`);
   }
   assert.equal(PAUSE.items.length, 4);
   assert.equal(ROMAN.length, 8);
@@ -126,9 +129,8 @@ test('fit: note banners (intro, field notes, bothy guidance, gate) wrap within t
   for (const lv of LEVELS) {
     for (const n of lv.fieldNotes) lines.push([`${lv.id} field note`, fmt(BANNER.fieldNote, { note: n })]);
     for (const p of lv.pois) {
-      for (const k of conditionKeys(p.condition)) {
-        const plain = describeCondition(k, p.condition, lv);
-        lines.push([`${lv.id}/${p.id} guide ${k}`, fmt(BANNER.fieldNote, { note: fmt(BANNER.bothyGuide, { place: p.name, plain: plain.charAt(0).toLowerCase() + plain.slice(1) }) })]);
+      for (const plain of plainOf(p, lv)) {
+        lines.push([`${lv.id}/${p.id} guide`, fmt(BANNER.fieldNote, { note: fmt(BANNER.bothyGuide, { place: p.name, plain: plain.charAt(0).toLowerCase() + plain.slice(1) }) })]);
       }
     }
   }
@@ -221,7 +223,7 @@ test('fit: resting panel and touch captions', () => {
   assert.ok(lastDot < RESTING_W - 6, `HARKENIN dots end at ${lastDot} of ${RESTING_W - 6}`);
   assert.ok(RESTING_LABEL_X + measureText(HUD.timeSpeed, small) <= RESTING_W - 6, 'TIME X8');
   // touch captions are guarded in code (hidden when the button is too narrow); they must at least fit a 44 px-ish button
-  for (const s of [HUD.touchRun, HUD.touchRest]) assert.ok(measureText(s, small) <= 20, s);
+  for (const s of [HUD.touchHop, HUD.touchGrip]) assert.ok(measureText(s, small) <= 20, s);
 });
 
 test('fit: title cover', () => {
@@ -331,7 +333,7 @@ test('fit: sheet map side panel (legend, key, gate, learned, footer)', () => {
 
 test('fit: plain hints stay one short sentence', () => {
   const samples = [];
-  for (const lv of LEVELS) for (const p of lv.pois) for (const k of conditionKeys(p.condition)) samples.push(describeCondition(k, p.condition, lv));
+  for (const lv of LEVELS) for (const p of lv.pois) samples.push(...plainOf(p, lv));
   samples.push(HINT.fallback);
   for (const s of samples) assert.ok(s.endsWith('.') && s.length < 90, s);
   // the whole text tree is reachable for the review export

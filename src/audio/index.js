@@ -1,76 +1,82 @@
 /**
- * CONTOURS audio — public facade.
+ * CONTOURS audio — public facade (v3: the rolling stone). The music lives in ./v3 (docs/ALBUM.md).
  *
  *   const audio = await createAudio(ctx, { seed });
- *   audio.setLevel(levelDef);      // optional: update() also switches level when state.level changes
+ *   await audio.setLevel(level);   // bakes the level's drum kits in slices; hold the level start on it (or audio.ready).
+ *                                  // Optional: update() also switches level when state.level changes
  *   audio.update(state);           // every frame (real-time) or every ~50 ms of audio time (offline render)
+ *   audio.clock();                 // { bpm, beat, phase, bar, section } — main.js feeds phase to the sim as input.beat
+ *   audio.log;                     // musical events: { t, kind, ... }
  *
- * IMPORTANT — events: update(state) consumes `state.events` and nothing else carries them. GameState.events holds
- * only the events of the LAST sim step, so a caller that steps the simulation several times between audio
- * updates (fixed-step accumulator, or an offline renderer stepping 1/60 s between 50 ms updates) must pass a
- * state whose `events` is the CONCATENATION of all events emitted since the previous update(). Use
- * `withEvents(state, events)` below, or accumulate yourself:
+ * IMPORTANT — events: update(state) consumes `state.events` and nothing else carries them. A caller that steps the
+ * simulation several times between audio updates must pass a state whose `events` is the concatenation of all events
+ * since the previous update() — see withEvents().
  *
- *     const merged = [];
- *     while (acc >= dt) { game.step(input, dt); merged.push(...game.state.events); acc -= dt; }
- *     audio.update(withEvents(game.state, merged));
- *
- * There are no timers inside the audio layer: all scheduling happens inside update() against
- * ctx.currentTime with a 0.15 s lookahead, so it behaves identically under an OfflineAudioContext driven by
- * ctx.suspend(t) steps.
+ * No music is scheduled by timers: everything is scheduled inside update() against ctx.currentTime with a 0.15 s
+ * lookahead, so it behaves identically under an OfflineAudioContext driven by ctx.suspend(t) steps (offline, the baking
+ * is done synchronously). Timers are used only to yield between slices of baking.
  */
 import { createEngine } from './engine.js';
-import { Score } from './score.js';
-import { TEXTURE_NOISE } from './voices/texture.js';
+import * as voices from './v3/voices/index.js';
+import { Score } from './v3/score.js';
 
 /** shallow copy of a GameState with a replaced `events` array */
 export function withEvents(state, events) {
   return { ...state, events };
 }
 
-export async function createAudio(ctx, { seed = 1, palette = null } = {}) {
+/** the rolling-sound tables and the noise beds, baked in slices before anything is built that needs them */
+async function bakeTables(ctx, engine) {
+  const offline = typeof ctx.startRendering === 'function';
+  const jobs = [];
+  if (voices.Stylus && voices.Stylus.warm) jobs.push(voices.Stylus.warm(ctx.sampleRate));
+  if (engine.noiseWarm) jobs.push(() => engine.noiseWarm('white', 4), () => engine.noiseWarm('pink', 4));
+  for (const step of jobs) {
+    while (!step(offline ? 1e9 : 8)) if (!offline) await new Promise((r) => setTimeout(r, 0));
+  }
+}
+
+export async function createAudio(ctx, { seed = 1 } = {}) {
   const engine = await createEngine(ctx, { seed });
-  // the noise buffers the percussion and the texture layers loop: made once, here, while the caller is still loading (~150 ms),
-  // so the first updates of a level never have to synthesise them
-  engine.noiseBuffer('white', 12); engine.noiseBuffer('pink', 12);
-  for (const [k, sec] of TEXTURE_NOISE) engine.noiseBuffer(k, sec);
-  const score = new Score(engine, { palette });          // palette: null (each profile's own, default 'grit') | 'grit' | 'legacy'
-  let volume = 1;
+  await voices.loadV3Worklets(ctx);
+  await bakeTables(ctx, engine);
+  const score = new Score(engine, { voices, seed });
   const seen = new Set();
   const audio = {
     ctx, engine, score,
-    /** exceptions caught inside update() (the game must never die because the music layer hit a bug); each is also console.error'd once */
-    errors: [],
-    /** swap the music profile; crossfades the bed over ~4 s. Safe to call repeatedly (same level id is a no-op). */
-    setLevel(levelDef) { score.setLevel(levelDef); },
-    /** per-frame: consume state.events + continuous state, schedule music up to ctx.currentTime + 0.15 s */
-    update(state) {
-      try { score.update(state); } catch (e) {
-        const msg = String((e && e.stack) || e);
-        if (!seen.has(msg)) { seen.add(msg); console.error('[audio] update failed:', msg); }
-        if (audio.errors.length < 20) audio.errors.push(msg);
-      }
-    },
+    /** exceptions caught inside update() or a voice (the music must never take the game down) */
+    errors: score.rig.errors,
+    log: score.logList,
+    /** returns a promise: resolved once the level's kits are baked and its record is on (hold the start on it) */
+    setLevel(levelDef) { let p = null; guard(() => { p = score.setLevel(levelDef); }); return p || Promise.resolve(); },
+    /** resolves when nothing is left to bake before the current level can sound */
+    get ready() { return score.pending ? score.pending.promise : Promise.resolve(); },
+    update(state) { guard(() => score.update(state)); },
+    clock() { return score.clock(); },
     setMasterVolume(v) {
-      volume = Math.max(0, Math.min(1.5, Number.isFinite(v) ? v : 1));
-      score.volume = volume;
-      engine.fx.master.setGain(volume * 0.95);
+      score.volume = Math.max(0, Math.min(1.5, Number.isFinite(v) ? v : 1));
+      if (!score.lifted) engine.fx.master.setGain(score.volume * 0.95);
     },
-    /** parameter audit: { params: {name: {min,max,count}}, dead: [names] } — dead = never moved over the session */
     audit() { return engine.auditReport(); },
-    /** debugging / verification summary of what the score has played */
-    inspect() { return { stats: score.stats, timeline: score.timeline, section: score.cond.section, energy: score.cond.energy, controls: { ...score.C } }; },
+    inspect() {
+      const s = score.seq;
+      return {
+        track: score.track && score.track.id, section: s && s.section, bar: s && s.bar, form: s && s.form,
+        energy: score.energy, woken: score.woken ? [...score.woken] : [], errors: score.rig.errors.length,
+      };
+    },
     dispose() {
-      try {
-        const t = ctx.currentTime;
-        if (score.drone) score.drone.stop(t);
-        score.stage.v.texture.stop(t);
-        score.stage.v.kit.dispose(); score.stage.v.aKit.dispose();
-        if (score.band) score.band.sleep(t);
-      } catch (e) { /* already gone */ }
+      try { score.dispose(); } catch (e) { /* already gone */ }
       engine.dispose();
     },
   };
+  function guard(fn) {
+    try { fn(); } catch (e) {
+      const msg = String((e && e.stack) || e);
+      if (!seen.has(msg)) { seen.add(msg); console.error('[audio] update failed:', msg); }
+      if (score.rig.errors.length < 30) score.rig.errors.push(msg);
+    }
+  }
   return audio;
 }
 

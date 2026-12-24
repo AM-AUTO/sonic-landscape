@@ -186,21 +186,24 @@ export default {
     },
   },
 
+  // the Gulf's maelstrom: tangential and inward; orbit it on the skim, slingshot off it
+  physics: { whirl: { x: 150, y: 62, r: 45, strength: 7 } },
+
   spawn: { x: 211, y: 31 },
   pois: [
-    // chain 1: the moss lochan, slowly
-    { id: 'loch-righ-mor', type: 'lochan', name: 'Loch Righ Mòr', x: 144, y: 192, condition: { speed: 'slow' }, hint: 'A black lochan in the moss. Come tae it canny, a slaw step.' },
-    // chain 2: the cairn on the shoulder of the Paps, from above
-    { id: 'carn-an-oir', type: 'cairn', name: "Càrn Gualainn an Òir", x: 284, y: 304, condition: { approach: 'descending' }, hint: "A cairn on the Pap's shouther. Come doun tae it aff the tap." },   // * name
-    { id: 'clach-na-caillich', type: 'stone', name: 'Clach na Caillich', x: 206, y: 46, condition: { dwell: 4 }, hint: 'Abune the coire. Bide here an hear her washin.' },            // * name
-    { id: 'glengarrisdale', type: 'bothy', name: 'Glengarrisdale', x: 150, y: 156, condition: {}, hint: 'A bothy on the wast shore. The roar comes in at nicht.' },
-    { id: 'cruib', type: 'bothy', name: 'Cruib', x: 202, y: 230, condition: {}, hint: 'A bothy on Loch Tarbert. Dry wid an a door that shuts.' },
-    { id: 'eas-coille', type: 'waterfall', name: 'Eas na Coille', x: 290, y: 133, condition: {}, hint: 'A burn fa in the aik wid on the lown side.' },                    // * name
-    { id: 'uamh-chalman', type: 'crag', name: 'Uamh nan Calman', x: 124, y: 300, condition: {}, hint: 'Auld sea cliff abune the raised beach. Doos in the cave.' },     // * name
-    { id: 'sgriob-caillich', type: 'stone', name: 'Sgrìob na Caillich', x: 214, y: 280, condition: { dwell: 3 }, hint: 'Her slide aff the Pap, stanes in raws. Staun on it a while.' },
-    { id: 'trig-an-oir', type: 'trig', name: 'Beinn an Òir', x: 300, y: 292, condition: { climb: 2 }, hint: 'The Pap o gowd, heichest on the island. Twa contours up.' },
-    { id: 'summit-shiantaidh', type: 'summit', name: 'Beinn Shiantaidh', x: 337, y: 262, condition: { climb: 2 }, hint: 'The holy Pap. Speel it clean.' },
-    { id: 'loch-an-t-siob', type: 'lochan', name: 'Loch an t-Siob', x: 318, y: 287, condition: {}, hint: 'A lochan atween twa Paps.' },
+    // chain 1: skim the moss lochan
+    { id: 'loch-righ-mor', type: 'lochan', name: 'Loch Righ Mòr', x: 144, y: 192, hint: 'A black lochan in the moss. Tak a lang rin an skite ower it.' },
+    // chain 2: strike the cairn on the shoulder of the Paps
+    { id: 'carn-an-oir', type: 'cairn', name: "Càrn Gualainn an Òir", x: 258, y: 330, hint: "A cairn on the Pap's shouther. Come doun aff the tap an dunt it." },   // * name
+    { id: 'clach-na-caillich', type: 'stone', name: 'Clach na Caillich', x: 206, y: 46, hint: 'Her stane abune the coire. Chap it three times tae hear her washin.' },            // * name
+    { id: 'glengarrisdale', type: 'bothy', name: 'Glengarrisdale', x: 150, y: 156, hint: 'A bothy on the wast shore. Haud SHIFT at the door an bide.' },
+    { id: 'cruib', type: 'bothy', name: 'Cruib', x: 202, y: 230, hint: 'A bothy on Loch Tarbert. Stop by the door twa seconds.' },
+    { id: 'eas-coille', type: 'waterfall', name: 'Eas na Coille', x: 290, y: 133, hint: 'A burn fa in the aik wid. Row doun by it an hap ower the lip.' },                    // * name
+    { id: 'uamh-chalman', type: 'crag', name: 'Uamh nan Calman', x: 124, y: 300, hint: 'Auld sea cliff abune the beach. Stot aff the rock, hard.' },     // * name
+    { id: 'sgriob-caillich', type: 'stone', name: 'Sgrìob na Caillich', x: 214, y: 280, hint: 'Her slide, stanes in raws. Dunt this yin three times ower.' },
+    { id: 'trig-an-oir', type: 'trig', name: 'Beinn an Òir', x: 300, y: 292, hint: 'The Pap o gowd. Row aw the wey roond the pillar.' },
+    { id: 'summit-shiantaidh', type: 'summit', name: 'Beinn Shiantaidh', x: 337, y: 262, hint: 'The holy Pap. Touch the tap, syne let yersel gang doun.' },
+    { id: 'loch-an-t-siob', type: 'lochan', name: 'Loch an t-Siob', x: 318, y: 287, hint: 'A lochan atween twa Paps. Come at it fast an skite it.' },
   ],
   gate: { x: 174, y: 383, chain: ['lochan', 'cairn'], name: 'Caolas Ìle' },
 
@@ -221,8 +224,8 @@ export default {
   },
 
   fieldNotes: [
-    'At Samhain she washes her plaid in the coire. Ye can hear it fae the bothy at nicht.',
-    'Come canny tae the moss lochan, an come doun tae the cairn.',
+    'At Samhain she washes her plaid in the coire. Its birl will tak a stane roond wi it.',
+    'Tak a lang rin at the moss lochan, syne dunt the cairn comin doun.',
     'When she lifts the plaid oot it is white. She spreads it on the Paps.',
     'Three Paps, a slide o stanes, an the sea at yer back.',
   ],

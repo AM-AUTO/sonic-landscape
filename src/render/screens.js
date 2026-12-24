@@ -6,7 +6,7 @@ import { PAL } from './palette.js';
 import { drawText, measureText, wrapText } from './font.js';
 import { rect, frame, hline, vline, pline, panel, px, ditherRect, clamp, ruler, pcircle } from './draw.js';
 import { typeLabel, typeShort, glyphFor } from './glyphs.js';
-import { iconSprite, gateSprite, padlockSprite, symbolSprite, walkerSprite, blit, artCanvas, MAP_SYMBOLS, tickSprite } from './sprites.js';
+import { iconSprite, gateSprite, padlockSprite, symbolSprite, blit, artCanvas, MAP_SYMBOLS, tickSprite } from './sprites.js';
 import { ARTEFACT_NAMES, POI_TYPES, CELL_PX } from '../world/codes.js';
 import { gridRef, bearingDeg } from './hud.js';
 import { gatePlacement } from './mapbake.js';

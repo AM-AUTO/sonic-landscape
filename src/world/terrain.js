@@ -9,6 +9,7 @@ import { COVER, MAP_SIZE as S, CELL_METERS } from './codes.js';
 import { createSculptKit, densify } from './sculpt.js';
 import { resolveWater, computeFlow, buildStreams, findWaterfalls, dropAt, meanderStreams, Heap, WATER_DEEP } from './hydro.js';
 import { computeSlope, assignCover } from './landcover.js';
+import { GESTURES } from '../game/pois.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const N = S * S;
@@ -185,6 +186,44 @@ export function buildWorld(levelDef) {
   const sepOk = (x, y, sep) => placed.every((o) => Math.hypot(o.x - x, o.y - y) >= sep);
   const lowCut = rawMin + 0.72 * (rawMax - rawMin);
 
+  // ---- room to play the gesture (the stone needs a run-up, a ring to circle, a face to hit) ----
+  const landAt = (x, y) => x >= 0 && y >= 0 && x < S && y < S && isLand(y * S + x);
+  /** A straight line of `len` cells ending at (x,y) along (dx,dy) that does not climb on the way in. */
+  function runIn(x, y, dx, dy, len) {
+    const h0 = h[y * S + x];
+    let prev = h0, soft = 0;
+    for (let s = 1; s <= len; s++) {
+      const px = Math.round(x + dx * s), py = Math.round(y + dy * s);
+      if (!landAt(px, py)) return false;
+      const i = py * S + px, hv = h[i];
+      if (h0 - hv > 0.1 * CELL_METERS * s + 2 || prev - hv > 0.3 * CELL_METERS) return false;
+      if (cover[i] === COVER.BOG || cover[i] === COVER.SHALLOW) soft++;
+      prev = hv;
+    }
+    return soft <= 3;
+  }
+  const RAYS = Array.from({ length: 16 }, (_, k) => [Math.cos(k * Math.PI / 8), Math.sin(k * Math.PI / 8)]);
+  const hasRunUp = (x, y) => RAYS.some(([dx, dy]) => runIn(x, y, dx, dy, 12));
+  function hasRing(x, y) {
+    for (const r of [1.6, 3, 3.8]) for (const [dx, dy] of RAYS) {
+      if (!landAt(Math.round(x + dx * r), Math.round(y + dy * r))) return false;
+    }
+    return true;
+  }
+  /** A rock face within 6 cells with a clear run at it. */
+  function hasFace(x, y) {
+    for (let dy = -6; dy <= 6; dy++) for (let dx = -6; dx <= 6; dx++) {
+      const fx = x + dx, fy = y + dy;
+      if (fx < 1 || fy < 1 || fx >= S - 1 || fy >= S - 1 || cover[fy * S + fx] !== COVER.CRAG) continue;
+      for (const [rx, ry] of RAYS) {
+        const ox = Math.round(fx + rx * 1.3), oy = Math.round(fy + ry * 1.3);
+        if (!landAt(ox, oy) || (ox === fx && oy === fy)) continue;
+        if (runIn(ox, oy, rx, ry, 9)) return true;
+      }
+    }
+    return false;
+  }
+
   // spawn first so nothing sits on top of it
   let spawnIdx = search(Math.round(spawnDef.x), Math.round(spawnDef.y), 30, (x, y, i) => cover[i] === COVER.PATH);
   if (spawnIdx < 0) spawnIdx = search(Math.round(spawnDef.x), Math.round(spawnDef.y), 40, (x, y, i) => isLand(i) && slope[i] < 0.3);
@@ -222,13 +261,16 @@ export function buildWorld(levelDef) {
         break;
       }
       case 'crag':
-        tryAll((sep) => (x, y, i) => base(x, y, i, sep) && nearCover(x, y, COVER.CRAG, 1));
+        tryAll((sep) => (x, y, i) => base(x, y, i, sep) && nearCover(x, y, COVER.CRAG, 1) && hasFace(x, y));
+        if (idx < 0) tryAll((sep) => (x, y, i) => base(x, y, i, sep) && nearCover(x, y, COVER.CRAG, 1));
         break;
       case 'summit':
       case 'trig':
-        for (const [R, sep] of [[12, 8], [20, 7], [32, 6]]) {
+        // a survey pillar wants a local high the stone can circle; failing that, just the high
+        for (const [R, sep, ring] of def.type === 'trig'
+          ? [[12, 8, true], [20, 7, true], [32, 6, true], [12, 8, false], [20, 7, false], [32, 6, false]] : [[12, 8], [20, 7], [32, 6]]) {
           idx = search(tx, ty, Math.round(R * k),
-            (x, y, i) => isLand(i) && slope[i] < 0.75 && hmax5[i] - h[i] <= 6 && sepOk(x, y, sep),
+            (x, y, i) => isLand(i) && slope[i] < 0.75 && hmax5[i] - h[i] <= 6 && sepOk(x, y, sep) && (!ring || (slope[i] < 0.55 && hasRing(x, y))),
             (x, y, i, dd) => h[i] - 0.55 * dd);
           if (idx >= 0) break;
         }
@@ -239,7 +281,8 @@ export function buildWorld(levelDef) {
         if (idx < 0) tryAll((sep) => (x, y, i) => base(x, y, i, sep) && slope[i] < 0.25 && pathNear[i]);
         break;
       case 'cairn':
-        tryAll((sep) => (x, y, i) => base(x, y, i, sep) && slope[i] < 0.5 && cover[i] !== COVER.BOG && cover[i] !== COVER.WOOD);
+        tryAll((sep) => (x, y, i) => base(x, y, i, sep) && slope[i] < 0.4 && cover[i] !== COVER.BOG && cover[i] !== COVER.WOOD && hasRunUp(x, y));
+        if (idx < 0) tryAll((sep) => (x, y, i) => base(x, y, i, sep) && slope[i] < 0.5 && cover[i] !== COVER.BOG && cover[i] !== COVER.WOOD);
         break;
       case 'stone':
       default:
@@ -250,7 +293,7 @@ export function buildWorld(levelDef) {
     if (idx < 0) throw new Error(`world ${levelDef.id}: cannot place POI ${def.id}`);
     const x = idx % S, y = (idx / S) | 0;
     placed.push({ x, y });
-    pois.push({ ...def, condition: { ...(def.condition || {}) }, x, y, elevation: +h[idx].toFixed(1) });
+    pois.push({ ...def, gesture: def.gesture || GESTURES[def.type], x, y, elevation: +h[idx].toFixed(1) });
   }
 
   // ---- give burns a natural, meandering course; wide rivers become wadeable ----

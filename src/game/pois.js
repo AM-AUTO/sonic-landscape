@@ -1,143 +1,257 @@
 /**
- * POI proximity, approach-condition evaluation, triggers, cooldowns and resonance. Pure JS.
+ * The eight gestures: every POI is a different physical instrument. Pure JS.
  *
- * Thresholds (all documented here, exported for tests/tools):
- *   TRIGGER_RADIUS 3 cells to enter, LEAVE_RADIUS 3.6 to leave (hysteresis).
- *   Vertical velocity is in m/s. One cell is 40 m, so walking at 5 cells/s on a 2 % grade is
- *   already 4 m/s; "typical" hill slopes (0.1-0.5) give 20-100 m/s. Hence:
- *     approach 'descending' : mean vz over the last 2 s  < -5 m/s   (about a 2.5 % grade at walking pace)
- *     approach 'ascending'  : mean vz over the last 2 s  > +5 m/s
- *   speed 'slow' : speed (cells/s) at the moment of entering the radius < 2.2
- *   speed 'fast' : max speed over the last 0.5 s before/at entry       > 6
- *   dwell        : seconds continuously still (< 0.3 cells/s) while inside the radius
- *   climb        : upward INDEX-contour crossings since the last downward index crossing (tracked by sim)
- *   time         : state.phase === condition.time
- *   requires     : a resonance of that POI type is active
- * The held thread: a full fire of a gate-chain type renews every other chain-type resonance still sounding
- * (the poi event carries `renewed: [poiId]`). Non-chain artefacts never renew the thread.
- * Time conditions compare against the phase the sim passes in, which follows the level's season.
- * Arrival conditions (approach, speed, climb) are sampled once, on entering the radius.
- * Live conditions (dwell, time, requires) are re-evaluated every step while inside, so a POI that
- * fired partially can still fire full once e.g. the dwell is satisfied. A partial fires at most once
- * per entry.
+ *   trig      orbit     circle the pillar, 360° in total, within 7.5 cells
+ *   cairn     strike    hit it at ≥ 7 cells/s
+ *   lochan    skim      hit the water fast and shallow, ≥ 2 skips   (ice levels: cross 5 cells of ice)
+ *   waterfall fall      ≥ 0.45 s of air near it, coming down over the lip
+ *   bothy     bide      at rest within 3 cells for 2 s
+ *   stone     ring      bump it 3 times inside 12 s
+ *   crag      ricochet  rebound off the rock face at ≥ 6 cells/s
+ *   summit    drop      touch the top, then lose 120 m inside 14 s
+ *
+ * `poi.gesture` (default by type) names the gesture, `poi.need` overrides NEED. Progress is reported as
+ * 'gesture' events and `active()` (state.gesture); success as a full 'poi' event; a clean attempt that
+ * fails as one partial 'poi' event (with cooldown). Resonance lasts RESONANCE_SECONDS of stillness and
+ * drains at a quarter of that rate when rolling at 8 cells/s or more.
  */
-import { RESONANCE_SECONDS } from '../world/codes.js';
+import { RESONANCE_SECONDS, COVER } from '../world/codes.js';
 
-export const TRIGGER_RADIUS = 3;
-export const LEAVE_RADIUS = 3.6;
-export const DESCEND_VZ = -5;
-export const ASCEND_VZ = 5;
-export const SLOW_SPEED = 2.2;
-export const FAST_SPEED = 6;
-export const STILL_SPEED = 0.3;
-export const APPROACH_WINDOW = 2;     // s, mean vz window
-export const FAST_WINDOW = 0.5;       // s, max speed window
+export const GESTURES = Object.freeze({
+  trig: 'orbit', cairn: 'strike', lochan: 'skim', waterfall: 'fall',
+  bothy: 'bide', stone: 'ring', crag: 'ricochet', summit: 'drop',
+});
+
+export const NEED = Object.freeze({
+  orbit: Object.freeze({ deg: 360, radius: 7.5 }),
+  strike: Object.freeze({ speed: 7 }),
+  skim: Object.freeze({ skips: 2, radius: 14, iceCells: 2.5 }),
+  fall: Object.freeze({ air: 0.45, radius: 7.5, dropM: 5 }),
+  bide: Object.freeze({ dwell: 2, radius: 3, still: 0.5 }),
+  ring: Object.freeze({ hits: 3, window: 12 }),
+  ricochet: Object.freeze({ speed: 6, radius: 12, normal: 2 }),
+  drop: Object.freeze({ dropM: 120, time: 14, radius: 2.6 }),
+});
+
+/** Standing things the stone can hit: radius (cells), restitution, minimum knock-back speed. */
+export const SOLIDS = Object.freeze({
+  cairn: Object.freeze({ r: 0.7, e: 0.45, kick: 0 }),
+  stone: Object.freeze({ r: 0.6, e: 0.8, kick: 4 }),
+  trig: Object.freeze({ r: 0.55, e: 0.5, kick: 0 }),
+});
+
 export const FULL_COOLDOWN = 20;
 export const PARTIAL_COOLDOWN = 6;
+export const DRAIN_FAST_SPEED = 8;     // cells/s at which resonance drains at DRAIN_MIN
+export const DRAIN_MIN = 0.25;
 
 /** Cell-centre coordinates of a (possibly integer) world position. */
 export function centre(p) { return { x: Math.floor(p.x) + 0.5, y: Math.floor(p.y) + 0.5 }; }
 
-/** Condition keys that are actually specified on `cond`. */
-export function conditionKeys(cond) {
-  const k = [];
-  if (!cond) return k;
-  if (cond.approach && cond.approach !== 'any') k.push('approach');
-  if (cond.speed && cond.speed !== 'any') k.push('speed');
-  if (cond.dwell > 0) k.push('dwell');
-  if (cond.climb > 0) k.push('climb');
-  if (cond.time) k.push('time');
-  if (cond.requires) k.push('requires');
-  return k;
+export const gestureOf = (poi) => poi.gesture || GESTURES[poi.type];
+export const needOf = (poi) => ({ ...NEED[gestureOf(poi)], ...(poi.need || {}) });
+
+/** The colliders of a world, for stepPlayer. */
+export function solidsOf(world) {
+  const out = [];
+  for (const p of world.pois || []) {
+    const s = SOLIDS[p.type];
+    if (!s) continue;
+    const c = centre(p);
+    out.push({ x: c.x, y: c.y, r: s.r, e: s.e, kick: s.kick, kind: p.type, poiId: p.id });
+  }
+  return out;
 }
 
-/**
- * Evaluate a condition against a snapshot.
- * snap = { meanVz, speed, maxSpeed, dwell, climb, phase, resonating:(type)=>bool }
- * -> { quality, missing:[keys], total }
- */
-export function evaluateCondition(cond, snap) {
-  const keys = conditionKeys(cond);
-  const missing = [];
-  for (const k of keys) {
-    let ok = true;
-    switch (k) {
-      case 'approach':
-        ok = cond.approach === 'descending' ? snap.meanVz < DESCEND_VZ : snap.meanVz > ASCEND_VZ;
-        break;
-      case 'speed':
-        ok = cond.speed === 'slow' ? snap.speed < SLOW_SPEED : snap.maxSpeed > FAST_SPEED;
-        break;
-      case 'dwell': ok = snap.dwell >= cond.dwell; break;
-      case 'climb': ok = snap.climb >= cond.climb; break;
-      case 'time': ok = snap.phase === cond.time; break;
-      case 'requires': ok = !!snap.resonating(cond.requires); break;
-    }
-    if (!ok) missing.push(k);
-  }
-  const total = keys.length;
-  return { quality: total === 0 ? 1 : (total - missing.length) / total, missing, total };
-}
+const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+const wrap = (a) => (a > Math.PI ? a - 2 * Math.PI : a < -Math.PI ? a + 2 * Math.PI : a);
+const isWater = (c) => c === COVER.DEEP || c === COVER.SHALLOW;
 
-/** Ring buffer of recent (t, elevation, speed) samples. */
-export class History {
-  constructor(n = 256) {
-    this.n = n; this.t = new Float64Array(n); this.e = new Float64Array(n); this.s = new Float64Array(n);
-    this.head = 0; this.count = 0;
-  }
-  clear() { this.head = 0; this.count = 0; }
-  push(t, elev, speed) {
-    this.t[this.head] = t; this.e[this.head] = elev; this.s[this.head] = speed;
-    this.head = (this.head + 1) % this.n; if (this.count < this.n) this.count++;
-  }
-  _at(back) { return (this.head - 1 - back + this.n * 2) % this.n; } // back=0 -> newest
-  /** Mean vertical velocity (m/s) over the last `window` s; uses what exists (>= 0.2 s) else 0. */
-  meanVz(window) {
-    if (this.count < 2) return 0;
-    const iNew = this._at(0), tNew = this.t[iNew];
-    let iOld = iNew;
-    for (let b = 1; b < this.count; b++) {
-      iOld = this._at(b);
-      if (tNew - this.t[iOld] >= window) break;
+// ------------------------------------------------------------------ detectors
+// Each: (s, ctx) -> null | {done: power} | {miss: progress}. They keep their scratch in s.d and
+// report s.progress (0..1), s.n (steps reached) and s.primed.
+
+const DETECT = {
+  orbit(s, c) {
+    const { p, d, need } = c, k = s.d;
+    if (d <= need.radius && d > 0.8 && (p.speed > 1 || p.airborne)) {
+      const a = Math.atan2(p.y - c.y, p.x - c.x);
+      if (k.a !== undefined) { const da = wrap(a - k.a); if (Math.abs(da) < 1.3) k.acc = (k.acc || 0) + da; }
+      k.a = a; k.away = 0;
+      k.v = (k.v || 0) * 0.98 + p.speed * 0.02;
+    } else {
+      k.a = undefined;
+      k.away = (k.away || 0) + c.dt;
     }
-    const span = tNew - this.t[iOld];
-    if (span < 0.2) return 0;
-    return (this.e[iNew] - this.e[iOld]) / span;
-  }
-  maxSpeed(window) {
-    if (!this.count) return 0;
-    const tNew = this.t[this._at(0)];
-    let m = 0;
-    for (let b = 0; b < this.count; b++) {
-      const i = this._at(b);
-      if (tNew - this.t[i] > window) break;
-      if (this.s[i] > m) m = this.s[i];
+    const turned = Math.abs(k.acc || 0) / (2 * Math.PI * need.deg / 360);
+    s.progress = clamp01(turned);
+    const n = Math.floor((turned * need.deg) / 45 + 0.05);
+    if (turned >= 0.97) return { done: clamp01(0.4 + (k.v || 0) / 14) };
+    s.n = n;
+    if (((k.away || 0) > 1.2 && (d > need.radius || p.still > 3)) || (p.still > 4)) {
+      const best = k.best || 0;
+      s.reset();
+      if (best >= 0.25) return { miss: best };
+      return null;
     }
-    return m;
-  }
+    k.best = Math.max(k.best || 0, turned);
+    return null;
+  },
+
+  strike(s, c) {
+    for (const e of c.events) {
+      if (e.type !== 'hit' || e.poiId !== c.poi.id) continue;
+      if (e.speed >= c.need.speed) return { done: clamp01(0.45 + (e.speed - c.need.speed) / 10) };
+      if (e.speed > 1.5) return { miss: clamp01(e.speed / c.need.speed) };
+    }
+    return null;
+  },
+
+  skim(s, c) {
+    const { p, d, need } = c, k = s.d;
+    const near = d <= need.radius;
+    if (c.iced) {
+      if (near && !p.airborne && isWater(p.cover) && p.speed >= 3) {
+        k.dist = (k.dist || 0) + p.speed * c.dt; k.off = 0;
+        const n = Math.floor(k.dist / need.iceCells);
+        s.n = Math.min(n, need.skips); s.progress = clamp01(k.dist / (need.iceCells * need.skips));
+        if (n >= need.skips) { s.reset(); return { done: clamp01(0.3 + p.speed / 16) }; }
+      } else if (k.dist > 0 && (k.off = (k.off || 0) + c.dt) > 0.8) {
+        const best = clamp01(k.dist / (need.iceCells * need.skips));
+        s.reset();
+        if (best > 0.15) return { miss: best };
+      }
+      return null;
+    }
+    for (const e of c.events) {
+      if (e.type === 'skim' && near) {
+        k.count = (k.count || 0) + 1; k.off = 0; k.speed = e.speed;
+        s.n = Math.min(k.count, need.skips); s.progress = clamp01(k.count / need.skips);
+        if (k.count >= need.skips) { s.reset(); return { done: clamp01(0.3 + e.speed / 16) }; }
+      } else if ((e.type === 'sink' || e.type === 'splash') && near) {
+        const best = (k.count || 0) / need.skips;
+        s.reset();
+        return { miss: clamp01(best) };
+      }
+    }
+    if (k.count && !p.airborne && !isWater(p.cover) && (k.off = (k.off || 0) + c.dt) > 0.5) {
+      const best = k.count / need.skips;
+      s.reset();
+      return { miss: clamp01(best) };
+    }
+    return null;
+  },
+
+  fall(s, c) {
+    const { p, d, need } = c, k = s.d;
+    if (p.airborne) {
+      if (!k.flying) { k.flying = true; k.from = k.ground ?? p.elevation; k.near = false; k.air = 0; }
+      k.air += c.dt;
+      if (d <= need.radius) k.near = true;
+      if (k.near) {
+        s.progress = clamp01(k.air / need.air);
+        s.n = Math.min(4, Math.floor(s.progress * 4));
+        const drop = k.from - p.elevation;
+        if (k.air >= need.air && drop >= need.dropM) { s.reset(); return { done: clamp01(0.3 + drop / 60 + (k.air - need.air)) }; }
+      }
+    } else {
+      const flew = k.flying && k.near ? k.air : 0;
+      k.flying = false; k.ground = p.elevation;
+      if (flew > 0.15) { const best = clamp01(flew / need.air) * 0.9; s.progress = 0; s.n = 0; k.passed = false; return { miss: best }; }
+      s.progress = 0; s.n = 0;
+      if (d <= 3.5) k.passed = true;
+      else if (k.passed && d > need.radius) { k.passed = false; return { miss: 0 }; }
+    }
+    return null;
+  },
+
+  bide(s, c) {
+    const { p, d, need } = c, k = s.d;
+    if (d <= need.radius) {
+      k.inside = true;
+      if (p.speed < need.still && !p.airborne) {
+        k.t = (k.t || 0) + c.dt;
+      } else k.t = 0;
+    } else if (d > need.radius + 0.6) k.t = 0;
+    s.progress = clamp01((k.t || 0) / need.dwell);
+    s.n = Math.min(4, Math.floor(s.progress * 4));
+    if ((k.t || 0) >= need.dwell && !k.done) { k.done = true; return { done: 1 }; }
+    if (k.inside && d > need.radius + 2) {
+      const done = k.done;
+      s.reset();
+      if (!done) return { miss: 0 };
+    }
+    return null;
+  },
+
+  ring(s, c) {
+    const k = s.d, need = c.need;
+    const hits = k.hits || (k.hits = []);
+    for (const e of c.events) if (e.type === 'hit' && e.poiId === c.poi.id && (!hits.length || c.t - hits[hits.length - 1] > 0.2)) { hits.push(c.t); k.v = e.speed; }
+    let expired = 0;
+    while (hits.length && c.t - hits[0] > need.window) { hits.shift(); expired = hits.length + 1; }
+    s.n = hits.length; s.progress = clamp01(hits.length / need.hits);
+    if (hits.length >= need.hits) { const v = k.v || 2; s.reset(); return { done: clamp01(0.4 + v / 14) }; }
+    if (expired && !hits.length) return { miss: clamp01(expired / need.hits) };
+    return null;
+  },
+
+  ricochet(s, c) {
+    const { d, need } = c;
+    if (d > need.radius) return null;
+    for (const e of c.events) {
+      if (e.type !== 'hit' || e.kind !== 'crag') continue;
+      if (e.speed >= need.speed && e.vn >= need.normal) return { done: clamp01(0.35 + (e.speed - need.speed) / 12 + e.vn / 40) };
+      if (e.speed > 2.5 && e.vn > 1.5) return { miss: clamp01(e.speed / need.speed) * 0.9 };
+    }
+    return null;
+  },
+
+  drop(s, c) {
+    const { p, d, need } = c, k = s.d;
+    if (d <= need.radius && !p.airborne) {
+      if (!s.primed) { s.primed = true; k.fresh = true; k.top = Math.max(p.elevation, c.poi.elevation || 0); k.best = 0; }
+      k.t0 = c.t; k.top = Math.max(k.top, p.elevation);
+    }
+    if (!s.primed) return null;
+    const dropped = k.top - p.elevation;
+    k.best = Math.max(k.best, dropped);
+    s.progress = clamp01(dropped / need.dropM);
+    s.n = Math.floor(s.progress * 4);
+    const el = c.t - k.t0;
+    if (dropped >= need.dropM && el <= need.time) { const power = clamp01(0.3 + (dropped / Math.max(2, el)) / 60); s.reset(); return { done: power }; }
+    if (el > need.time) {
+      const best = clamp01(k.best / need.dropM);
+      s.reset();
+      return { miss: best };
+    }
+    return null;
+  },
+};
+
+class PoiState {
+  constructor() { this.fullUntil = -1e9; this.partialUntil = -1e9; this.said = 0; this.reset(); }
+  reset() { this.d = {}; this.progress = 0; this.n = 0; this.primed = false; this.said = 0; }
 }
 
 export class PoiSystem {
   /**
-   * @param world  World (uses world.pois)
+   * @param world  World (uses world.pois, world.gate, world.level.physics)
    * @param hooks  { onFire(poi, full, event), afterFire(poi, full, event, events) } optional.
-   *               onFire runs before the resonance is added (annotate hint/note); afterFire runs after it
-   *               (resonance state is final) and may push further events after the poi event.
+   *               onFire runs before the resonance is added (annotate hint/note); afterFire runs after it.
+   * @param opts   { physics } overrides world.level.physics
    */
-  constructor(world, hooks = {}) {
+  constructor(world, hooks = {}, opts = {}) {
     this.world = world;
     this.hooks = hooks;
+    this.physics = opts.physics || (world.level && world.level.physics) || null;
     this.pois = world.pois || [];
     this.centres = this.pois.map(centre);
-    this.history = new History();
-    this.resonance = [];          // [{poiId,type,t0,strength}]
+    this.resonance = [];          // [{poiId,type,t0,strength,left}]
     this.discovered = [];         // poi ids
-    this.ps = this.pois.map(() => ({
-      inside: false, enterT: 0, fullUntil: -1e9, partialUntil: -1e9, fullDone: false, partialDone: false,
-      snap: { meanVz: 0, speed: 0, maxSpeed: 0, climb: 0 },
-    }));
-    this._types = new Set();
-    this._resFn = (type) => this.isResonating(type);
+    this.ps = this.pois.map(() => new PoiState());
+    this._active = { poiId: '', type: '', kind: '', progress: 0, primed: false };
+    this._speed = 0;
   }
 
   isResonating(type) {
@@ -155,20 +269,20 @@ export class PoiSystem {
 
   /**
    * Add (or refresh) a resonance. The held thread: when the artefact is of a gate-chain type, every other
-   * chain-type resonance still sounding is renewed too (t0 = now, strength 1), so only each leg of the
-   * chain has to fit inside RESONANCE_SECONDS. Non-chain artefacts renew only themselves.
-   * Returns the poiIds that were renewed by the thread (not counting this one).
+   * chain-type resonance still sounding is renewed too, so only each leg of the chain has to fit inside
+   * the resonance. Non-chain artefacts renew only themselves. Returns the poiIds renewed by the thread.
    */
   _addResonance(poi, t, events) {
     const before = this.resonatingTypes();
     let e = this.resonance.find((r) => r.poiId === poi.id);
-    if (e) { e.t0 = t; e.strength = 1; } else { e = { poiId: poi.id, type: poi.type, t0: t, strength: 1 }; this.resonance.push(e); }
+    if (!e) { e = { poiId: poi.id, type: poi.type, t0: t, strength: 1, left: RESONANCE_SECONDS }; this.resonance.push(e); }
+    e.t0 = t; e.strength = 1; e.left = RESONANCE_SECONDS;
     const renewed = [];
     const chain = this.chainTypes();
     if (chain.includes(poi.type)) {
       for (const r of this.resonance) {
         if (r === e || !chain.includes(r.type)) continue;
-        r.t0 = t; r.strength = 1; renewed.push(r.poiId);
+        r.t0 = t; r.strength = 1; r.left = RESONANCE_SECONDS; renewed.push(r.poiId);
       }
     }
     const after = this.resonatingTypes();
@@ -176,16 +290,15 @@ export class PoiSystem {
     return renewed;
   }
 
-  _fire(i, full, quality, missing, t, events) {
+  _fire(i, full, quality, power, t, events) {
     const poi = this.pois[i];
     const st = this.ps[i];
-    const ev = { type: 'poi', poi, full, quality, missing };
+    const gesture = gestureOf(poi);
+    const ev = { type: 'poi', poi, full, quality, gesture, power, missing: full ? [] : ['gesture'] };
     if (full) {
-      st.fullUntil = t + FULL_COOLDOWN; st.fullDone = true;
+      st.fullUntil = t + FULL_COOLDOWN;
       if (!this.discovered.includes(poi.id)) this.discovered.push(poi.id);
-    } else {
-      st.partialUntil = t + PARTIAL_COOLDOWN; st.partialDone = true;
-    }
+    } else st.partialUntil = t + PARTIAL_COOLDOWN;
     if (this.hooks.onFire) this.hooks.onFire(poi, full, ev);
     events.push(ev);
     if (full) ev.renewed = this._addResonance(poi, t, events);
@@ -195,54 +308,71 @@ export class PoiSystem {
   /**
    * Per-step update. Call after the player has moved.
    * @param t  sim time (s) @param dt step
-   * @param player the player (x,y,speed,still,elevation,climb) @param phase current dayPhase
+   * @param player the player @param events this step's events so far (physics events in, poi events out)
    */
-  update(t, dt, player, phase, events) {
-    this.history.push(t, player.elevation, player.speed);
-
-    // resonance decay / expiry
+  update(t, dt, player, events) {
+    this._speed = player.speed;
+    // resonance decay: motion sustains sound
+    const rate = 1 - (1 - DRAIN_MIN) * Math.min(1, player.speed / DRAIN_FAST_SPEED);
     for (let k = this.resonance.length - 1; k >= 0; k--) {
       const r = this.resonance[k];
-      const s = 1 - (t - r.t0) / RESONANCE_SECONDS;
-      if (s <= 0) {
+      r.left -= dt * rate;
+      if (r.left <= 0) {
         this.resonance.splice(k, 1);
         // contract's {type:'resonance-end', poiId, type} has a duplicate key; the POI type is `poiType`
         events.push({ type: 'resonance-end', poiId: r.poiId, poiType: r.type });
-      } else r.strength = s;
+      } else r.strength = r.left / RESONANCE_SECONDS;
     }
 
+    const physical = events.slice();
+    const iced = !!(this.physics && this.physics.ice);
+    for (let i = 0; i < this.pois.length; i++) {
+      const st = this.ps[i];
+      const c = this.centres[i];
+      const poi = this.pois[i];
+      const d = Math.hypot(player.x - c.x, player.y - c.y);
+      const kind = gestureOf(poi);
+      // far and nothing under way: nothing to look at
+      if (d > 20 && !st.primed && !st.progress && !(st.d && (st.d.inside || st.d.passed || (st.d.hits && st.d.hits.length) || st.d.dist || st.d.count))) {
+        if (st.d && st.d.a !== undefined) st.reset();
+        continue;
+      }
+      if (t < st.fullUntil) { if (st.progress || st.primed) st.reset(); continue; }
+      const need = poi.need ? needOf(poi) : NEED[kind];
+      const before = st.n, wasPrimed = st.primed;
+      const out = DETECT[kind](st, { poi, p: player, x: c.x, y: c.y, d, t, dt, need, events: physical, iced });
+      if (out && out.done !== undefined) {
+        const steps = kind === 'orbit' ? 8 : kind === 'ring' ? need.hits : kind === 'skim' ? need.skips : 4;
+        events.push({ type: 'gesture', poi, kind, progress: 1, n: steps });
+        this._fire(i, true, 1, out.done, t, events);
+        continue;
+      }
+      if (out && out.miss !== undefined) {
+        st.n = 0; st.progress = 0;
+        if (t >= st.partialUntil) this._fire(i, false, out.miss, out.miss, t, events);
+        continue;
+      }
+      if (st.primed && !wasPrimed) events.push({ type: 'gesture', poi, kind, progress: 0, n: 0 });
+      else if (st.n > before && st.n > st.said) { st.said = st.n; events.push({ type: 'gesture', poi, kind, progress: st.progress, n: st.n }); }
+    }
+  }
+
+  /** state.gesture: the POI whose gesture is under way, else the one close enough to be heard coming. */
+  active(player, t) {
+    let best = -1, bs = Infinity, live = false;
     for (let i = 0; i < this.pois.length; i++) {
       const st = this.ps[i];
       const c = this.centres[i];
       const d = Math.hypot(player.x - c.x, player.y - c.y);
-      const cond = this.pois[i].condition || {};
-      if (!st.inside) {
-        if (d > TRIGGER_RADIUS) continue;
-        // ---- entry: sample arrival conditions
-        st.inside = true; st.enterT = t; st.fullDone = false; st.partialDone = false;
-        st.snap.meanVz = this.history.meanVz(APPROACH_WINDOW);
-        st.snap.speed = player.speed;
-        st.snap.maxSpeed = Math.max(player.speed, this.history.maxSpeed(FAST_WINDOW));
-        st.snap.climb = player.climb || 0;
-        const r = this._eval(st, cond, player, phase, t);
-        if (r.quality === 1) {
-          if (t >= st.fullUntil) this._fire(i, true, 1, [], t, events);
-        } else if (t >= st.fullUntil && t >= st.partialUntil) {
-          this._fire(i, false, r.quality, r.missing, t, events);
-        } else st.partialDone = true;
-      } else if (d > LEAVE_RADIUS) {
-        st.inside = false;
-      } else if (!st.fullDone && t >= st.fullUntil) {
-        const r = this._eval(st, cond, player, phase, t);
-        if (r.quality === 1) this._fire(i, true, 1, [], t, events);
-      }
+      const on = st.primed || st.progress > 0.02;
+      if (!on && (d > 9 || t < st.fullUntil)) continue;
+      if (live && !on) continue;
+      if (on && !live) { live = true; bs = Infinity; }
+      if (d < bs) { bs = d; best = i; }
     }
-  }
-
-  _eval(st, cond, player, phase, t) {
-    return evaluateCondition(cond, {
-      meanVz: st.snap.meanVz, speed: st.snap.speed, maxSpeed: st.snap.maxSpeed, climb: st.snap.climb,
-      dwell: Math.min(player.still, t - st.enterT), phase, resonating: this._resFn,
-    });
+    if (best < 0) return null;
+    const a = this._active, poi = this.pois[best], st = this.ps[best];
+    a.poiId = poi.id; a.type = poi.type; a.kind = gestureOf(poi); a.progress = st.progress; a.primed = st.primed;
+    return a;
   }
 }

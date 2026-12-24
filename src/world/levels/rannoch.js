@@ -129,29 +129,32 @@ export default {
     { id: 'ba', name: 'Ba Bothy', x: 58, y: 278, r: 44 },
   ],
 
+  // iced lochans and frozen bog: momentum runs
+  physics: { ice: true },
+
   spawn: { x: 188, y: 366 },
   pois: [
-    // the rite: a lochan slowly, the erratic at night, her cairn from above
-    { id: 'lochan-gaineamhach', type: 'lochan', name: 'Lochan Gaineamhach', x: 154, y: 218, condition: { speed: 'slow' }, hint: 'Ice on the peat-black watter. Come canny or it cracks.' },
-    { id: 'clach-cailliche', type: 'stone', name: 'Clach na Cailliche', x: 292, y: 172, condition: { time: 'night', dwell: 3 }, hint: 'A granite stane fell oot her creel. It minds o her efter dark, gin ye bide.' },
-    { id: 'carn-gualainn', type: 'cairn', name: 'Càrn na Gualainn', x: 124, y: 82, condition: { approach: 'descending' }, hint: 'Her cairn on the shouther. It waukens for them that come doun fae the tap.' },
+    // the rite: cross a lochan, ring the erratic, strike her cairn
+    { id: 'lochan-gaineamhach', type: 'lochan', name: 'Lochan Gaineamhach', x: 154, y: 218, hint: 'Ice on the peat-black watter. Rin ontae it an slide across.' },
+    { id: 'clach-cailliche', type: 'stone', name: 'Clach na Cailliche', x: 292, y: 172, hint: 'A granite stane fell oot her creel. Chap it three times.' },
+    { id: 'carn-gualainn', type: 'cairn', name: 'Càrn na Gualainn', x: 114, y: 78, hint: 'Her cairn on the shouther. Come at it fast an dunt it.' },
     // the rest of the moor
-    { id: 'trig-bhric', type: 'trig', name: 'Beinn a\' Bhric', x: 80, y: 58, condition: { climb: 2 }, hint: 'The hinds\' hill. Twa thick contours up tae the pillar.' },
-    { id: 'bothy-ba', type: 'bothy', name: 'Ba Bothy', x: 54, y: 284, condition: {}, hint: 'Peat reek by the auld drove road, whaur it crosses the Bà.' },
-    { id: 'bothy-ossian', type: 'bothy', name: 'Loch Ossian Boathouse', x: 304, y: 44, condition: {}, hint: 'A boathouse at the loch heid. Shelter afore the bealach.' },
-    { id: 'crag-ghuanach', type: 'crag', name: 'Creag Ghuanach', x: 166, y: 42, condition: { speed: 'fast' }, hint: 'Craig abune Loch Treig. It dirls unner a rinnin fit.' },
-    { id: 'lochan-stainge', type: 'lochan', name: 'Lochan na Stainge', x: 58, y: 198, condition: { speed: 'slow' }, hint: 'Lochan ablow the Black Mount. Step slaw.' },
-    { id: 'trig-carraigh', type: 'trig', name: 'Màm Carraigh', x: 150, y: 368, condition: { climb: 1 }, hint: 'A pillar on the knowe abune the auld road. Ae thick contour.' },
-    { id: 'eas-dubh', type: 'waterfall', name: 'Eas Dubh', x: 330, y: 330, condition: { approach: 'descending' }, hint: 'A burn faws aff the hill intae Laidon. Come doun wi it.' },   // * the black fall
-    { id: 'summit-lap', type: 'summit', name: 'Beinn na Lap', x: 262, y: 18, condition: { climb: 2 }, hint: 'The hill o the bog, abune Loch Ossian. Speel wi nae step back.' },
+    { id: 'trig-bhric', type: 'trig', name: 'Beinn a\' Bhric', x: 80, y: 58, hint: "The hinds' hill. Birl aw the wey roond the pillar." },
+    { id: 'bothy-ba', type: 'bothy', name: 'Ba Bothy', x: 54, y: 284, hint: 'Peat reek by the drove road. Haud SHIFT at the door an bide.' },
+    { id: 'bothy-ossian', type: 'bothy', name: 'Loch Ossian Boathouse', x: 304, y: 44, hint: 'A boathouse at the loch heid. Stop aside it twa seconds.' },
+    { id: 'crag-ghuanach', type: 'crag', name: 'Creag Ghuanach', x: 166, y: 42, hint: 'Craig abune Loch Treig. Stot aff it hard.' },
+    { id: 'lochan-stainge', type: 'lochan', name: 'Lochan na Stainge', x: 58, y: 198, hint: 'Lochan ablow the Black Mount. Slide richt ower the ice.' },
+    { id: 'trig-carraigh', type: 'trig', name: 'Màm Carraigh', x: 150, y: 368, hint: 'A pillar on the knowe. Circle it aw the wey.' },
+    { id: 'eas-dubh', type: 'waterfall', name: 'Eas Dubh', x: 330, y: 330, hint: 'A burn intae Laidon. Rin doun by it an SPACE ower the lip.' },   // * the black fall
+    { id: 'summit-lap', type: 'summit', name: 'Beinn na Lap', x: 262, y: 18, hint: 'The hill o the bog. Touch the tap, syne row aw the wey doun.' },
   ],
   gate: { x: 346, y: 0, chain: ['lochan', 'stone', 'cairn'], name: 'Bealach Dubh' },
 
   fieldNotes: [
-    'The auld wife o Beinn a\' Bhric milks her hinds on the hill. Ye see them on the skyline at the gloamin.',
-    'Come tae the watter canny. The lochans hear a hasty fit.',
-    'The ice set thae stanes doun on the muir. They mind o it in the mirk.',
-    'A cairn waukens for the walker comin doun aff the hill.',
+    "The auld wife o Beinn a' Bhric milks her hinds on the hill. Ye see them on the skyline at the gloamin.",
+    "The lochans are iron-hard. Come wi speed an ye'll cross them.",
+    'The ice set thae stanes doun on the muir. Chap yin three times an it minds.',
+    'A cairn waukens for the stane that dunts it hard.',
   ],
   palette: { tint: '#7f8f9a', accent: 'ember', paper: '#e8eef0' },
 

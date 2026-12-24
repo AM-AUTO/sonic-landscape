@@ -1,32 +1,29 @@
 /**
- * Autopilot + route planning for verification tools and attract mode. Pure JS.
+ * Autopilot + route planning for verification tools, audio rendering and attract mode. Pure JS, deterministic.
  *
  *   findPath(world, from, to)            A* on passable 8-connected cells, slope/cover weighted, smoothed
- *   new Autopilot(world, waypoints, opts) .input(state) -> {x,y,run,rest}; .done
- *   planChainRoute(world, level)         waypoints that complete the level's gate chain, then the gate
+ *   new Autopilot(world, waypoints, opts) .input(state) -> {x,y,hop,grip}; .done; .failed (waypoint indices)
+ *   planChainRoute(world, level)         waypoints that wake the level's gate chain, then the gate
  *
- * Waypoint: { x, y, mode?:'walk'|'run'|'slow', dwell?:sec, rest?:bool, waitPhase?:'dawn'|..., radius?:cells }
- *   - mode 'slow' walks normally until SLOW_ZONE cells from the target, then creeps (input ~0.3) so the
- *     arrival speed is well under 2.2 cells/s.
- *   - dwell: stand still that many seconds once within `radius`. rest:true holds the rest input meanwhile
- *     (time of day runs x8). waitPhase: after the dwell, keep waiting (resting) until state.phase matches.
+ * Waypoint: { x, y, radius?, poiId?, type?, gesture? }. A waypoint with a `gesture` is performed: the
+ * autopilot stages a run-up (or circle, or climb), does it, and moves on when the POI answers in full,
+ * trying other lines if it does not. It plays by the same input the player has: lean, hop, grip.
+ *
+ * It rolls expressively: it carries speed, lets the descents run, and hops now and then.
  */
-import { COVER, CELL_METERS, DAY_SECONDS, RESONANCE_SECONDS, dayPhase, phaseCentres, startTimeOf } from '../world/codes.js';
-import { createPlayer, stepPlayer } from './player.js';
-import { centre, TRIGGER_RADIUS, History, APPROACH_WINDOW, FAST_WINDOW } from './pois.js';
+import { COVER, CELL_METERS } from '../world/codes.js';
+import { GRAVITY, DRIVE, normalGradient } from './player.js';
+import { centre, gestureOf, SOLIDS } from './pois.js';
 
-export const SLOW_ZONE = 9;
-const SLOW_INPUT = 0.3;
-const CLEARANCE = 0.8;
-const REST_MULT = 8;
+const CLEARANCE = 0.55;
 
 // ---------------------------------------------------------------------------------------------
 // grid maps (cached per world)
 // ---------------------------------------------------------------------------------------------
 
 const COVER_COST = {
-  [COVER.PATH]: 0.8, [COVER.MOOR]: 1.0, [COVER.BOG]: 2.4, [COVER.SCREE]: 3.0, [COVER.SNOW]: 1.9,
-  [COVER.WOOD]: 1.25, [COVER.SHALLOW]: 1.9, [COVER.ROCK]: 1.15,
+  [COVER.PATH]: 0.8, [COVER.MOOR]: 1.0, [COVER.BOG]: 2.6, [COVER.SCREE]: 1.6, [COVER.SNOW]: 1.3,
+  [COVER.WOOD]: 1.2, [COVER.SHALLOW]: 2.2, [COVER.ROCK]: 1.0,
 };
 const coverCost = (c) => COVER_COST[c] ?? 1.5;
 
@@ -46,11 +43,19 @@ function mapsFor(world) {
         const xx = x + dx, yy = y + dy;
         if (xx < 0 || yy < 0 || xx >= n || yy >= n || !pass[yy * n + xx]) { near = Math.max(near, Math.abs(dx) <= 1 && Math.abs(dy) <= 1 ? 2 : 1); if (near === 2) break; }
       }
-      pen[y * n + x] = near === 2 ? 0.8 : near === 1 ? 0.25 : 0;
+      pen[y * n + x] = near === 2 ? 1.6 : near === 1 ? 0.4 : 0;
     }
   }
+  for (const p of world.pois || []) {                    // standing things are in the way
+    if (!SOLIDS[p.type]) continue;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const x = Math.floor(p.x) + dx, y = Math.floor(p.y) + dy;
+      if (x >= 0 && y >= 0 && x < n && y < n) pen[y * n + x] += 3;
+    }
+  }
+  const solids = (world.pois || []).filter((p) => SOLIDS[p.type]).map(centre);
   m = {
-    n, pass, pen,
+    n, pass, pen, solids,
     g: new Float32Array(n * n), parent: new Int32Array(n * n), seen: new Int32Array(n * n), closed: new Int32Array(n * n), gen: 0,
   };
   cache.set(world, m);
@@ -63,11 +68,16 @@ function boxFree(m, x, y, r) {
     && cellPass(m, Math.floor(x - r), Math.floor(y + r)) && cellPass(m, Math.floor(x + r), Math.floor(y + r))
     && cellPass(m, Math.floor(x), Math.floor(y));
 }
-/** Straight segment keeps the (slightly fattened) player box on passable cells. */
-// Keeps a generous margin (0.8 cell): at run speed the walker drifts ~1 cell wide through corners.
+/** Straight segment keeps the (slightly fattened) stone on passable cells. */
 function lineClear(m, a, b, r = CLEARANCE) {
   const d = Math.hypot(b.x - a.x, b.y - a.y);
-  const n = Math.max(1, Math.ceil(d / 0.2));
+  // standing things: not through them, unless the line is aimed at one
+  for (const o of m.solids) {
+    if (Math.hypot(b.x - o.x, b.y - o.y) <= 1.3) continue;
+    const t = d > 0 ? Math.max(0, Math.min(1, ((o.x - a.x) * (b.x - a.x) + (o.y - a.y) * (b.y - a.y)) / (d * d))) : 0;
+    if (t > 0.02 && Math.hypot(a.x + (b.x - a.x) * t - o.x, a.y + (b.y - a.y) * t - o.y) < 1.25) return false;
+  }
+  const n = Math.max(1, Math.ceil(d / 0.3));
   for (let i = 0; i <= n; i++) {
     const t = i / n;
     if (!boxFree(m, a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, r)) return false;
@@ -78,13 +88,19 @@ function segCost(world, a, b) {
   const d = Math.hypot(b.x - a.x, b.y - a.y);
   const n = Math.max(1, Math.ceil(d / 0.5));
   const step = d / n;
-  let c = 0;
+  let c = 0, prev = world.heightAt(a.x, a.y);
   for (let i = 0; i < n; i++) {
     const t = (i + 0.5) / n;
     const x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t;
-    c += step * coverCost(world.coverAt(x, y)) * (1 + world.slopeAt(x, y) * 4);
+    const h = world.heightAt(x, y);
+    c += step * coverCost(world.coverAt(x, y)) * climbCost((h - prev) / (step * CELL_METERS));
+    prev = h;
   }
   return c;
+}
+/** Uphill is dear (a boulder would rather go round), downhill nearly free. */
+function climbCost(slope) {
+  return slope > 0 ? 1 + 3 * slope + 6 * slope * slope : 1 + Math.max(0, -slope - 0.6) * 2;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -156,7 +172,7 @@ export function findPath(world, from, to, opts = {}) {
   const heap = new Heap();
   const hf = (cx, cy) => {
     const dx = Math.abs(cx - t[0]), dy = Math.abs(cy - t[1]);
-    return 0.8 * (Math.max(dx, dy) + (Math.SQRT2 - 1) * Math.min(dx, dy));
+    return 0.9 * (Math.max(dx, dy) + (Math.SQRT2 - 1) * Math.min(dx, dy));
   };
   seen[sIdx] = gen; g[sIdx] = 0; parent[sIdx] = -1;
   heap.push(hf(s[0], s[1]), sIdx);
@@ -176,8 +192,8 @@ export function findPath(world, from, to, opts = {}) {
       const ni = ny * n + nx;
       if (closed[ni] === gen) continue;
       const d = nb[2];
-      const slope = Math.abs(H[ni] - H[cur]) / (d * CELL_METERS);
-      const cost = d * (1 + slope * 4) * coverCost(world.cover[ni]) + m.pen[ni];
+      const slope = (H[ni] - H[cur]) / (d * CELL_METERS);
+      const cost = d * climbCost(slope) * coverCost(world.cover[ni]) + m.pen[ni];
       const ng = gc + cost;
       if (seen[ni] !== gen || ng < g[ni]) {
         seen[ni] = gen; g[ni] = ng; parent[ni] = cur;
@@ -199,7 +215,7 @@ export function findPath(world, from, to, opts = {}) {
   const out = [pts[0]];
   let i = 0;
   while (i < pts.length - 1) {
-    let j = Math.min(pts.length - 1, i + 60);
+    let j = Math.min(pts.length - 1, i + 40);
     for (; j > i + 1; j--) {
       if (!lineClear(m, pts[i], pts[j])) continue;
       if (segCost(world, pts[i], pts[j]) <= 1.12 * (cum[j] - cum[i]) + 0.5) break;
@@ -220,7 +236,10 @@ export function pathLength(path) {
 // Autopilot
 // ---------------------------------------------------------------------------------------------
 
-const ZERO = () => ({ x: 0, y: 0, run: false, rest: false });
+const ZERO = () => ({ x: 0, y: 0, hop: false, grip: false });
+const WAYPOINT_LIMIT = 150;          // s before a waypoint is given up
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const unit = (x, y) => { const m = Math.hypot(x, y); return m > 1e-9 ? [x / m, y / m] : [0, 0]; };
 
 export class Autopilot {
   constructor(world, waypoints, opts = {}) {
@@ -228,19 +247,25 @@ export class Autopilot {
     this.wps = waypoints.slice();
     this.opts = opts;
     this.i = 0;
-    this.mode = 'go';       // 'go' | 'dwell'
-    this.dwellLeft = 0;
-    this.path = null; this.k = 1; this.planT = 0; this.age = 0;
-    this.stuckT = 0; this.replans = 0; this.lowT = 0;
     this.failed = [];
     this.done = this.wps.length === 0;
     this._m = mapsFor(world);
+    this._physics = opts.physics || (world.level && world.level.physics) || {};
+    this._t = 0;
+    this._hopT = 0; this._hopRest = 4;
+    this._reset();
   }
 
   get waypointIndex() { return this.i; }
 
-  _next() {
-    this.i++; this.mode = 'go'; this.path = null; this.stuckT = 0; this.replans = 0;
+  _reset() {
+    this._wpT = 0; this._fired = false; this._act = null;
+    this._path = null; this._goal = null; this._grip = 0; this._slow = 0; this._prog = null;
+  }
+
+  _next(ok = true) {
+    if (!ok) this.failed.push(this.i);
+    this.i++; this._reset();
     if (this.i >= this.wps.length) this.done = true;
   }
 
@@ -248,65 +273,400 @@ export class Autopilot {
     if (this.done) return ZERO();
     const p = state.player;
     const dt = state.dt || 1 / 60;
-    for (let guard = 0; guard < 8 && !this.done; guard++) {
-      const w = this.wps[this.i];
-      const dist = Math.hypot(w.x - p.x, w.y - p.y);
-      if (this.mode === 'dwell') {
-        this.dwellLeft -= dt;
-        if (this.dwellLeft <= 0 && (!w.waitPhase || state.phase === w.waitPhase)) { this._next(); continue; }
-        return { x: 0, y: 0, run: false, rest: w.rest ?? !!w.waitPhase };
-      }
-      const radius = w.radius ?? ((w.dwell > 0 || w.waitPhase || w.rest) ? 1.0 : (this.opts.arriveRadius ?? 1.5));
-      if (dist <= radius) {
-        if (w.dwell > 0 || w.waitPhase) { this.mode = 'dwell'; this.dwellLeft = w.dwell || 0; continue; }
-        this._next();
-        continue;
-      }
-      return this._steer(state, w, dist, dt);
+    this._t += dt;
+    let w = this.wps[this.i];
+    if (w.poiId && state.events) {
+      for (const e of state.events) if (e.type === 'poi' && e.full && e.poi.id === w.poiId) this._fired = true;
     }
-    return ZERO();
+    if (w.gesture && this._fired) { this._next(); if (this.done) return ZERO(); w = this.wps[this.i]; }
+    this._wpT += dt;
+    if (this._wpT > (w.limit || WAYPOINT_LIMIT)) { this._next(false); return ZERO(); }
+    let out;
+    if (w.gesture) out = this._perform(state, w, dt);
+    else {
+      if (dist(p, w) <= (w.radius ?? this.opts.arriveRadius ?? 1.5)) { this._next(); return ZERO(); }
+      out = this._travel(state, w, { vEnd: 8 });
+    }
+    // a tap of the hop button is one press: hold it for as long as asked, then let go
+    if (this._hopT > 0) { this._hopT -= dt; out.hop = true; }
+    this._hopRest -= dt;
+    return out;
   }
 
-  _plan(p, w) {
-    this.path = findPath(this.world, { x: p.x, y: p.y }, { x: w.x, y: w.y })
-      || [{ x: p.x, y: p.y }, { x: w.x, y: w.y }];
-    this.k = this.path.length > 1 ? 1 : 0;
-    this.age = 0;
+  _hop(hold = 0.2) { if (this._hopRest <= 0) { this._hopT = hold; this._hopRest = 0.8; } }
+
+  // ------------------------------------------------------------------ steering
+  /** Acceleration the slope (and wind) puts on the rolling stone here. */
+  _pull(x, y) {
+    const g = normalGradient(this.world, x, y, this._g || (this._g = { gx: 0, gy: 0 }));
+    const G = GRAVITY * (this._physics.gravity || 1);
+    const k = -(5 / 7) * G / (1 + g.gx * g.gx + g.gy * g.gy);
+    const w = this._physics.wind;
+    return [g.gx * k + (w ? w.x : 0), g.gy * k + (w ? w.y : 0)];
   }
 
-  _steer(state, w, dist, dt) {
+  /** Lean (or grip) so that the velocity tends to (vx, vy). */
+  _drive(state, vx, vy, dt, { mayGrip = true } = {}) {
     const p = state.player;
-    this.age += dt;
-    if (!this.path || this.age > 5) this._plan(p, w);
-    const path = this.path;
-    // advance along the path
-    const reach = 0.6 + 0.04 * p.speed;
-    while (this.k < path.length - 1 && Math.hypot(path[this.k].x - p.x, path[this.k].y - p.y) < reach) this.k++;
-    for (let look = 0; look < 2 && this.k < path.length - 1; look++) {
-      const nx = path[this.k + 1];
-      if (Math.hypot(nx.x - p.x, nx.y - p.y) < 12 && lineClear(this._m, p, nx)) this.k++; else break;
+    const want = Math.hypot(vx, vy);
+    const [ux, uy] = unit(vx, vy);
+    const [gx, gy] = this._pull(p.x, p.y);
+    const along = gx * ux + gy * uy;                 // + the slope helps, - it resists
+    if (mayGrip && !p.airborne) {
+      this._slow = want > 2.5 && p.speed < 1.4 ? this._slow + dt : 0;
+      if ((along < -0.55 * DRIVE && p.speed < 3) || this._slow > 0.5) { this._grip = Math.max(this._grip, 0.7); this._slow = 0; }
+      if (p.speed > want + 4) this._grip = Math.max(this._grip, 0.15);
     }
-    const tgt = path[this.k];
-    let dx = tgt.x - p.x, dy = tgt.y - p.y;
-    const d = Math.hypot(dx, dy) || 1;
-    dx /= d; dy /= d;
+    this._grip = Math.max(0, this._grip - dt);
+    if (this._grip > 0 && mayGrip) return { x: ux, y: uy, hop: false, grip: true };
+    let ix = (vx - p.vx) * 0.45 - gx / DRIVE, iy = (vy - p.vy) * 0.45 - gy / DRIVE;
+    const m = Math.hypot(ix, iy);
+    if (m > 1) { ix /= m; iy /= m; }
+    return { x: ix, y: iy, hop: false, grip: false };
+  }
 
-    const mode = w.mode || this.opts.defaultMode || 'walk';
-    let run = mode === 'run', mag = 1;
-    if (mode === 'slow' && dist < SLOW_ZONE) { run = false; mag = p.speed > 1.6 ? 0 : SLOW_INPUT; }
+  _plan(p, goal) {
+    this._path = findPath(this.world, { x: p.x, y: p.y }, { x: goal.x, y: goal.y })
+      || [{ x: p.x, y: p.y }, { x: goal.x, y: goal.y }];
+    this._k = 0; this._goal = goal; this._planT = 0; this._prog = null;
+  }
 
-    // crawling up something steep: break into a run (not when deliberately creeping)
-    if (mode !== 'slow' && !run && p.speed < 1.2) this.lowT += dt; else if (p.speed > 2) this.lowT = 0;
-    if (this.lowT > 0.5) run = true;
-
-    // stuck handling
-    if (mag > 0 && p.speed < 0.4) this.stuckT += dt; else this.stuckT = 0;
-    if (this.stuckT > 1.2) {
-      this.stuckT = 0; this.replans++;
-      if (this.replans > 6) { this.failed.push(this.i); this._next(); return ZERO(); }
-      this.path = null;
+  /** Roll along an A* path to `goal`, arriving at about vEnd cells/s. */
+  _travel(state, goal, { vEnd = 3, vMax = 14, mayHop = true } = {}) {
+    const p = state.player, dt = state.dt || 1 / 60;
+    if (!this._path || this._goal !== goal) this._plan(p, goal);
+    this._planT += dt;
+    let path = this._path;
+    // where are we along the path: project onto the segments from k on
+    const project = () => {
+      let best = this._k, bt = 0, bd = Infinity;
+      for (let i = this._k; i < Math.min(path.length - 1, this._k + 4); i++) {
+        const a = path[i], b = path[i + 1], dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy || 1;
+        const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L2));
+        const d = Math.hypot(a.x + dx * t - p.x, a.y + dy * t - p.y);
+        if (d < bd) { bd = d; best = i; bt = t; }
+      }
+      return { i: best, t: bt, off: bd };
+    };
+    let pr = project();
+    // replan when well off the line, or when no ground has been made for a while
+    if (!this._prog || Math.hypot(p.x - this._prog.x, p.y - this._prog.y) > 1.5) this._prog = { x: p.x, y: p.y, t: this._planT };
+    if (pr.off > 4.5 && this._planT > 0.6 || this._planT - this._prog.t > 2.5) { this._plan(p, goal); path = this._path; pr = project(); }
+    this._k = pr.i;
+    const L = 1.4 + 0.28 * p.speed;
+    // the point L ahead along the path, pulled back while the straight line to it is blocked
+    const at = (ahead) => {
+      let i = pr.i, t = pr.t, left = ahead;
+      for (;;) {
+        const a = path[i], b = path[i + 1] || a;
+        const seg = Math.hypot(b.x - a.x, b.y - a.y);
+        const rest = seg * (1 - t);
+        if (left <= rest || i >= path.length - 2) {
+          const u = seg > 0 ? Math.min(1, t + left / seg) : 1;
+          return { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u };
+        }
+        left -= rest; i++; t = 0;
+      }
+    };
+    let look = L, tgt = at(look);
+    while (look > 0.8 && !lineClear(this._m, p, tgt, 0.45)) { look *= 0.65; tgt = at(look); }
+    // speed: slow for corners ahead and for the end of the road
+    const iced = !!this._physics.ice;
+    const brake = iced ? 2.5 : 7;
+    let limit = vMax;
+    let s = 0, prev = { x: p.x, y: p.y };
+    for (let i = pr.i + 1; i < path.length && s < 22; i++) {
+      s += Math.hypot(path[i].x - prev.x, path[i].y - prev.y);
+      prev = path[i];
+      let corner;
+      if (i === path.length - 1) corner = vEnd;
+      else {
+        const a = path[i - 1], b = path[i], c = path[i + 1];
+        let turn = Math.abs(Math.atan2(c.y - b.y, c.x - b.x) - Math.atan2(b.y - a.y, b.x - a.x));
+        if (turn > Math.PI) turn = 2 * Math.PI - turn;
+        const short = Math.min(1, (Math.hypot(c.x - b.x, c.y - b.y) + Math.hypot(b.x - a.x, b.y - a.y)) / 6);
+        corner = turn < 0.25 ? vMax : 4 + (vMax - 4) * Math.pow(1 - Math.min(1, turn / 1.6), 2) + (1 - short) * 3;
+      }
+      limit = Math.min(limit, Math.sqrt(corner * corner + 2 * brake * s));
     }
-    return { x: dx * mag, y: dy * mag, run, rest: false };
+    const nearWall = this._m.pen[(p.y | 0) * this._m.n + (p.x | 0)] > 1;
+    if (nearWall) limit = Math.min(limit, 7);
+    const [dx, dy] = unit(tgt.x - p.x, tgt.y - p.y);
+    const out = this._drive(state, dx * limit, dy * limit, dt);
+    // a hop now and then on a fast, straight run
+    if (mayHop && !p.airborne && p.speed > 8.5 && limit > 11 && !out.grip && this._hopRest < -5) this._hop(0.12);
+    return out;
+  }
+
+  /** Charge in a straight line along (dx, dy) from `from`, holding the line. */
+  _charge(state, from, dx, dy, v = 18) {
+    const p = state.player;
+    const s = (p.x - from.x) * dx + (p.y - from.y) * dy;
+    const tx = from.x + dx * (s + 3.5), ty = from.y + dy * (s + 3.5);
+    const [ux, uy] = unit(tx - p.x, ty - p.y);
+    return this._drive(state, ux * v, uy * v, state.dt || 1 / 60, { mayGrip: false });
+  }
+
+  // ------------------------------------------------------------------ gestures
+  _perform(state, w, dt) {
+    const poi = this.world.pois.find((q) => q.id === w.poiId);
+    if (!poi) { this._next(false); return ZERO(); }
+    const c = centre(poi);
+    const kind = w.gesture;
+    let a = this._act;
+    if (!a) a = this._act = { phase: 'go', t: 0, n: 0, c, kind };
+    a.t += dt;
+    return this['_g_' + kind](state, a, c, poi, dt);
+  }
+
+  _phase(a, phase) { a.phase = phase; a.t = 0; this._path = null; this._grip = 0; }
+
+  /** Another line: forget this attempt and take the next candidate. */
+  _again(a) { a.n++; a.last = null; this._phase(a, 'go'); }
+
+  /** Candidate run-ups toward `aim`: {x, y, dx, dy, R, score}, best first. */
+  _runups(aim, p, { radii = [11, 15, 8], angles = 24, extra = () => 0, ignore = 0.9 } = {}) {
+    const m = this._m, out = [];
+    const hAim = this.world.heightAt(aim.x, aim.y);
+    for (const R of radii) for (let k = 0; k < angles; k++) {
+      const ang = (k / angles) * Math.PI * 2;
+      const dx = -Math.cos(ang), dy = -Math.sin(ang);
+      const S = { x: aim.x - dx * R, y: aim.y - dy * R };
+      if (!boxFree(m, S.x, S.y, 0.6)) continue;
+      const E = { x: aim.x - dx * ignore, y: aim.y - dy * ignore };
+      if (!lineClear(m, S, E, 0.45)) continue;
+      let blocked = false;
+      for (const q of this.world.pois) {
+        if (!SOLIDS[q.type]) continue;
+        const c = centre(q);
+        if (dist(c, aim) < 1.5) continue;
+        const s = Math.max(0, Math.min(R, (c.x - S.x) * dx + (c.y - S.y) * dy));
+        if (Math.hypot(S.x + dx * s - c.x, S.y + dy * s - c.y) < 1.6) blocked = true;
+      }
+      if (blocked) continue;
+      // downhill onto the target helps; a wall of a climb does not
+      let rise = 0, ground = 0, prev = this.world.heightAt(S.x, S.y);
+      for (let s = 1; s <= R; s++) {
+        const x = S.x + dx * s, y = S.y + dy * s, h = this.world.heightAt(x, y);
+        rise = Math.max(rise, (h - prev) / CELL_METERS); prev = h;
+        ground += coverCost(this.world.coverAt(x, y));
+      }
+      const fall = Math.max(-60, Math.min(60, this.world.heightAt(S.x, S.y) - hAim));
+      const score = fall * 0.12 - rise * 14 - (ground / R) * 4 + R * 0.15 - dist(p, S) * 0.04 + extra(S, dx, dy, R);
+      out.push({ x: S.x, y: S.y, dx, dy, R, score });
+    }
+    return out.sort((u, v) => v.score - u.score);
+  }
+
+  /** go to the staging point, then charge; shared by strike, skim, fall and ricochet. */
+  _attack(state, a, aim, opts, onCharge) {
+    const p = state.player;
+    if (!a.list) a.list = this._runups(aim, p, opts);
+    if (!a.list.length) { a.list = null; return this._travel(state, a.c, { vEnd: 6 }); }
+    const r = a.list[a.n % a.list.length];
+    if (a.phase === 'go') {
+      if (a.goal !== r) { a.goal = r; this._path = null; }
+      if (dist(p, r) < 1.6 && p.speed < 6) { this._phase(a, 'charge'); }
+      else if (a.t > 60) { this._again(a); return ZERO(); }
+      else return this._travel(state, r, { vEnd: 1 });
+    }
+    const out = this._charge(state, r, r.dx, r.dy);
+    const s = (p.x - r.x) * r.dx + (p.y - r.y) * r.dy;
+    if (onCharge) onCharge(r, s, out);
+    const stalled = a.t > 1.5 && p.speed < 1 && !p.sunk;
+    if (s > r.R + (opts.past ?? 6) || a.t > (opts.time ?? 6) || stalled || (p.sunk && a.t > 0.5) || (a.t > 1.2 && s < -2)) {
+      if (!p.sunk) this._again(a);
+    }
+    return out;
+  }
+
+  _g_strike(state, a, c) {
+    const p = state.player;
+    if (state.events) for (const e of state.events) if (e.type === 'hit' && e.kind === 'cairn') a.bumped = this._t;
+    if (a.bumped && this._t - a.bumped > 0.4) { a.bumped = 0; this._again(a); }
+    if (a.phase === 'go' && dist(p, c) < 4 && p.speed > 7.5) return this._travel(state, a.goal || c, { vEnd: 1 });
+    return this._attack(state, a, c, { radii: [12, 16, 9, 22], past: 1 });
+  }
+
+  _water(c) {
+    const w = this.world, cells = [];
+    for (let dy = -10; dy <= 10; dy++) for (let dx = -10; dx <= 10; dx++) {
+      const x = Math.floor(c.x) + dx + 0.5, y = Math.floor(c.y) + dy + 0.5, cv = w.coverAt(x, y);
+      if (cv === COVER.DEEP || cv === COVER.SHALLOW) cells.push({ x, y });
+    }
+    return cells;
+  }
+
+  _g_skim(state, a, c) {
+    const w = this.world, iced = !!this._physics.ice;
+    if (!a.list) {
+      const cells = this._water(c);
+      if (!cells.length) return this._travel(state, c, { vEnd: 8 });
+      // aim points: across the middle of the water nearest the POI
+      cells.sort((u, v) => dist(u, c) - dist(v, c));
+      const near = cells.slice(0, Math.min(40, cells.length));
+      const aims = [near[0], near[Math.floor(near.length / 3)], near[Math.floor(near.length / 2)]];
+      const all = [];
+      const wet = (x, y) => { const cv = w.coverAt(x, y); return cv === COVER.DEEP || cv === COVER.SHALLOW; };
+      for (const aim of aims) {
+        for (const R of [13, 17, 10]) for (let k = 0; k < 24; k++) {
+          const ang = (k / 24) * Math.PI * 2, dx = Math.cos(ang), dy = Math.sin(ang);
+          const S = { x: aim.x - dx * R, y: aim.y - dy * R };
+          if (!boxFree(this._m, S.x, S.y, 0.6)) continue;
+          let entry = -1, len = 0, bad = false, rise = 0, prev = w.heightAt(S.x, S.y);
+          for (let s = 0; s <= R + 8; s += 0.5) {
+            const x = S.x + dx * s, y = S.y + dy * s;
+            if (w.coverAt(x, y) === COVER.CRAG) { if (entry < 0 || s < entry + 5) bad = true; break; }
+            if (wet(x, y)) { if (entry < 0) entry = s; len += 0.5; } else if (entry >= 0) break;
+            if (entry < 0) { const h = w.heightAt(x, y); rise = Math.max(rise, (h - prev) / (0.5 * CELL_METERS)); prev = h; }
+          }
+          if (bad || entry < 7 || len < 2.5) continue;
+          const fall = Math.max(-60, Math.min(60, w.heightAt(S.x, S.y) - w.heightAt(aim.x, aim.y)));
+          const score = Math.min(len, 7) * 3 + fall * 0.12 - rise * 14 + Math.min(entry, 12) * 0.5 - dist(state.player, S) * 0.04 - dist(aim, c) * 0.4;
+          all.push({ x: S.x, y: S.y, dx, dy, R, score });
+        }
+      }
+      a.list = all.sort((u, v) => v.score - u.score);
+      if (!a.list.length) a.list = this._runups(c, state.player, { radii: [13, 17] });
+    }
+    return this._attack(state, a, c, { past: iced ? 10 : 8, time: 7 });
+  }
+
+  _g_fall(state, a, c) {
+    const p = state.player, w = this.world;
+    const extra = (S, dx, dy) => {
+      const h0 = w.heightAt(c.x - dx * 2, c.y - dy * 2), h1 = w.heightAt(c.x + dx * 4, c.y + dy * 4);
+      return Math.max(-30, Math.min(60, h0 - h1)) * 0.5;
+    };
+    return this._attack(state, a, c, { radii: [12, 16, 9], past: 8, extra, ignore: -4 }, (r, s) => {
+      if (s > r.R - 3.5 && s < r.R + 1.5 && p.speed > 3.5 && !p.airborne) { this._hopRest = 0; this._hop(0.36); }
+    });
+  }
+
+  _g_bide(state, a, c) {
+    const p = state.player;
+    if (a.phase === 'go') {
+      if (dist(p, c) < 2) this._phase(a, 'hold');
+      else return this._travel(state, a.c, { vEnd: 2, mayHop: false });
+    }
+    if (dist(p, c) > 2.8 || a.t > 8) { this._phase(a, 'go'); return ZERO(); }
+    return { x: 0, y: 0, hop: false, grip: true };
+  }
+
+  _g_ring(state, a, c) {
+    const p = state.player, d = dist(p, c);
+    if (a.phase === 'go') {
+      if (d < 4.5) this._phase(a, 'hit');
+      else return this._travel(state, a.c, { vEnd: 4 });
+    }
+    if (d > 8 || a.t > 16) { this._phase(a, 'go'); return ZERO(); }
+    const [ux, uy] = unit(c.x - p.x, c.y - p.y);
+    return this._drive(state, ux * 6, uy * 6, state.dt || 1 / 60, { mayGrip: false });
+  }
+
+  _g_orbit(state, a, c) {
+    const p = state.player, w = this.world, d = dist(p, c);
+    if (!a.r) {
+      a.r = 3;
+      for (const r of [3.5, 3, 2.6, 4.2, 5, 2, 6]) {
+        let ok = true;
+        for (let k = 0; k < 32 && ok; k++) {
+          const x = c.x + Math.cos(k / 32 * Math.PI * 2) * r, y = c.y + Math.sin(k / 32 * Math.PI * 2) * r;
+          if (!boxFree(this._m, x, y, 0.45) || w.coverAt(x, y) === COVER.SHALLOW) ok = false;
+        }
+        if (ok) { a.r = r; break; }
+      }
+      a.dir = 1;
+    }
+    if (a.phase === 'go') {
+      const [ux, uy] = unit(p.x - c.x, p.y - c.y);
+      if (Math.abs(d - a.r) < 1.5 && p.speed < 8) this._phase(a, 'round');
+      else {
+        if (!a.entry || a.entry.n !== a.n) {
+          let best = null, bs = Infinity;
+          for (let k = 0; k < 16; k++) {
+            const q = { x: c.x + Math.cos(k / 16 * Math.PI * 2) * a.r, y: c.y + Math.sin(k / 16 * Math.PI * 2) * a.r, n: a.n };
+            const s = dist(q, p);
+            if (boxFree(this._m, q.x, q.y, 0.5) && s < bs) { bs = s; best = q; }
+          }
+          a.entry = best || { x: c.x + ux * a.r, y: c.y + uy * a.r, n: a.n };
+        }
+        return this._travel(state, a.entry, { vEnd: 3, mayHop: false });
+      }
+    }
+    // a full turn takes a few seconds; if it goes wrong, turn the other way, then crawl it
+    if (a.t > (a.n >= 2 ? 20 : 9) || d > a.r + 4) { a.dir = -a.dir; this._again(a); return ZERO(); }
+    const [ux, uy] = unit(p.x - c.x, p.y - c.y);
+    const ang = Math.atan2(uy, ux) + a.dir * 0.55;
+    const tx = c.x + Math.cos(ang) * a.r, ty = c.y + Math.sin(ang) * a.r;
+    const [vx, vy] = unit(tx - p.x, ty - p.y);
+    if (a.n >= 2) return { x: vx, y: vy, hop: false, grip: true };
+    const v = Math.min(6, Math.sqrt(8 * a.r));
+    return this._drive(state, vx * v, vy * v, state.dt || 1 / 60, { mayGrip: false });
+  }
+
+  _g_ricochet(state, a, c) {
+    const w = this.world, p = state.player;
+    if (!a.list) {
+      const faces = [];
+      const rock = (x, y) => w.coverAt(x, y) === COVER.CRAG;
+      for (let dy = -9; dy <= 9; dy++) for (let dx = -9; dx <= 9; dx++) {
+        const x = Math.floor(c.x) + dx + 0.5, y = Math.floor(c.y) + dy + 0.5;
+        if (!rock(x, y)) continue;
+        // which way the face looks (toward open ground), and how broad it is
+        let nx = 0, ny = 0, broad = 0;
+        for (let oy = -2; oy <= 2; oy++) for (let ox = -2; ox <= 2; ox++) {
+          if (rock(x + ox, y + oy)) broad++;
+          else if (cellPass(this._m, Math.floor(x + ox), Math.floor(y + oy))) { nx += ox; ny += oy; }
+        }
+        const [ux, uy] = unit(nx, ny);
+        if (!ux && !uy) continue;
+        faces.push({ x, y, nx: ux, ny: uy, broad: Math.min(broad, 12), d: Math.hypot(dx, dy) });
+      }
+      faces.sort((u, v) => (u.d - u.broad * 0.5) - (v.d - v.broad * 0.5));
+      const all = [];
+      for (const f of faces.slice(0, 30)) {
+        if (dist(f, c) > 11) continue;
+        const extra = (S, dx, dy) => -dist(f, c) * 0.4 - (dx * f.nx + dy * f.ny) * 6 + f.broad * 0.25;
+        for (const r of this._runups(f, p, { radii: [10, 14, 7], angles: 24, ignore: 1.3, extra })) all.push(r);
+      }
+      a.list = all.sort((u, v) => v.score - u.score).slice(0, 60);
+    }
+    if (state.events) for (const e of state.events) if (e.type === 'hit' && e.kind === 'crag' && a.phase === 'charge') a.bumped = this._t;
+    if (a.bumped && this._t - a.bumped > 0.5) { a.bumped = 0; this._again(a); }
+    return this._attack(state, a, c, { past: 2 });
+  }
+
+  _g_drop(state, a, c, poi) {
+    const p = state.player, w = this.world, d = dist(p, c);
+    if (a.phase === 'go') {
+      if (d < 2.2) this._phase(a, 'down');
+      else return this._travel(state, a.c, { vEnd: 4 });
+    }
+    if (!a.lines) {
+      // ways off the top: short paths that lose well over 120 m
+      const top = Math.max(w.heightAt(c.x, c.y), poi.elevation || 0);
+      const c0 = [];
+      for (const R of [9, 13, 18, 25, 32]) for (let k = 0; k < 24; k++) {
+        const x = c.x + Math.cos(k / 24 * Math.PI * 2) * R, y = c.y + Math.sin(k / 24 * Math.PI * 2) * R;
+        if (!boxFree(this._m, x, y, 0.6)) continue;
+        const drop = top - w.heightAt(x, y);
+        if (drop < 140) continue;
+        c0.push({ x, y, score: Math.min(drop, 280) - R * 6 + (lineClear(this._m, c, { x, y }) ? 40 : 0) });
+      }
+      c0.sort((u, v) => v.score - u.score);
+      const all = [];
+      for (const q of c0.slice(0, 14)) {
+        const path = findPath(w, c, q);
+        if (path) all.push({ x: q.x, y: q.y, len: pathLength(path), score: q.score - pathLength(path) * 5 });
+      }
+      a.lines = all.sort((u, v) => v.score - u.score);
+    }
+    if (!a.lines.length) return this._travel(state, a.c, { vEnd: 4 });
+    const line = a.lines[a.n % a.lines.length];
+    if (a.t > 14 || (d > 2.6 && dist(p, line) < 2)) { this._again(a); return ZERO(); }
+    if (a.goal !== line) { a.goal = line; this._path = null; }
+    return this._travel(state, line, { vEnd: 14, vMax: 22 });
   }
 }
 
@@ -314,111 +674,11 @@ export class Autopilot {
 // Route planning
 // ---------------------------------------------------------------------------------------------
 
+export const PLAN_SPEED = 6.0;       // cells/s used to estimate travel time
+export const GESTURE_SECONDS = 8;    // staging and performing, on average
 /**
- * Headless trial run of a leg: start at rest at `from`, drive an Autopilot toward `target` with the
- * real walker physics, and report what the arrival snapshot would be on entering the trigger radius:
- * { vz, speed, maxSpeed, climb, time } (null if the target is never reached).
- * Uses the same mean-vz window, max-speed window and index-contour bookkeeping as the sim.
- */
-export function simulateApproach(world, from, target, mode = 'run', maxT = 60) {
-  const dt = 1 / 60;
-  const m = mapsFor(world);
-  const gate = world.gate ? { x: Math.floor(world.gate.x), y: Math.floor(world.gate.y) } : null;
-  const tcx = Math.floor(target.x), tcy = Math.floor(target.y);
-  const pass = (cx, cy) => {
-    if (gate && cx === gate.x && cy === gate.y && !(tcx === cx && tcy === cy)) return false;
-    return cellPass(m, cx, cy);
-  };
-  const p = createPlayer(from.x, from.y);
-  p.elevation = world.heightAt(p.x, p.y); p._prevElev = p.elevation; p.cover = world.coverAt(p.x, p.y);
-  const M = world.contourInterval;
-  p.contourIndex = Math.floor(p.elevation / M);
-  const ap = new Autopilot(world, [{ x: target.x, y: target.y, mode }]);
-  const state = { player: p, dt, phase: 'day' };
-  const hist = new History(512);
-  const events = [];
-  for (let i = 0; i * dt < maxT; i++) {
-    const t = i * dt;
-    const inp = ap.input(state);
-    events.length = 0;
-    stepPlayer(p, world, inp, dt, pass, events);
-    const ci = Math.floor(p.elevation / M);
-    if (ci > p.contourIndex) { for (let k = p.contourIndex; k < ci; k++) if (((k + 1) % 5 + 5) % 5 === 0) p.climb++; }
-    else if (ci < p.contourIndex) { for (let k = p.contourIndex; k > ci; k--) if (((k % 5) + 5) % 5 === 0) p.climb = 0; }
-    p.contourIndex = ci;
-    hist.push(t, p.elevation, p.speed);
-    if (Math.hypot(p.x - target.x, p.y - target.y) <= TRIGGER_RADIUS) {
-      return {
-        vz: hist.meanVz(APPROACH_WINDOW), speed: p.speed, maxSpeed: Math.max(p.speed, hist.maxSpeed(FAST_WINDOW)),
-        climb: p.climb, time: t,
-      };
-    }
-    if (ap.done) return null;
-  }
-  return null;
-}
-
-function passAt(world, x, y) { return world.passable(Math.floor(x), Math.floor(y)); }
-
-function findApproach(world, target, cond) {
-  const slow = cond.speed === 'slow', fast = cond.speed === 'fast';
-  const mode = slow ? 'slow' : 'run';
-  const radii = slow ? [8, 11, 14, 6] : [14, 18, 11, 24, 30, 9];
-  let best = null;
-  for (const R of radii) {
-    for (let a = 0; a < 16; a++) {
-      const ang = (a / 16) * Math.PI * 2;
-      const P = { x: Math.floor(target.x + Math.cos(ang) * R) + 0.5, y: Math.floor(target.y + Math.sin(ang) * R) + 0.5 };
-      if (!passAt(world, P.x, P.y)) continue;
-      const e = simulateApproach(world, P, target, mode, 40);
-      if (!e) continue;
-      let score = 0, ok = true;
-      // the 2 s vz window must lie wholly on the planned leg, else the walker's earlier history leaks in
-      const clean = !(cond.approach === 'descending' || cond.approach === 'ascending') || e.time >= 2.3;
-      if (cond.approach === 'descending') { ok = ok && e.vz < -7; score += -e.vz; }
-      if (cond.approach === 'ascending') { ok = ok && e.vz > 7; score += e.vz; }
-      if (slow) { ok = ok && e.speed < 2.0; score -= e.speed * 3; }
-      if (fast) { ok = ok && e.maxSpeed > 6.8; score += e.maxSpeed * 3; }
-      const rank = (ok ? 1000 : 0) + (clean ? 500 : 0) + score - e.time * (ok ? 1 : 0.1);
-      if (!best || rank > best.rank) best = { rank, P, ok, clean, e };
-    }
-    if (best && best.ok && best.clean) break;
-  }
-  return best;
-}
-
-function findClimbStart(world, target, N, mode) {
-  const M = world.contourInterval * 5;
-  const hT = world.heightAt(target.x, target.y);
-  const cands = [];
-  for (let dy = -60; dy <= 60; dy += 3) {
-    for (let dx = -60; dx <= 60; dx += 3) {
-      const x = Math.floor(target.x + dx) + 0.5, y = Math.floor(target.y + dy) + 0.5;
-      if (!passAt(world, x, y)) continue;
-      const d = Math.hypot(dx, dy);
-      if (d < 8 || d > 60) continue;
-      const h = world.heightAt(x, y);
-      if (hT - h < N * M + 6) continue;
-      cands.push({ x, y, d, h });
-    }
-  }
-  cands.sort((a, b) => a.d - b.d);
-  let tried = 0, bestAlt = null;
-  for (const c of cands) {
-    if (tried++ > 60) break;
-    const e = simulateApproach(world, c, target, mode, 90);
-    if (!e) continue;
-    if (e.climb >= N) return { P: { x: c.x, y: c.y }, climb: e.climb, time: e.time, ok: true };
-    if (!bestAlt || e.climb > bestAlt.climb) bestAlt = { P: { x: c.x, y: c.y }, climb: e.climb, time: e.time, ok: false };
-  }
-  return bestAlt;
-}
-
-const mod1 = (v) => ((v % 1) + 1) % 1;
-export const PLAN_SPEED = 6.0;  // cells/s used to estimate travel time (mostly running)
-/**
- * s: the held thread renews every sounding chain resonance whenever a chain artefact wakes, so only each
- * leg (one chain fire to the next, including rests and dwells) has to fit inside RESONANCE_SECONDS (90).
+ * s: the held thread renews every sounding chain resonance whenever a chain artefact wakes, and resonance
+ * drains slowly while rolling, so only each leg (one chain fire to the next) has to fit inside it.
  */
 export const LEG_LIMIT = 80;
 
@@ -432,18 +692,12 @@ function permutations(arr) {
 }
 
 /**
- * Waypoints that complete the level: fire each gate-chain POI with an approach that satisfies its
- * condition (preceded by any `requires` POI), then walk to the gate. The visiting order is the chain
- * order unless another order (respecting `requires`) keeps every leg inside LEG_LIMIT better (the held
- * thread: each chain fire renews the others, so legs, not the whole chain, must fit the 90 s resonance);
- * each candidate order is scored from estimated travel times. Time-of-day conditions insert a rest
- * beforehand; phases follow the level's season (seasonOf / phaseCentres), so long nights are respected.
+ * Waypoints that complete the level: perform the gesture at one POI of each gate-chain type (the one
+ * nearest the spawn), in the order that rolls quickest, then roll to the gate.
  *
- * Waypoints carry `poiId` / `note` for diagnostics. The returned array has `.warnings` (strings),
- * `.order` (poi ids in visiting order), `.estimate` ({leg, window, end} seconds: the longest leg between
- * chain fires, first-to-last chain fire, and the time the last artefact fires) and `.legs`
- * ([{ from, to, type, dist, time }]: spawn → each visited artefact → gate; dist = A* path cells,
- * time = estimated seconds including rests, approach runs and dwells).
+ * Waypoints carry `poiId` / `gesture`. The returned array has `.warnings` (strings), `.order` (poi ids
+ * in visiting order), `.estimate` ({leg, window, end} seconds) and `.legs`
+ * ([{ from, to, type, dist, time }]: spawn → each visited artefact → gate).
  */
 export function planChainRoute(world, level, opts = {}) {
   level = level || world.level || {};
@@ -451,66 +705,18 @@ export function planChainRoute(world, level, opts = {}) {
   const chain = (world.gate && world.gate.chain) || [];
   const pois = world.pois || [];
   const spawn = centre(world.spawn);
-  const startTod = startTimeOf(level);
-  const centres = phaseCentres(level);
-  const phaseAt = (tod) => dayPhase(tod, level);
-  const chainSet = new Set(chain);
 
   const pickFor = new Map();
-  const pick = (type) => {
-    if (pickFor.has(type)) return pickFor.get(type);
+  for (const type of chain) {
     let best = null, bd = Infinity;
     for (const p of pois) {
       if (p.type !== type) continue;
-      const d = Math.hypot(p.x - spawn.x, p.y - spawn.y);
+      const d = dist(p, spawn);
       if (d < bd) { bd = d; best = p; }
     }
-    pickFor.set(type, best);
-    return best;
-  };
-
-  // types to visit: chain + requires closure
-  const types = [];
-  const addType = (t, depth) => {
-    if (types.includes(t) || depth > 4) return;
-    const poi = pick(t);
-    if (!poi) { warnings.push('no POI of type ' + t); return; }
-    types.push(t);
-    const r = poi.condition && poi.condition.requires;
-    if (r) addType(r, depth + 1);
-  };
-  for (const t of chain) addType(t, 0);
-  const required = (t) => (pick(t).condition || {}).requires;
-
-  // per-POI legs (approach + main), computed once
-  const legCache = new Map();
-  const legsFor = (type) => {
-    if (legCache.has(type)) return legCache.get(type);
-    const poi = pick(type);
-    const cond = poi.condition || {};
-    const target = centre(poi);
-    const legs = [];
-    if (cond.climb > 0) {
-      const c = findClimbStart(world, target, cond.climb, cond.speed === 'slow' ? 'slow' : 'run');
-      if (c) {
-        legs.push({ x: c.P.x, y: c.P.y, mode: 'run', radius: 0.8, note: 'climb start (' + c.climb + ' idx contours)' });
-        if (!c.ok) warnings.push(`${poi.id}: best climb start only reaches climb=${c.climb} < ${cond.climb}`);
-      } else warnings.push(`${poi.id}: no climb start found for climb=${cond.climb}`);
-    } else if ((cond.approach && cond.approach !== 'any') || (cond.speed && cond.speed !== 'any')) {
-      const a = findApproach(world, target, cond);
-      if (a) {
-        legs.push({ x: a.P.x, y: a.P.y, mode: cond.speed === 'slow' ? 'walk' : 'run', radius: 0.8, note: `approach vz=${a.e.vz.toFixed(1)} v=${a.e.speed.toFixed(1)} vmax=${a.e.maxSpeed.toFixed(1)}` });
-        if (!a.ok) warnings.push(`${poi.id}: no approach satisfying ${JSON.stringify({ a: cond.approach, s: cond.speed })} (best vz=${a.e.vz.toFixed(1)}, speed=${a.e.speed.toFixed(1)}, max=${a.e.maxSpeed.toFixed(1)})`);
-      } else warnings.push(`${poi.id}: no approach candidate found`);
-    }
-    const main = { x: target.x, y: target.y, mode: cond.speed === 'slow' ? 'slow' : 'run', poiId: poi.id, type: poi.type };
-    if (cond.dwell > 0) main.dwell = cond.dwell + 1;
-    if (cond.time) { main.waitPhase = cond.time; main.rest = true; main.dwell = main.dwell || 0; }
-    legs.push(main);
-    const r = { poi, cond, legs };
-    legCache.set(type, r);
-    return r;
-  };
+    if (best) pickFor.set(type, best); else warnings.push('no POI of type ' + type);
+  }
+  const types = [...pickFor.keys()];
 
   const lenCache = new Map();
   const plen = (a, b) => {
@@ -523,86 +729,50 @@ export function planChainRoute(world, level, opts = {}) {
     }
     return v;
   };
-
-  /** Build waypoints for an order and estimate when each type fires. */
+  const wpFor = (type) => {
+    const poi = pickFor.get(type), c = centre(poi);
+    return { x: c.x, y: c.y, poiId: poi.id, type: poi.type, gesture: gestureOf(poi) };
+  };
   const build = (order) => {
-    let cur = spawn, tod = startTod, clock = 0;
-    const wps = [], fired = new Map(), legInfo = [];
+    let cur = spawn, clock = 0;
+    const wps = [], legInfo = [], fired = new Map();
     for (const type of order) {
-      const { cond, legs } = legsFor(type);
-      let T = 0, D = 0, from = cur;
-      for (const l of legs) { const L = plen(from, l); D += L; T += L / PLAN_SPEED; from = l; }
-      const main = legs[legs.length - 1];
-      const clock0 = clock;
-      if (cond.time) {
-        const arr = tod + T / DAY_SECONDS;
-        const margin = ((cond.dwell || 0) + 10) / DAY_SECONDS;
-        if (!(phaseAt(arr) === cond.time && phaseAt(arr + margin) === cond.time)) {
-          const restTod = mod1(centres[cond.time] - arr);
-          const secs = (restTod * DAY_SECONDS) / REST_MULT + 0.5;
-          wps.push({ x: cur.x, y: cur.y, rest: true, dwell: secs, radius: 99, note: `rest for ${cond.time}` });
-          tod = mod1(tod + restTod);
-          clock += secs;
-        }
-      }
-      for (const l of legs) wps.push(l);
-      tod = mod1(tod + (T + (main.dwell || 0)) / DAY_SECONDS);
-      clock += T + (main.dwell || 0);
+      const w = wpFor(type);
+      const D = plen(cur, w), time = D / PLAN_SPEED + GESTURE_SECONDS;
+      clock += time;
       fired.set(type, clock);
-      legInfo.push({ from: legInfo.length ? legInfo[legInfo.length - 1].to : 'spawn', to: main.poiId, type, dist: D, time: clock - clock0 });
-      cur = main;
+      wps.push(w);
+      legInfo.push({ from: legInfo.length ? legInfo[legInfo.length - 1].to : 'spawn', to: w.poiId, type, dist: D, time });
+      cur = w;
     }
-    return { wps, fired, end: clock, cur, order, legInfo };
+    let leg = 0, prev = null;
+    for (const type of order) { if (prev !== null) leg = Math.max(leg, fired.get(type) - prev); prev = fired.get(type); }
+    const first = order.length ? fired.get(order[0]) : 0;
+    let end = clock;
+    if (world.gate) end += plen(cur, centre(world.gate)) / PLAN_SPEED;
+    return { wps, legInfo, order, leg, window: clock - first, end, cur };
   };
-
-  // choose the visiting order
-  const base = [];
-  const place = (t) => { if (base.includes(t)) return; const r = required(t); if (r && types.includes(r)) place(r); base.push(t); };
-  for (const t of types) place(t);
-  const score = (b) => {
-    let lo = Infinity, hi = -Infinity;
-    for (const t of chain) { const c = b.fired.get(t); if (c === undefined) continue; lo = Math.min(lo, c); hi = Math.max(hi, c); }
-    const window = Number.isFinite(lo) ? hi - lo : 0;
-    // replay the held thread: `last` = when each type's resonance was last (re)started
-    const last = new Map();
-    let leg = 0, stale = 0;
-    for (const t of b.order) {
-      const c = b.fired.get(t);
-      const r = required(t);
-      if (r && last.has(r)) stale = Math.max(stale, c - last.get(r) - LEG_LIMIT);  // `requires` must still sound
-      if (chainSet.has(t)) {
-        for (const [u, lt] of last) {
-          if (!chainSet.has(u)) continue;
-          leg = Math.max(leg, c - lt);
-          if (c - lt < RESONANCE_SECONDS) last.set(u, c);
-        }
-      }
-      last.set(t, c);
-    }
-    return { window, leg, cost: Math.max(0, leg - LEG_LIMIT) * 1000 + Math.max(0, stale) * 1000 + b.end };
-  };
-  let bestOrder = base, best = build(base), bestScore = score(best);
+  let best = build(types);
   if (types.length > 1 && types.length <= 6 && opts.reorder !== false) {
+    const cost = (b) => b.end + Math.max(0, b.leg - LEG_LIMIT) * 1000;
     for (const order of permutations(types)) {
-      if (order.some((t, i) => { const r = required(t); return r && types.includes(r) && order.indexOf(r) > i; })) continue;
-      if (order.join() === base.join()) continue;
-      const b = build(order), sc = score(b);
-      if (sc.cost < bestScore.cost - 2) { best = b; bestOrder = order; bestScore = sc; }
+      const b = build(order);
+      if (cost(b) < cost(best) - 2) best = b;
     }
   }
-  if (bestScore.leg > LEG_LIMIT + 5) warnings.push(`estimated chain leg ${bestScore.leg.toFixed(0)} s exceeds the ${RESONANCE_SECONDS} s resonance`);
+  if (best.leg > LEG_LIMIT + 5) warnings.push(`estimated chain leg ${best.leg.toFixed(0)} s is long for the resonance`);
 
   const wps = best.wps.slice();
   const legs = best.legInfo.slice();
   if (world.gate) {
-    const g = { x: Math.floor(world.gate.x) + 0.5, y: Math.floor(world.gate.y) + 0.5 };
+    const g = centre(world.gate);
     const D = plen(best.cur, g);
     legs.push({ from: legs.length ? legs[legs.length - 1].to : 'spawn', to: 'gate', type: 'gate', dist: D, time: D / PLAN_SPEED });
-    wps.push({ ...g, mode: 'run', radius: 1.2, poiId: 'gate', note: 'gate' });
+    wps.push({ ...g, radius: 1.2, poiId: 'gate' });
   }
   wps.warnings = warnings;
-  wps.order = bestOrder.map((t) => pick(t).id);
-  wps.estimate = { leg: bestScore.leg, window: bestScore.window, end: best.end };
+  wps.order = best.order.map((t) => pickFor.get(t).id);
+  wps.estimate = { leg: best.leg, window: best.window, end: best.end };
   wps.legs = legs;
   return wps;
 }

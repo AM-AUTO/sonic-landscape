@@ -8,9 +8,10 @@
  *
  * The text lives in src/text.js (UI) and src/world/levels/*.js (per-track hints, notes, labels).
  */
-import { TITLE, SELECT, PAUSE, NOTES, COMPLETE, HUD, MAP, INTRO, BANNER, HINT, CONDITION_TAG, PHASE_WORD,
+import { TITLE, SELECT, PAUSE, NOTES, COMPLETE, HUD, MAP, INTRO, BANNER, HINT, GESTURE_TAG,
   TYPE_LABEL, SHORT_LABEL, ARTEFACT_NAMES, TYPE_ROLE, TYPE_NOUN, ROMAN } from '../src/text.js';
 import { POI_TYPES } from '../src/world/codes.js';
+import { GESTURES } from '../src/game/pois.js';
 import { LEVELS } from '../src/world/levels/index.js';
 import { buildWorld } from '../src/world/terrain.js';
 
@@ -75,7 +76,7 @@ table(['Where', 'Element', 'Text'], [
   ['Key bar', 'Seconds left while sounding', HUD.seconds],
   ['Resting panel', 'Label', HUD.resting],
   ['Resting panel', 'Time speed', HUD.timeSpeed],
-  ['Touch buttons', 'Run / rest', `${HUD.touchRun} · ${HUD.touchRest}`],
+  ['Touch buttons', 'Hop / grip', `${HUD.touchHop} · ${HUD.touchGrip}`],
   ['Touch stick hint', 'Idle', HUD.touchStick],
   ['Sheet map', 'Legend heading', MAP.legend],
   ['Sheet map', 'Bothy legend row, right', MAP.bothyRow],
@@ -92,16 +93,7 @@ table(['Where', 'Element', 'Text'], [
 ]);
 line('Condition tags on the sheet map:');
 line();
-table(['Condition', 'Tag'], [
-  ['Come down to it', CONDITION_TAG.descending],
-  ['Climb up to it', CONDITION_TAG.ascending],
-  ['Approach slowly', CONDITION_TAG.slow],
-  ['Arrive at a run', CONDITION_TAG.fast],
-  ['Stand still beside it', CONDITION_TAG.dwell],
-  ['Unbroken climb', CONDITION_TAG.climb],
-  ['At a time of day', Object.values(CONDITION_TAG.time).join(' · ')],
-  ['Needs another key sounding', CONDITION_TAG.requires],
-]);
+table(['Gesture', 'Tag'], Object.entries(GESTURE_TAG));
 
 // ---------------------------------------------------------------- intro
 line('## Track I introduction');
@@ -128,18 +120,7 @@ table(['When', 'Title', 'Sub-line'], [
 // ---------------------------------------------------------------- hints
 line('## Plain-language hints');
 line();
-table(['Condition', 'Text'], [
-  ['Come down to it', HINT.descending],
-  ['Climb up to it', HINT.ascending],
-  ['Approach slowly', HINT.slow],
-  ['Arrive at a run', HINT.fast],
-  ['Stand still', HINT.dwell],
-  ['Unbroken climb (one)', HINT.climbOne],
-  ['Unbroken climb (more)', HINT.climbMany],
-  ['Time of day', `${HINT.time}  (${Object.entries(PHASE_WORD).map(([k, v]) => `${k}: ${v}`).join(', ')})`],
-  ['Needs another key', HINT.requires],
-  ['Fallback (should not appear)', HINT.fallback],
-]);
+table(['Gesture', 'Text'], Object.entries(HINT));
 
 // ---------------------------------------------------------------- symbols
 line('## Symbols and artefacts');
@@ -148,18 +129,6 @@ table(['Place', 'Map label', 'Short label', 'Artefact name', 'Noun in sentences'
   POI_TYPES.map((t) => [t, TYPE_LABEL[t], SHORT_LABEL[t], ARTEFACT_NAMES[t], TYPE_NOUN[t], TYPE_ROLE[t]]));
 
 // ---------------------------------------------------------------- tracks
-function approach(c = {}) {
-  const a = [];
-  if (c.time) a.push(c.time === 'night' ? 'at night' : `at ${c.time}`);
-  if (c.approach === 'descending') a.push('from above');
-  if (c.approach === 'ascending') a.push('from below');
-  if (c.speed === 'slow') a.push('slowly');
-  if (c.speed === 'fast') a.push('at a run');
-  if (c.climb) a.push(`climb ${c.climb}`);
-  if (c.dwell) a.push(`wait ${c.dwell} s`);
-  if (c.requires) a.push(`after the ${c.requires}`);
-  return a.length ? a.join(', ') : 'any';
-}
 line('## The eight tracks');
 line();
 LEVELS.forEach((lv, i) => {
@@ -168,7 +137,7 @@ LEVELS.forEach((lv, i) => {
   line();
   line(`Gaelic: ${lv.gaelic} · Subtitle: ${lv.subtitle} · Grid: ${lv.gridLetters} · Bealach: ${lv.gate.name} · Key: ${lv.gate.chain.join(' + ')}`);
   line();
-  table(['Place', 'Type', 'Approach', 'Hint'], lv.pois.map((p) => [p.name, p.type, approach(p.condition), p.hint]));
+  table(['Place', 'Type', 'Gesture', 'Hint'], lv.pois.map((p) => [p.name, p.type, p.gesture || GESTURES[p.type], p.hint]));
   line('Field notes:');
   line();
   lv.fieldNotes.forEach((n, k) => line(`${k + 1}. ${n}`));

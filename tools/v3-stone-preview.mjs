@@ -1,0 +1,135 @@
+// Mock-state frames for the rolling stone renderer (no sim needed).
+// usage: node tools/v3-stone-preview.mjs [roll] [poi] [levels] [fx] [hud] [screens] [perf]   (default: all)
+//        writes out/v3-stone/*.png
+import { createRequire } from 'node:module';
+import { execSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { startServer } from './lib/serve.mjs';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const OUT = path.join(root, 'out', 'v3-stone');
+fs.mkdirSync(OUT, { recursive: true });
+let pw;
+try { pw = await import('playwright'); } catch { pw = createRequire(import.meta.url)(path.join(execSync('npm root -g').toString().trim(), 'playwright')); }
+const want = process.argv.slice(2);
+const sel = (k) => !want.length || want.includes(k);
+
+const PAGE = `<!doctype html><meta charset=utf-8><body><canvas id=c></canvas><script type=module>
+import { createRenderer } from '/src/render/renderer.js';
+import { rotateMatrix } from '/src/render/boulder.js';
+import { buildWorld } from '/src/world/terrain.js';
+import { LEVELS } from '/src/world/levels/index.js';
+import { PAL_U32_LIST } from '/src/render/palette.js';
+import { CELL_PX, COVER, dayPhase } from '/src/world/codes.js';
+const canvas = document.getElementById('c');
+const R = createRenderer(canvas);
+const worlds = [];
+let w, li = -1;
+function level(i) { if (i !== li) { w = worlds[i] || (worlds[i] = buildWorld(LEVELS[i])); li = i; R.setWorld(w); } return w; }
+const PAL = new Set(PAL_U32_LIST.map(u => u & 0xffffff));
+let bad = 0;
+function audit() { const u = new Uint32Array(canvas.getContext('2d').getImageData(0,0,384,216).data.buffer); for (const v of u) if (!PAL.has(v & 0xffffff)) bad++; }
+const rotFor = (ax, ay, ang) => rotateMatrix([1,0,0,0,1,0,0,0,1], ax, ay, 0, ang);
+let clock = 5;
+function state(o) {
+  const poi = o.poi != null ? (typeof o.poi === 'number' ? w.pois[o.poi] : w.pois.find(q => q.type === o.poi)) : null;
+  const x = poi ? poi.x + (o.dx ?? 3) : o.x ?? w.spawn.x, y = poi ? poi.y + (o.dy ?? 2) : o.y ?? w.spawn.y;
+  const vx = o.vx || 0, vy = o.vy || 0;
+  const player = { x, y, vx, vy, speed: Math.hypot(vx, vy), heading: Math.atan2(vy, vx), elevation: w.heightAt(x, y), cover: o.cover ?? w.coverAt(x, y),
+    moving: Math.hypot(vx, vy) > .3, z: o.z || 0, airborne: (o.z || 0) > .1, slip: o.slip || 0, radius: .55, rot: o.rot || rotFor(0,1,0),
+    spin: { x: -vy/.55, y: vx/.55, rate: o.rate ?? Math.hypot(vx,vy)/.55 }, resting: !!o.resting };
+  const tod = o.tod ?? .35;
+  return { world: w, level: w.level, t: clock, player, timeOfDay: tod, phase: dayPhase(tod), events: [], proximity: [],
+    resonance: (o.awake || []).map(id => ({ poiId: id, type: w.pois.find(q=>q.id===id).type, strength: .8 })),
+    chainProgress: w.gate.chain.map((type,i) => ({ type, resonating: i < (o.lit||0), remaining: 60, nearest: { x: w.gate.x, y: w.gate.y, dist: 40 } })),
+    gateOpen: !!o.gateOpen, knowledge: o.knowledge || {}, discovered: [], trail: [], gesture: o.gesture || null };
+}
+function draw(s, ui) { R.draw(s, { screen: 'play', ...ui, time: clock }); }
+function fresh() { R._R.lastNow = null; R._R.cam.ready = false; clock += 20; R._R.stone.px = null; R._R.groove.reset(w.size*CELL_PX); R._R.parts.clear(); R._R.travel.clear(); R._R.ripples.length = 0; R._R.pulses.length = 0; R._R.poiFx.clear(); }
+function still(o, ui = {}) { fresh(); const s = state(o); for (let i = 0; i < 4; i++) { clock += 1/60; draw(s, ui); } audit(); return s; }
+function sheet(cols, rows, cw, ch, sc) { const c = document.createElement('canvas'); c.width = cols*(cw*sc+4)+4; c.height = rows*(ch*sc+4)+4; const x = c.getContext('2d'); x.imageSmoothingEnabled = false; x.fillStyle = '#ff00ff'; x.fillStyle = '#444'; x.fillRect(0,0,c.width,c.height);
+  return { c, x, at(i, j, sx, sy) { x.drawImage(canvas, sx, sy, cw, ch, 4 + i*(cw*sc+4), 4 + j*(ch*sc+4), cw*sc, ch*sc); } }; }
+const full = (sc) => { const c = document.createElement('canvas'); c.width = 384*sc; c.height = 216*sc; const x = c.getContext('2d'); x.imageSmoothingEnabled = false; x.drawImage(canvas,0,0,c.width,c.height); return c.toDataURL(); };
+/** run a path: fn(k) gives player overrides per 1/60 step */
+function run(n, fn, ui) { let s; for (let k = 0; k < n; k++) { clock += 1/60; const o = fn(k); s = state(o); draw(s, typeof ui === 'function' ? ui(k) : ui || {}); if (o.ev) for (const [m, e] of o.ev) R[m](e); } audit(); return s; }
+window.P = {
+  bad: () => bad,
+  roll() {
+    const S = sheet(8, 6, 24, 24, 8);
+    const rows = [ {lv:0, ax:0, ay:1, cover:0}, {lv:0, ax:-1, ay:0, cover:0}, {lv:5, ax:-.7, ay:.7, tod:.88, poi:1}, {lv:4, ax:0, ay:1, cover:COVER.SNOW}, {lv:0, ax:0, ay:1, rate:25}, {lv:0, ax:0, ay:1, cover: COVER.SCREE} ];
+    rows.forEach((r, j) => { level(r.lv); for (let i = 0; i < 8; i++) {
+      still({ poi: r.poi, dx: 9, dy: 8, x: w.spawn.x+6, y: w.spawn.y+10, rot: rotFor(r.ax, r.ay, i*Math.PI/4), tod: r.tod, cover: r.cover, rate: r.rate, vx: r.rate ? 12 : 0 });
+      const p = R._R.stoneScreen; S.at(i, j, p.x-12, p.y-12); } });
+    return S.c.toDataURL();
+  },
+  states() {   // hop heights and landing squash
+    level(0); const S = sheet(8, 1, 32, 48, 6);
+    [0, .5, 1, 2, 3].forEach((z, i) => { still({ z, rot: rotFor(0,1,.6) }); const p = R._R.stoneScreen; S.at(i, 0, p.x-16, p.y+Math.round(z*7.2)-36); });
+    still({ rot: rotFor(0,1,.6) }); R.impact({ type: 'land', impact: .8, cover: 0 }); for (let k = 0; k < 3; k++) { const s = state({ rot: rotFor(0,1,.6) }); clock += 1/60; draw(s); const p = R._R.stoneScreen; S.at(5+k, 0, p.x-16, p.y-36); }
+    return S.c.toDataURL();
+  },
+  poi(li_, tod) {
+    level(li_); const types = ['trig','cairn','lochan','waterfall','bothy','stone','crag','summit']; const S = sheet(8, 4, 56, 56, 4);
+    types.forEach((t, i) => { const q = w.pois.find(p => p.type === t); if (!q) return;
+      const modes = [ {dx:16, dy:12}, {dx:5, dy:4, gesture: { poiId: q.id, type: t, kind: q.gesture, progress: .6, primed: true }}, {dx:14, dy:10, awake:[q.id]}, {dx:12, dy:9, awake:[q.id], hit:true} ];
+      modes.forEach((m, j) => { still({ poi: t, tod, ...m }, { clock: { beat: 4.05 } }); if (m.hit) { R.impact({ type:'hit', kind: t, poiId: q.id, impact: .9 }); run(22, () => ({ poi: t, tod, ...m }), { clock: { beat: 4.6 } }); }
+        const sx = Math.round(q.x*CELL_PX+2) - R._R.cam.drawX, sy = Math.round(q.y*CELL_PX+2) - R._R.cam.drawY; S.at(i, j, sx-28, sy-36); }); });
+    return S.c.toDataURL();
+  },
+  level(i, tod) {
+    level(i); fresh();
+    const q = w.pois.find(p => p.type === w.gate.chain[0]);
+    const x0 = q.x - 22, y0 = q.y + 10;
+    let rot = [1,0,0,0,1,0,0,0,1];
+    run(150, (k) => { const a = k/150; const x = x0 + a*20, y = y0 - Math.sin(a*3)*7; const vx = 8, vy = -Math.cos(a*3)*8.4; const sp = Math.hypot(vx,vy); rotateMatrix(rot, -vy/sp, vx/sp, 0, sp/60/.55); return { x, y, vx, vy, rot: rot.slice(), tod, lit: 1 }; }, (k) => ({ clock: { beat: k/45 + .7 } }));
+    R.flashContour(Math.floor(w.heightAt(x0+20, y0 - Math.sin(3)*7)/w.contourInterval), 0, 1);
+    run(14, () => ({ x: x0+20, y: y0 - Math.sin(3)*7, vx: 0.01, rot, tod, lit: 1 }), { clock: { beat: 8.5 } });
+    return full(3);
+  },
+  fx(name) {
+    level(name === 'snow' ? 4 : name === 'water' ? 0 : 0); fresh();
+    const rot = [1,0,0,0,1,0,0,0,1];
+    const q = w.pois.find(p => p.type === 'cairn') || w.pois[0];
+    if (name === 'gate') { run(100, () => ({ x: w.spawn.x+4, y: w.spawn.y+20, gateOpen: true, tod: .35 })); return full(3); }
+    if (name === 'gatenight') { level(5); fresh(); run(100, () => ({ x: w.spawn.x+4, y: w.spawn.y+20, gateOpen: true, tod: .88 })); return full(3); }
+    if (name === 'tear') { level(5); still({ poi: 'crag' }); R.impact({ type:'hit', kind:'crag', impact: 1 }); run(5, () => ({ poi: 'crag' })); return full(3); }
+    if (name === 'water') { let best; for (let y = 20; y < w.size-20 && !best; y++) for (let x = 20; x < w.size-20; x++) if (w.cover[y*w.size+x] === COVER.SHALLOW) { best = {x,y}; break; }
+      run(50, (k) => ({ x: best.x + k*.12, y: best.y, vx: 7, cover: COVER.SHALLOW, ev: k === 20 || k === 40 ? [['skim', { n: k/20 }]] : null })); return full(3); }
+    // groove: slow, fast, slip, hop, on one sweep
+    run(240, (k) => { const a = k/240; rotateMatrix(rot, 0, 1, 0, .2); const v = k < 80 ? 2 : 11; const x = w.spawn.x + (k < 80 ? k*.07 : 5.6 + (k-80)*.16), y = w.spawn.y + 20 + Math.sin(a*9)*5; return { x, y, vx: v, vy: Math.cos(a*9)*3, z: k > 190 && k < 215 ? Math.sin((k-190)/25*Math.PI)*2 : 0, slip: k > 130 && k < 170 ? .8 : 0, rot: rot.slice(), cover: name === 'snow' ? COVER.SNOW : 0, ev: k === 191 ? [['hop', {}]] : k === 215 ? [['impact', { type: 'land', impact: .7, cover: 0 }]] : null }; });
+    return full(3);
+  },
+  hud(mode) {
+    level(0); const q = w.pois.find(p => p.type === 'trig');
+    if (mode === 'prompt') still({ poi: 'trig', dx: 4, dy: 3, vx: 3, lit: 1, gesture: { poiId: q.id, type: 'trig', kind: 'orbit', progress: .45 } });
+    if (mode === 'north') still({ poi: 'cairn', dx: 0, dy: 3, vy: -12, lit: 1 });
+    if (mode === 'banner') still({ poi: 'cairn', dx: 8, dy: 3, vx: 16, vy: 12, lit: 1, awake: [w.pois[0].id] }, { message: 'ANE VOICE', messageT: 3, messageDur: 5, messageKind: 'artefact', messageSub: 'KEY 1/2' });
+    if (mode === 'rest') still({ poi: 'bothy', dx: 4, dy: 3, resting: true });
+    return full(3);
+  },
+  screen(name) { level(0); const s = state({ poi: 'cairn', lit: 1, gateOpen: name === 'complete' }); fresh(); for (let i = 0; i < 40; i++) { clock += 1/60; draw(s, { screen: name }); } audit(); return full(3); },
+  perf(li_, o) { level(li_); fresh(); const rot = [1,0,0,0,1,0,0,0,1]; const ts = []; for (let k = 0; k < 260; k++) { clock += 1/60; rotateMatrix(rot,0,1,0,.25); const s = state({ x: w.spawn.x + k*.15, y: w.spawn.y+20, vx: 9, rot, ...o }); if (k % 12 === 0) R.flashContour(Math.floor(s.player.elevation/w.contourInterval), 0, 1); const a = performance.now(); draw(s, { clock: { beat: k/30 } }); if (k > 60) ts.push(performance.now()-a); } ts.sort((a,b)=>a-b); return { avg: ts.reduce((a,b)=>a+b,0)/ts.length, p95: ts[Math.floor(ts.length*.95)] }; },
+};
+window.ready = true;
+</script>`;
+
+const srv = await startServer(root, 0, { routes: { '/_stone.html': (req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end(PAGE); } } });
+const browser = await pw.chromium.launch();
+const page = await browser.newPage();
+page.on('pageerror', (e) => console.log('[pageerror]', e.message));
+page.on('console', (m) => { if (m.type() === 'error') console.log('[page]', m.text()); });
+await page.goto((srv.url || `http://127.0.0.1:${srv.port}`) + '/_stone.html');
+await page.waitForFunction(() => window.ready, null, { timeout: 20000 });
+const save = async (name, expr) => { const url = await page.evaluate(expr); fs.writeFileSync(path.join(OUT, name + '.png'), Buffer.from(url.split(',')[1], 'base64')); console.log('out/v3-stone/' + name + '.png'); };
+if (sel('roll')) { await save('roll', 'P.roll()'); await save('hop', 'P.states()'); }
+if (sel('poi')) for (const [i, t, n] of [[0, 0.35, 'i-day'], [0, 0.88, 'i-night'], [4, 0.35, 'v-day'], [6, 0.88, 'vii-night']]) await save('poi-' + n, `P.poi(${i},${t})`);
+if (sel('levels')) for (let i = 0; i < 8; i++) { await save(`level-${i + 1}-day`, `P.level(${i},0.35)`); await save(`level-${i + 1}-night`, `P.level(${i},0.88)`); }
+if (sel('fx')) for (const n of ['groove', 'snow', 'water', 'gate', 'gatenight', 'tear']) await save('fx-' + n, `P.fx('${n}')`);
+if (sel('hud')) for (const n of ['prompt', 'north', 'banner', 'rest']) await save('hud-' + n, `P.hud('${n}')`);
+if (sel('screens')) for (const n of ['map', 'complete', 'pause']) await save('screen-' + n, `P.screen('${n}')`);
+if (sel('perf')) for (const [i, o, n] of [[0, {}, 'I day'], [5, { tod: 0.88 }, 'VI night'], [5, { tod: 0.88, gateOpen: true }, 'VI night peak'], [4, { gateOpen: true }, 'V peak']]) console.log('draw()', n, JSON.stringify(await page.evaluate(`P.perf(${i},${JSON.stringify(o)})`)));
+console.log('off-palette pixels:', await page.evaluate('P.bad()'));
+await browser.close();
+await srv.close();

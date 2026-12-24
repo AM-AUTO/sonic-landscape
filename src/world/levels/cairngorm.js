@@ -211,28 +211,31 @@ export default {
     { id: 'lairig', name: 'the Làirig Ghrù', x: 80, y: 290, r: 70 },
   ],
 
+  // the plateau wind shoves the stone
+  physics: { wind: { x: 1.3, y: 0.9, gust: 0.6 } },
+
   spawn: { x: 68, y: 22 },
   pois: [
-    // the rite: the summit by climbing, the great cairn, then wait out the longest night for the lochan at dawn
-    { id: 'summit-macdui', type: 'summit', name: 'Beinn Mhic Dhuibh', x: 134, y: 168, condition: { climb: 4 }, hint: 'The heichest grund in her hills. Fower thick contours, speeled wi nae step back.' },
-    { id: 'cairn-gorm', type: 'cairn', name: 'Càrn Gorm', x: 262, y: 104, condition: {}, hint: 'The great cairn on the blue hill, abune the corries. Bide there for the licht.' },
-    { id: 'lochan-etchachan', type: 'lochan', name: 'Loch Eiteachan', x: 222, y: 248, condition: { time: 'dawn', requires: 'cairn' }, hint: 'Ice on the high lochan. It waukens at the daw, while the cairn rings.' },
+    // the rite: drop off the summit, strike the great cairn, skim the high lochan
+    { id: 'summit-macdui', type: 'summit', name: 'Beinn Mhic Dhuibh', x: 134, y: 168, hint: 'The heichest grund in her hills. Touch the tap, syne flee doun.' },
+    { id: 'cairn-gorm', type: 'cairn', name: 'Càrn Gorm', x: 262, y: 104, hint: 'The great cairn abune the corries. Tak a rin an dunt it.' },
+    { id: 'lochan-etchachan', type: 'lochan', name: 'Loch Eiteachan', x: 222, y: 248, hint: 'The high lochan. Hit it at a lick an skite ower.' },
     // the rest of the hill
-    { id: 'bothy-ryvoan', type: 'bothy', name: 'Ryvoan Bothy', x: 306, y: 30, condition: {}, hint: 'A wee bothy at the heid o the pass, by the green lochan.' },
-    { id: 'bothy-corrour', type: 'bothy', name: 'Corrour Bothy', x: 86, y: 334, condition: {}, hint: 'A stane bothy on the flair o the Làirig Ghrù, by the Dee.' },
-    { id: 'bothy-avon', type: 'bothy', name: 'Fords of Avon Refuge', x: 348, y: 196, condition: {}, hint: 'A refuge by the fords at the fit o Loch Avon. Nae fire, but a roof.' },
-    { id: 'clach-dhion', type: 'stone', name: 'Clach Dhìon', x: 238, y: 210, condition: { dwell: 4 }, hint: 'Walkers sleep unner this muckle stane. Bide aside it a while.' },
-    { id: 'crag-sneachda', type: 'crag', name: 'Coire an t-Sneachda', x: 208, y: 100, condition: { speed: 'fast' }, hint: 'Corrie o the snaw. Its granite dirls whan ye come at a rin.' },
-    { id: 'trig-chalamain', type: 'trig', name: 'Creag a\' Chalamain', x: 118, y: 44, condition: { climb: 2 }, hint: 'A knowe by the stane-choked gap. Twa thick contours tae the pillar.' },
-    { id: 'trig-braeriach', type: 'trig', name: 'Bràigh Riabhach', x: 34, y: 140, condition: { climb: 3 }, hint: 'The brindled hill ower the Làirig. Three contours, nae step back.' },
-    { id: 'trig-derry', type: 'trig', name: 'Càrn Gorm an Doire', x: 190, y: 292, condition: { climb: 1 }, hint: 'Grey boulders abune Glen Derry. Ae thick contour tae the pillar.' },
-    { id: 'eas-doire', type: 'waterfall', name: 'Eas Doire', x: 262, y: 306, condition: { approach: 'descending' }, hint: 'The burn fae Etchachan faws intae Glen Derry. Come doun wi it.' },   // * Derry fall
+    { id: 'bothy-ryvoan', type: 'bothy', name: 'Ryvoan Bothy', x: 306, y: 30, hint: 'A wee bothy by the green lochan. Haud SHIFT an bide.' },
+    { id: 'bothy-corrour', type: 'bothy', name: 'Corrour Bothy', x: 86, y: 334, hint: 'A stane bothy on the Làirig flair. Stop at its door.' },
+    { id: 'bothy-avon', type: 'bothy', name: 'Fords of Avon Refuge', x: 348, y: 196, hint: 'A refuge by the fords. Nae fire, but bide oot the win.' },
+    { id: 'clach-dhion', type: 'stone', name: 'Clach Dhìon', x: 238, y: 210, hint: 'The shelterin stane. Chap on it three times.' },
+    { id: 'crag-sneachda', type: 'crag', name: 'Coire an t-Sneachda', x: 208, y: 100, hint: 'Corrie o the snaw. Stot aff its granite hard.' },
+    { id: 'trig-chalamain', type: 'trig', name: 'Creag a\' Chalamain', x: 118, y: 44, hint: 'A knowe by the stane gap. Row roond the pillar.' },
+    { id: 'trig-braeriach', type: 'trig', name: 'Bràigh Riabhach', x: 34, y: 140, hint: 'The brindled hill. Birl aw the wey roond its pillar.' },
+    { id: 'trig-derry', type: 'trig', name: 'Càrn Gorm an Doire', x: 190, y: 292, hint: 'Grey boulders abune Glen Derry. Circle the pillar.' },
+    { id: 'eas-doire', type: 'waterfall', name: 'Eas Doire', x: 262, y: 306, hint: 'The burn faws intae Glen Derry. Come ower the lip an flee.' },   // * Derry fall
   ],
   gate: { x: 78, y: 383, chain: ['summit', 'cairn', 'lochan'], name: 'Làirig Ghrù' },
 
   fieldNotes: [
-    'The langest nicht o the year. Bide it oot by the cairn, an meet the sun at the lochan.',
-    'Up on the plateau the white comes doun roond ye. Walk by the soond o it.',
+    'The win on the plateau shoves a stane aboot. Lean intae it.',
+    'Up on the plateau the white comes doun roond ye. Row by the soond o it.',
     'On the solstice nicht the merry dancers play abune the plateau. The hill is hers mair than onywhere.',
     'Clach Dhìon, the shelterin stane. Folk hae slept unner it lang syne.',
   ],

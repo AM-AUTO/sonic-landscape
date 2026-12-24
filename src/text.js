@@ -39,14 +39,14 @@ export const ARTEFACT_NAMES = Object.freeze({
 });
 
 export const TYPE_ROLE = Object.freeze({
-  trig: 'survey pillar, a meith for the hale glen · ae bricht chord, held',
-  cairn: 'a rickle o stanes, ilka walker adds ane · an arpeggio that bigs',
-  lochan: 'still watter · a glisk like gless',
+  trig: 'survey pillar, a meith for the glen · row roon it, it winds up',
+  cairn: 'a rickle o stanes · dunt it an the kit scatters',
+  lochan: 'still watter · ilka skite a glisk',
   waterfall: "fa'in watter an the pool ablow · notes drappin",
   bothy: 'stane bield, never lockit · field notes an guidance',
-  stone: 'stane set upricht by haun · a laich drone',
-  crag: 'craig face · a hard strike that dirls',
-  summit: 'the heichest grund, unner the lift · an open chord',
+  stone: 'stane set upricht by haun · chap it, a laich gong',
+  crag: 'craig face · stot aff it an it dirls',
+  summit: 'the heichest grund · touch it an drap',
 });
 
 /** Lowercase noun for a type in a sentence ("Wauken a trig pillar first"). Lowercase of the map label. */
@@ -55,38 +55,36 @@ export const TYPE_NOUN = Object.freeze({
   bothy: 'bothy', stone: 'staunin stane', crag: 'craig', summit: 'tap',
 });
 
-// ------------------------------------------------------------------ conditions
+// ------------------------------------------------------------------ gestures
 /** Time-of-day words. Keys are data (dayPhase()); values are what the player reads. */
 export const PHASE_WORD = Object.freeze({ dawn: 'daw', day: 'day', dusk: 'gloamin', night: 'nicht' });
 
-/** Tags on the sheet map beside places once their condition is learned. */
-export const CONDITION_TAG = Object.freeze({
-  descending: 'DOUN', ascending: 'UP', slow: 'CANNY', fast: 'RIN', dwell: 'BIDE', climb: 'SPEEL',
-  time: Object.freeze({ dawn: 'DAW', day: 'DAY', dusk: 'GLOAMIN', night: 'NICHT' }),
-  requires: 'EFTER', unknown: '?',
+/** Tags on the sheet map beside places once their gesture is learned. */
+export const GESTURE_TAG = Object.freeze({
+  orbit: 'ROON', strike: 'DUNT', skim: 'SKITE', fall: 'LOWP', bide: 'BIDE', ring: 'CHAP', ricochet: 'STOT', drop: 'DOUN',
+  unknown: '?',
 });
 
-/** Plain-language instructions (the second line of a STILL SLEEPIN banner, bothy guidance). */
+/** Plain instructions (the second line of a STILL SLEEPIN banner, bothy guidance). Say what to DO. */
 export const HINT = Object.freeze({
-  descending: 'Come doun tae it fae the heicher grund.',
-  ascending: 'Speel up tae it fae ablow.',
-  slow: 'Come at it canny: haud SPACE as ye walk.',
-  fast: 'Come at it at a rin: haud SHIFT. Dounhill helps.',
-  dwell: 'Staun still aside it for {n} seconds.',
-  climbOne: 'Speel {n} thick contour line wi nae step doun, syne arrive.',
-  climbMany: 'Speel {n} thick contour lines wi nae step doun, syne arrive.',
-  time: 'Come back at {phase}. Staun still an haud SPACE tae pass the time.',
-  requires: 'Wauken a {type} first; it maun still be soondin.',
-  fallback: 'Somethin aboot the wey ye arrive isna richt yet.',
+  orbit: 'Row aw the wey roond it, ae fou turn.',
+  strike: 'Tak a rin an dunt intae it hard.',
+  skim: 'Hit the watter at a lick an skite ower it.',
+  fall: 'Come ower the lip fast: SPACE, an get air.',
+  bide: 'Haud SHIFT aside it an bide twa seconds.',
+  ring: 'Dunt it three times, quick.',
+  ricochet: 'Stot aff the rock face at a lick.',
+  drop: 'Touch the tap, syne row doun fast.',
+  fallback: 'Somethin aboot yer move isna richt yet.',
 });
 
 // ------------------------------------------------------------------ title and menus
 export const TITLE = Object.freeze({
-  masthead: 'TAE BE WALKIT',
+  masthead: 'TAE BE ROWED',
   prompt: 'PRESS ENTER',
   promptTouch: 'TAP TO START',
-  controlsKeys: 'HEIDPHONES · ARROWS/WASD GANG · SHIFT RIN · SPACE HARK · M MAP · L NOTES',
-  controlsTouch: 'HEIDPHONES · TOUCH: HARL TAE GANG · BUTTONS: RIN, HARK, MAP, NOTES',
+  controlsKeys: 'HEIDPHONES · ARROWS/WASD LEAN · SPACE HOP · SHIFT GRIP · M MAP · L NOTES',
+  controlsTouch: 'HEIDPHONES · TOUCH: HARL TAE LEAN · BUTTONS: HOP, GRIP, MAP, NOTES',
 });
 
 export const SELECT = Object.freeze({
@@ -95,38 +93,38 @@ export const SELECT = Object.freeze({
   locked: 'LOCKIT',
   chainHeading: 'CHAIN O YETTS',
   statusOpen: 'OPEN',
-  statusDone: 'WALKIT',   // not in the review doc: borrowed from "TRACK n WALKIT"
-  prompt: 'ENTER TAE GANG',
-  footer: '↑↓ WALE    ENTER GANG    ESC BACK',
+  statusDone: 'ROWED',    // not in the review doc: borrowed from "TRACK n ROWED"
+  prompt: 'ENTER TAE ROW',
+  footer: '↑↓ WALE    ENTER ROW    ESC BACK',
 });
 
 /** Pause menu: ids are what main.js acts on; labels are what the player reads. */
 export const PAUSE = Object.freeze({
   heading: 'BIDE A WEE',
   items: Object.freeze([
-    Object.freeze({ id: 'resume', label: 'GANG ON' }),
+    Object.freeze({ id: 'resume', label: 'ROW ON' }),
     Object.freeze({ id: 'notes', label: 'FIELD NOTES' }),
     Object.freeze({ id: 'map', label: 'THE SHEET' }),
     Object.freeze({ id: 'tracks', label: 'THE TRACKS' }),
   ]),
-  footer: 'ESC GANG ON',
+  footer: 'ESC ROW ON',
 });
 
 export const NOTES = Object.freeze({
   heading: 'FIELD NOTES',
   count: '{n} FUND',
-  empty: 'Yer pooch is toom. Walkers leave notes in the bothies.',
+  empty: 'Yer pooch is toom. Folk leave notes in the bothies.',
   page: '{n}/{N}',
   footer: '\u2191\u2193 PAIGE   ESC STEEK',
 });
 
 export const COMPLETE = Object.freeze({
   banner: 'THE BEALACH STAUNS OPEN',
-  line: 'TRACK {numeral} WALKIT',
+  line: 'TRACK {numeral} ROWED',
   motifCounter: 'SKELF {n}/8',
   motifDone: 'GAITHERT',
   nextHeading: 'NEIST TRACK',
-  lastTrack: "AUCHT GLENS WALKIT. THE ALBUM'S DUNE.",
+  lastTrack: "AUCHT GLENS ROWED. THE ALBUM'S DUNE.",
   prompt: 'PRESS ENTER',
 });
 
@@ -140,8 +138,8 @@ export const HUD = Object.freeze({
   seconds: '{n}S',
   resting: 'HARKENIN',
   timeSpeed: 'TIME X8',
-  touchRun: 'RIN',
-  touchRest: 'HARK',
+  touchHop: 'HOP',
+  touchGrip: 'GRIP',
   touchStick: 'HARL',
 });
 
@@ -162,12 +160,12 @@ export const MAP = Object.freeze({
 
 // ------------------------------------------------------------------ track I introduction
 export const INTRO = Object.freeze([
-  'THE MAP IS THE SCORE. GANG OWER IT, AN HARK.',
-  'SPEEL A BRAE AN THE TUNE SPEELS WI YE. CROSS A GRID LINE AN THE HARMONY TURNS.',
+  'THE MAP IS A RECORD AN YE ARE THE NEEDLE. LEAN, AN ROW OWER IT.',
+  'SPACE HAPS. SHIFT GRIPS: IT BRAKES, AN CRAWLS UP ONY BRAE.',
   "THE SIGNS AT THE FIT O THE SHEET ARE THE BEALACH'S KEY. WAUKEN THEM A' THEGITHER.",
-  'HAUD SPACE TAE HARK. STAUN STILL AN THE HOURS GANG BY. WALK AN YER FIT GOES QUATE.',
-  'BOTHIES ARE THE BLACK HUTS. WALKERS LEAVE NOTES IN THEM. THE ARROWS AT THE FIT O THE SHEET POINT TAE THE NEAREST O ILKA KEY.',
-  'SHIFT: RIN.   M: THE SHEET.   L: FIELD NOTES.',
+  'ILKA SIGN WANTS ITS AIN MOVE: DUNT IT, SKITE IT, ROW ROON IT. A MISS WILL TELL YE.',
+  'BOTHIES ARE THE BLACK HUTS. BIDE BY ONE FOR A NOTE. THE ARROWS POINT TAE ILKA KEY.',
+  'KEEP ROWIN AN THE SOOND LASTS LANGER.   M: THE SHEET.   L: FIELD NOTES.',
 ]);
 
 // ------------------------------------------------------------------ event banners
@@ -181,14 +179,14 @@ export const BANNER = Object.freeze({
   fieldNote: 'FIELD NOTE: {note}',
   bothyGuide: 'A note preened tae the door: {place} — {plain}',
   gateStone: Object.freeze({ title: 'THE BEALACH STANE READS: {keys}', sub: 'Wauken them sae they soond thegither.' }),
-  gateUnlocks: Object.freeze({ title: 'THE BEALACH UNSTEEKS', sub: '{name} — gang through it' }),
-  gateOpen: 'THE BEALACH STAUNS OPEN. GANG THROUGH.',
+  gateUnlocks: Object.freeze({ title: 'THE BEALACH UNSTEEKS', sub: '{name} — row through it' }),
+  gateOpen: 'THE BEALACH STAUNS OPEN. ROW THROUGH.',
 });
 
 /** Grouped view of everything above, for tests and tools/export-text.mjs. */
 export const TEXT = Object.freeze({
   title: TITLE, select: SELECT, pause: PAUSE, notes: NOTES, complete: COMPLETE,
-  hud: HUD, map: MAP, intro: INTRO, banner: BANNER, hint: HINT, condTag: CONDITION_TAG,
+  hud: HUD, map: MAP, intro: INTRO, banner: BANNER, hint: HINT, gestureTag: GESTURE_TAG,
   phase: PHASE_WORD, typeLabel: TYPE_LABEL, shortLabel: SHORT_LABEL, artefact: ARTEFACT_NAMES,
   typeRole: TYPE_ROLE, typeNoun: TYPE_NOUN,
 });

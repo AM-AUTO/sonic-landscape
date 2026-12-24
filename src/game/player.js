@@ -1,55 +1,87 @@
 /**
- * Walker physics. Pure JS, no DOM.
+ * Rolling-stone physics. Pure JS, no DOM, deterministic: call with a fixed dt (1/60); it substeps.
  *
- *   a = input·accel(cover)·(run?1.7:1) − G(cover)·∇h·grip − friction(cover)·v
+ * The stone is a solid sphere on the heightfield. Units are cells and seconds; a height of `h` metres is
+ * h·VEX/CELL_METERS cells. State that matters:
+ *   v = (vx, vy)   horizontal velocity of the centre
+ *   s = (_sx,_sy)  "rolling velocity" R·ω of the spin: v == s is pure rolling, v − s is the sliding contact
+ *   _za, vzAir     height of the underside above datum, vertical velocity
  *
- * Drag is integrated implicitly (v = (v + (A − g)·dt) / (1 + f·dt)), so the model is stable
- * for any dt. Flat-ground terminal speed = accel/friction (× 1.7 running).
- * The player is a small box (radius PLAYER_RADIUS cells); collision is resolved axis by axis
- * (slides along walls) with substeps so that no substep moves more than MAX_SUBSTEP cells.
+ * Ground contact, for a horizontal velocity on a surface H (so that energy is conserved):
+ *   dv/dt = −∇H·(5/7·G + vᵀ∇²H v)/(1+|∇H|²) + drive            (rolling)
+ *   |friction needed| = |drive − 2/7·gravity| ≤ μ·N, else the contact slips and friction spins it up/down.
+ * Rolling resistance (crr + visc·v + drag·v²) acts on v and s alike.
+ *
+ * World axes: x east, y south (screen down), z toward the viewer. `rot` is row-major body -> world.
  */
-import { COVER } from '../world/codes.js';
+import { COVER, CELL_METERS } from '../world/codes.js';
 
-export const PLAYER_RADIUS = 0.3;
-export const MAX_SUBSTEP = 0.25;
-export const MAX_SPEED = 14;
-export const RUN_MULT = 1.7;
+export const BALL_RADIUS = 0.55;      // visual / rolling radius, cells
+export const WALL_RADIUS = 0.42;      // collision radius against rock (so one-cell gaps stay open)
+export const PLAYER_RADIUS = WALL_RADIUS;
+export const GRAVITY = 26;            // cells/s² (level physics.gravity multiplies it)
+export const VEX = 1;                 // vertical exaggeration of the heightfield
+export const MAX_SPEED = 30;
+export const MAX_SUBSTEP = 0.18;      // cells moved per substep, at most
 export const MOVING_SPEED = 0.3;      // speed > this => moving
-export const SLOPE_CAP = 1.0;         // slope used by the gravity term is capped here (steeper ground is scrambled, not blocked)
-export const VZ_TAU = 0.3;            // seconds, smoothing of vertical velocity
+export const VZ_TAU = 0.3;            // s, smoothing of the ground's vertical velocity (m/s)
 
-/**
- * Per-cover physics. topWalk = accel/friction = flat top speed (cells/s) walking.
- * G: gravity coupling (cells/s² per unit slope); the slope shifts the terminal speed by G·slope/friction.
- * lat: fraction of the CROSS-slope pull felt while walking (the slope along your heading is felt in
- *      full; loose scree/snow also drift sideways, firm ground barely does). Keeps the walker from being
- *      pinned against walls by sideways gravity in gullies.
- * repose/slideG: with NO input, slopes steeper than `repose` start to slide the walker with coupling
- * slideG (only scree and snow are loose enough to matter).
- */
-function mk(topWalk, friction, G, repose, slideG = G, lat = 0.15) {
-  return { accel: topWalk * friction, friction, G, repose, topWalk, slideG, lat };
-}
+export const DRIVE = 9.5;             // cells/s² of lean at rest
+export const DRIVE_VREF = 12;         // forward authority reaches zero at this speed
+export const AIR_CONTROL = 1.6;       // cells/s² of lean in the air
+export const DRAG = 0.012;            // quadratic drag
+
+export const GRIP_SPEED = 2.3;        // low gear crawl, cells/s, on any slope
+export const GRIP_ACCEL = 24;         // grip braking / crawling acceleration
+
+export const HOP_SPEED = 5.0;         // take-off speed of a hop, cells/s
+export const HOP_HOLD = 0.35;         // s the button keeps lifting
+export const HOP_LIFT = 0.45;         // share of gravity cancelled while held
+export const BEAT_WINDOW = 0.12;      // phase either side of the beat that counts
+export const BEAT_KICK = 1.5;         // cells/s
+
+export const SKIM_SPEED = 6;          // over deep water
+export const SKIM_SPEED_SHALLOW = 7;
+export const SKIM_LOSS = 0.18;
+export const SKIM_HOP = 3.6;          // vertical speed of the first skip
+export const SKIM_HOP_DECAY = 0.75;
+export const SINK_SECONDS = 2.2;      // sink -> washed ashore
+
+const LAUNCH_LOOKAHEAD = 0.12;        // s
+const LAUNCH_MARGIN = 0.06;           // cells the ground must fall below the ballistic path
+const LAUNCH_GRACE = 0.1;             // s a launched stone may still ride the lip before it counts as landed
+const DEG = 180 / Math.PI;
+
+/** Per-cover surface: mu friction limit, crr + visc rolling resistance, e restitution on landing. */
+const surf = (mu, crr, visc, e, name) => Object.freeze({ mu, crr, visc, e, name });
 export const COVER_PHYS = Object.freeze({
-  [COVER.PATH]:    mk(5.0, 9,   22, 1.5, 22, 0.1),   // fast, low friction, low gravity coupling
-  [COVER.MOOR]:    mk(4.4, 10,  30, 1.2),
-  [COVER.BOG]:     mk(2.4, 14,  20, 3.0, 20, 0.1),   // sticky and slow
-  [COVER.SCREE]:   mk(3.8, 2.5, 10, 0.22, 40, 0.6),  // slippery: long glide; hard uphill, loose underfoot when you stop
-  [COVER.SNOW]:    mk(3.6, 6,   24, 0.55, 24, 0.4),  // moderate drag
-  [COVER.WOOD]:    mk(4.1, 10,  30, 1.2),   // slightly slow
-  [COVER.SHALLOW]: mk(3.0, 12,  20, 3.0),   // wading
-  [COVER.ROCK]:    mk(4.6, 10,  28, 1.2),
-  [COVER.CRAG]:    mk(4.0, 10,  30, 1.2),   // never stood on; fallback
-  [COVER.DEEP]:    mk(2.0, 12,  20, 3.0),
+  [COVER.PATH]:    surf(0.9, 1.15, 0.055, 0.34, 'path'),
+  [COVER.ROCK]:    surf(0.9, 1.15, 0.055, 0.44, 'rock'),
+  [COVER.MOOR]:    surf(0.8, 1.3, 0.08, 0.24, 'heather'),
+  [COVER.WOOD]:    surf(0.75, 1.5, 0.11, 0.2, 'wood'),
+  [COVER.BOG]:     surf(0.5, 3.0, 0.65, 0.04, 'bog'),
+  [COVER.SCREE]:   surf(0.26, 1.2, 0.06, 0.3, 'scree'),
+  [COVER.SNOW]:    surf(0.45, 1.5, 0.15, 0.1, 'snow'),
+  [COVER.SHALLOW]: surf(0.5, 2.6, 0.45, 0.08, 'water'),
+  [COVER.DEEP]:    surf(0.3, 2.6, 0.45, 0.05, 'water'),
+  [COVER.CRAG]:    surf(0.8, 1.3, 0.08, 0.4, 'crag'),
 });
+export const ICE_PHYS = surf(0.055, 0.12, 0.008, 0.2, 'ice');
+const FROZEN_BOG = surf(0.45, 0.8, 0.05, 0.15, 'frozen bog');
 const FALLBACK = COVER_PHYS[COVER.MOOR];
 
-export function physFor(cover) { return COVER_PHYS[cover] || FALLBACK; }
+const isWater = (c) => c === COVER.DEEP || c === COVER.SHALLOW;
 
-/** Terminal speed on flat ground for a cover (cells/s). */
-export function topSpeed(cover, run = false, mag = 1) {
-  return physFor(cover).topWalk * (run ? RUN_MULT : 1) * mag;
+/** The surface actually underfoot, given the level's physics twist. */
+export function physFor(cover, physics) {
+  if (physics && physics.ice) {
+    if (isWater(cover)) return ICE_PHYS;
+    if (cover === COVER.BOG) return FROZEN_BOG;
+  }
+  return COVER_PHYS[cover] || FALLBACK;
 }
+
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
 export function createPlayer(x, y) {
   return {
@@ -57,111 +89,582 @@ export function createPlayer(x, y) {
     elevation: 0, vz: 0, slope: 0, cover: COVER.MOOR,
     moving: false, still: 0, running: false, resting: false, sliding: false,
     contourIndex: 0, climb: 0,
+    z: 0, vzAir: 0, airborne: false, airTime: 0,
+    spin: { x: 0, y: 0, rate: 0 }, slip: 0,
+    rot: [1, 0, 0, 0, 1, 0, 0, 0, 1],
+    grip: false, radius: BALL_RADIUS, sunk: false,
     // internals
-    _stride: 0, _foot: 0, _prevElev: 0,
+    _sx: 0, _sy: 0, _wz: 0, _za: null, _asleep: true, _prevElev: null,
+    _roll: 0, _deg: 0, _hopPrev: false, _hopBuf: 0, _hopT: -1, _hopped: false, _airSaid: false,
+    _skims: 0, _grace: 0, _sink: null, _coyote: 0, _stuckT: 0, _stuckX: x, _stuckY: y, _contact: new Map(), _wallCool: 0,
   };
 }
 
-/** Is the player's box clear at (x,y)? `pass(cx,cy)` -> bool. */
-function boxClear(pass, x, y) {
-  const r = PLAYER_RADIUS;
-  const x0 = Math.floor(x - r), x1 = Math.floor(x + r), y0 = Math.floor(y - r), y1 = Math.floor(y + r);
-  return pass(x0, y0) && pass(x1, y0) && pass(x0, y1) && pass(x1, y1);
+// --------------------------------------------------------------------------- terrain sampling
+const G2 = { gx: 0, gy: 0 };
+
+/** Ground height in cells, smoothed over about the ball radius. */
+export function groundAt(world, x, y) {
+  const r = 0.4;
+  return (world.heightAt(x, y) * 0.5
+    + (world.heightAt(x - r, y) + world.heightAt(x + r, y) + world.heightAt(x, y - r) + world.heightAt(x, y + r)) * 0.125) * (VEX / CELL_METERS);
 }
-export { boxClear };
+
+/** Smoothed gradient (rise per cell). Rock samples are ignored: cliffs are walls, they do not pull. */
+export function normalGradient(world, x, y, out = G2) {
+  const a = 0.6, b = 0.3;
+  const h0 = world.heightAt(x, y);
+  const at = (px, py) => (world.coverAt(px, py) === COVER.CRAG ? h0 : world.heightAt(px, py));
+  const k = VEX / CELL_METERS / (4 * a);
+  out.gx = (at(x + a, y - b) + at(x + a, y + b) - at(x - a, y - b) - at(x - a, y + b)) * k;
+  out.gy = (at(x - b, y + a) + at(x + b, y + a) - at(x - b, y - a) - at(x + b, y - a)) * k;
+  return out;
+}
+
+// --------------------------------------------------------------------------- walls and solids
+/** Outward normal of the rock mass near (x,y), estimated from the neighbouring cells. */
+export function wallNormal(solid, x, y) {
+  let nx = 0, ny = 0;
+  const cx = Math.floor(x), cy = Math.floor(y);
+  for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+    if (!solid(cx + dx, cy + dy)) continue;
+    const ex = x - (cx + dx + 0.5), ey = y - (cy + dy + 0.5);
+    const d2 = ex * ex + ey * ey;
+    if (d2 > 6.5 || d2 < 1e-6) continue;
+    const w = 1 / (d2 * d2);
+    nx += ex * w; ny += ey * w;
+  }
+  const m = Math.hypot(nx, ny);
+  return m > 1e-6 ? [nx / m, ny / m] : null;
+}
+
+function emitHit(p, events, key, kind, vn, speed, poiId) {
+  const last = p._contact.get(key) || 0;
+  p._contact.set(key, 0.2);
+  if (last > 0) return;
+  const ev = { type: 'hit', kind, impact: clamp(vn / 14, 0, 1), vn, speed };
+  if (poiId) ev.poiId = poiId;
+  events.push(ev);
+}
+
+/** Reflect the velocity off normal (nx,ny) (pointing out of the obstacle). Returns the incoming normal speed. */
+function bounce(p, nx, ny, e, kick = 0) {
+  const vn = p.vx * nx + p.vy * ny;
+  if (vn >= 0) return 0;
+  const tx = -ny, ty = nx;
+  let vt = p.vx * tx + p.vy * ty;
+  let out = -vn * e;
+  if (kick > 0 && -vn > 0.8 && out < kick) out = kick;
+  // glancing blows keep their tangential speed
+  vt *= 1 - 0.06 * Math.min(1, -vn / 10);
+  p.vx = nx * out + tx * vt;
+  p.vy = ny * out + ty * vt;
+  p._wz += vt * -vn * 0.03;
+  p._sx += (p.vx - p._sx) * 0.6;
+  p._sy += (p.vy - p._sy) * 0.6;
+  return -vn;
+}
+
+function collide(p, world, solid, solids, events) {
+  const R = WALL_RADIUS;
+  // rock (and the shut gate): circle against cells
+  for (let it = 0; it < 2; it++) {
+    const x0 = Math.floor(p.x - R), x1 = Math.floor(p.x + R), y0 = Math.floor(p.y - R), y1 = Math.floor(p.y + R);
+    let best = null, depth = 0;
+    for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
+      if (!solid(cx, cy)) continue;
+      const qx = clamp(p.x, cx, cx + 1), qy = clamp(p.y, cy, cy + 1);
+      let dx = p.x - qx, dy = p.y - qy, d = Math.hypot(dx, dy);
+      let pen;
+      if (d < 1e-9) { dx = p.x - (cx + 0.5); dy = p.y - (cy + 0.5); d = Math.hypot(dx, dy) || 1; pen = R + 0.5; }
+      else pen = R - d;
+      if (pen > depth) { depth = pen; best = [dx / d, dy / d, cx, cy]; }
+    }
+    if (!best) break;
+    const [nx, ny, cx, cy] = best;
+    p.x += nx * (depth + 1e-4); p.y += ny * (depth + 1e-4);
+    let rx = nx, ry = ny;
+    const wn = wallNormal(solid, p.x, p.y);
+    if (wn && wn[0] * nx + wn[1] * ny > 0.6) { rx = wn[0]; ry = wn[1]; }
+    const speed = Math.hypot(p.vx, p.vy);
+    let vn = bounce(p, rx, ry, 0.45);
+    bounce(p, nx, ny, 0);                                // never keep velocity into the cell itself
+    if (vn > 1.2) emitHit(p, events, 'crag', world.coverAt(cx + 0.5, cy + 0.5) === COVER.CRAG ? 'crag' : 'edge', vn, speed);
+  }
+  // standing things
+  if (solids && p.z < 1.2) {
+    for (let i = 0; i < solids.length; i++) {
+      const o = solids[i];
+      const dx = p.x - o.x, dy = p.y - o.y, min = o.r + R;
+      if (dx > min || dx < -min || dy > min || dy < -min) continue;
+      const d = Math.hypot(dx, dy);
+      if (d >= min) continue;
+      const nx = d > 1e-6 ? dx / d : 1, ny = d > 1e-6 ? dy / d : 0;
+      p.x = o.x + nx * (min + 1e-4); p.y = o.y + ny * (min + 1e-4);
+      const speed = Math.hypot(p.vx, p.vy);
+      const vn = bounce(p, nx, ny, o.e, o.kick);
+      if (vn > 0.8) emitHit(p, events, o.poiId, o.kind, vn, speed, o.poiId);
+    }
+  }
+  // map edge: soft bounce
+  const S = world.size;
+  let nx = 0, ny = 0;
+  if (p.x < R) { p.x = R; nx = 1; } else if (p.x > S - R) { p.x = S - R; nx = -1; }
+  if (p.y < R) { p.y = R; ny = 1; } else if (p.y > S - R) { p.y = S - R; ny = -1; }
+  if (nx) { const sp = Math.hypot(p.vx, p.vy), vn = bounce(p, nx, 0, 0.5); if (vn > 1.2) emitHit(p, events, 'edge', 'edge', vn, sp); }
+  if (ny) { const sp = Math.hypot(p.vx, p.vy), vn = bounce(p, 0, ny, 0.5); if (vn > 1.2) emitHit(p, events, 'edge', 'edge', vn, sp); }
+}
+
+// --------------------------------------------------------------------------- water
+function findShore(world, x, y) {
+  const cx = Math.floor(x), cy = Math.floor(y);
+  let shallow = null, sd = Infinity;
+  for (let r = 1; r < 200; r++) {
+    let best = null, bd = Infinity;
+    for (let dy = -r; dy <= r; dy++) {
+      const edge = dy === -r || dy === r;
+      for (let dx = -r; dx <= r; dx += edge ? 1 : 2 * r) {
+        const px = cx + dx + 0.5, py = cy + dy + 0.5;
+        if (px < 0 || py < 0 || px >= world.size || py >= world.size) continue;
+        const c = world.coverAt(px, py);
+        if (c === COVER.DEEP || c === COVER.CRAG) continue;
+        const d = Math.hypot(px - x, py - y);
+        if (c === COVER.SHALLOW) { if (d < sd) { sd = d; shallow = [px, py]; } continue; }
+        if (d < bd) { bd = d; best = [px, py]; }
+      }
+    }
+    if (best && bd < sd + 6) return best;
+    if (shallow && r > sd + 6) return shallow;
+  }
+  return shallow || [x, y];
+}
+
+function startSink(p, world, events) {
+  const [tx, ty] = findShore(world, p.x, p.y);
+  p.sunk = true; p.airborne = false; p.z = 0; p.vzAir = 0; p.airTime = 0; p._airSaid = false; p._hopped = false;
+  p._sink = { t: 0, tx, ty, x0: p.x, y0: p.y, moved: false };
+  p._skims = 0;
+  events.push({ type: 'sink' });
+}
+
+function stepSink(p, world, h, events) {
+  const k = p._sink;
+  k.t += h;
+  const damp = Math.exp(-4 * h);
+  p.vx *= damp; p.vy *= damp; p._sx *= damp; p._sy *= damp;
+  if (k.t < 0.5) {
+    p.x = clamp(p.x + p.vx * h, WALL_RADIUS, world.size - WALL_RADIUS);
+    p.y = clamp(p.y + p.vy * h, WALL_RADIUS, world.size - WALL_RADIUS);
+    k.x0 = p.x; k.y0 = p.y;
+  } else {
+    const u = clamp((k.t - 0.5) / (SINK_SECONDS - 0.5), 0, 1), e = u * u * (3 - 2 * u);
+    const nx = k.x0 + (k.tx - k.x0) * e, ny = k.y0 + (k.ty - k.y0) * e;
+    let vx = (nx - p.x) / h, vy = (ny - p.y) / h;          // the wash, as a velocity (capped: it is a drift)
+    const sp = Math.hypot(vx, vy);
+    if (sp > 4) { vx *= 4 / sp; vy *= 4 / sp; }
+    p.vx = vx; p.vy = vy; p._sx = vx * 0.3; p._sy = vy * 0.3;
+    p.x = nx; p.y = ny;
+    if (u >= 1) {
+      p.sunk = false; p._sink = null;
+      p.vx = 0; p.vy = 0; p._sx = 0; p._sy = 0; p._asleep = true;
+      p._za = groundAt(world, p.x, p.y);
+      events.push({ type: 'float' });
+    }
+  }
+  p._za = groundAt(world, p.x, p.y);
+}
+
+// --------------------------------------------------------------------------- integration
+function leaveGround(p, vz, events, hop) {
+  p.airborne = true; p.airTime = 0; p.vzAir = vz;
+  p._airSaid = false; p._hopped = hop;
+  p._grace = hop ? 0 : LAUNCH_GRACE;
+  if (hop) { events.push({ type: 'hop' }); p._hopT = 0; }
+}
+
+function sayAir(p, events) {
+  if (!p._airSaid) { p._airSaid = true; events.push({ type: 'air' }); }
+}
+
+/** The stone meets the ground. */
+function touchDown(p, world, env, surface, input, events) {
+  const g = normalGradient(world, p.x, p.y);
+  const gx = g.gx, gy = g.gy, nl = Math.sqrt(1 + gx * gx + gy * gy);
+  const nx = -gx / nl, ny = -gy / nl, nz = 1 / nl;
+  let vx = p.vx, vy = p.vy, vz = p.vzAir;
+  const vn = vx * nx + vy * ny + vz * nz;
+  const impact = clamp(-vn / 14, 0, 1);
+  if (vn < 0) {
+    const e = -vn * surface.e > 2.2 ? surface.e : 0;
+    vx -= (1 + e) * vn * nx; vy -= (1 + e) * vn * ny; vz -= (1 + e) * vn * nz;
+    const keep = 1 - 0.12 * impact - (surface.name === 'bog' ? 0.3 * impact : 0);
+    vx *= keep; vy *= keep;
+    p.vx = vx; p.vy = vy; p.vzAir = vz;
+    const said = p._airSaid || p._hopped;
+    if (said && p.airTime > 0.08) {
+      const ev = { type: 'land', impact, airTime: p.airTime, cover: p.cover, onBeat: false };
+      const b = input.beat;
+      if (p._hopped && typeof b === 'number' && Math.min(b, 1 - b) <= BEAT_WINDOW) {
+        ev.onBeat = true;
+        const sp = Math.hypot(p.vx, p.vy);
+        if (sp > 0.5) {
+          p.vx += (p.vx / sp) * BEAT_KICK; p.vy += (p.vy / sp) * BEAT_KICK;
+          p._sx += (p.vx / sp) * BEAT_KICK; p._sy += (p.vy / sp) * BEAT_KICK;
+        }
+      }
+      events.push(ev);
+    }
+    if (e > 0) { p._hopped = false; p._airSaid = said; p.airTime = 0; return; }   // bounced
+  }
+  p.airborne = false; p.airTime = 0; p._hopped = false; p._airSaid = false; p._hopT = -1;
+  p.vzAir = gx * p.vx + gy * p.vy;
+}
+
+const G1 = { gx: 0, gy: 0 }, GP = { gx: 0, gy: 0 };
+
+function substep(p, world, input, h, env, events) {
+  const physics = env.physics;
+  const G = GRAVITY * ((physics && physics.gravity) || 1);
+  if (p.sunk) { stepSink(p, world, h, events); return; }
+
+  const cover = world.coverAt(p.x, p.y);
+  p.cover = cover;
+  let surface = physFor(cover, physics);
+  const ix = input.ix, iy = input.iy, mag = input.mag;
+  const speed = Math.hypot(p.vx, p.vy);
+  const x0 = p.x, y0 = p.y;
+
+  // forces on the centre that are not the slope: wind, maelstrom, running water
+  let ax = 0, ay = 0, crrScale = 1;
+  if (physics) {
+    if (physics.wind) {
+      const w = physics.wind, t = env.t || 0;
+      const gust = 1 + (w.gust || 0) * Math.sin(t * 0.71) * Math.sin(t * 0.23 + 1.3);
+      const k = p.airborne ? 2 : 1;
+      ax += w.x * gust * k; ay += w.y * gust * k;
+    }
+    if (physics.whirl) {
+      const w = physics.whirl, dx = p.x - w.x, dy = p.y - w.y, d = Math.hypot(dx, dy);
+      if (d < w.r && d > 0.5) {
+        const f = (1 - d / w.r) * w.strength * (isWater(cover) ? 1 : 0.45);
+        const ux = dx / d, uy = dy / d;
+        ax += f * (-uy - 0.55 * ux); ay += f * (ux - 0.55 * uy);
+      }
+    }
+    if (physics.current && !p.airborne && world.stream && world.stream[(p.y | 0) * world.size + (p.x | 0)]) {
+      const g = normalGradient(world, p.x, p.y, GP), m = Math.hypot(g.gx, g.gy);
+      if (m > 0.02) { ax -= (g.gx / m) * physics.current; ay -= (g.gy / m) * physics.current; }
+      crrScale = 0.25;
+    }
+  }
+
+  if (!p.airborne) {
+    const g = normalGradient(world, p.x, p.y, G1);
+    const gx = g.gx, gy = g.gy, s2 = gx * gx + gy * gy;
+    // curvature along the path: vᵀ∇²H v, probed half a cell ahead
+    let kv2 = 0;
+    if (speed > 1) {
+      const tp = 0.5 / speed;
+      const q = normalGradient(world, p.x + p.vx * tp, p.y + p.vy * tp, GP);
+      kv2 = clamp(((q.gx - gx) * p.vx + (q.gy - gy) * p.vy) / tp, -G, 1.5 * G);
+    }
+    // gravity along the slope, as it acts on a sliding contact (rolling takes 5/7 of it)
+    const gk = Math.max(0, G + 1.4 * kv2) / (1 + s2);
+    const gtx = -gx * gk + ax, gty = -gy * gk + ay;
+    const N = Math.max(0.3 * G, G + kv2) / Math.sqrt(1 + s2);
+
+    if (p.grip) {
+      // low gear: heel in, no gravity, crawl or stop
+      const tx = ix * GRIP_SPEED, ty = iy * GRIP_SPEED;
+      const dx = tx - p.vx, dy = ty - p.vy, d = Math.hypot(dx, dy);
+      const amax = surface === ICE_PHYS ? (mag > 0.05 ? 8 : 6) : GRIP_ACCEL;
+      const step = Math.min(d, amax * h);
+      if (d > 1e-9) { p.vx += (dx / d) * step; p.vy += (dy / d) * step; }
+      p._sx = p.vx; p._sy = p.vy;
+      p._asleep = mag < 0.05 && Math.hypot(p.vx, p.vy) < 0.05;
+      if (p._asleep) { p.vx = 0; p.vy = 0; p._sx = 0; p._sy = 0; }
+    } else if (!p._asleep) {
+      // lean: authority falls with speed; steering keeps more of it than pushing
+      let dx = 0, dy = 0;
+      if (mag > 0.01) {
+        if (speed > 0.5) {
+          const ux = p.vx / speed, uy = p.vy / speed;
+          let along = ix * ux + iy * uy;
+          const px = ix - along * ux, py = iy - along * uy;
+          if (along > 0) along *= Math.max(0, 1 - speed / DRIVE_VREF);
+          const steer = Math.max(0.55, 1 - speed / 36);
+          dx = DRIVE * (along * ux + px * steer); dy = DRIVE * (along * uy + py * steer);
+        } else { dx = DRIVE * ix; dy = DRIVE * iy; }
+      }
+      const Tx = 1.4 * dx, Ty = 1.4 * dy;                 // torque / R
+      let ux = p.vx - p._sx, uy = p.vy - p._sy;
+      const u = Math.hypot(ux, uy);
+      const lim = surface.mu * N;
+      let done = false;
+      if (u < 0.08) {
+        const fx = dx - (2 / 7) * gtx, fy = dy - (2 / 7) * gty, f = Math.hypot(fx, fy);
+        if (f <= lim) {
+          p.vx += (gtx + fx) * h; p.vy += (gty + fy) * h;
+          p._sx = p.vx; p._sy = p.vy;
+          done = true;
+        } else { ux = -fx; uy = -fy; }                     // about to break away
+      }
+      if (!done) {
+        const um = Math.hypot(ux, uy) || 1;
+        const fx = -lim * ux / um, fy = -lim * uy / um;
+        p.vx += (gtx + fx) * h; p.vy += (gty + fy) * h;
+        p._sx += 2.5 * (Tx - fx) * h; p._sy += 2.5 * (Ty - fy) * h;
+        const nx = p.vx - p._sx, ny = p.vy - p._sy;
+        if (u >= 0.08 && nx * ux + ny * uy <= 0) {          // contact has caught: roll again
+          p.vx -= (2 / 7) * nx; p.vy -= (2 / 7) * ny;
+          p._sx = p.vx; p._sy = p.vy;
+        }
+      }
+      // rolling resistance and drag, on translation and spin alike
+      const sp = Math.hypot(p.vx, p.vy);
+      if (sp > 1e-9) {
+        const dec = (surface.crr * crrScale + surface.visc * crrScale * sp + DRAG * sp * sp) * h;
+        const k = Math.max(0, sp - dec) / sp;
+        p.vx *= k; p.vy *= k; p._sx *= k; p._sy *= k;
+      }
+      // a slow stone on a gentle slope beds into the ground
+      if (mag < 0.05 && Math.hypot(p.vx, p.vy) < 0.35 && (5 / 7) * Math.hypot(gtx, gty) < surface.crr * 1.6) {
+        p.vx = 0; p.vy = 0; p._sx = 0; p._sy = 0;
+      }
+    }
+  } else {
+    p.vx += (ix * AIR_CONTROL + ax) * h; p.vy += (iy * AIR_CONTROL + ay) * h;
+    p._sx += ix * 2 * AIR_CONTROL * h; p._sy += iy * 2 * AIR_CONTROL * h;
+  }
+
+  // magnetic rock turns the velocity (and the spin with it): heading bends, speed does not
+  if (physics && physics.magnet) {
+    for (const m of physics.magnet) {
+      const d = Math.hypot(p.x - m.x, p.y - m.y);
+      if (d >= m.r) continue;
+      const a = m.strength * (1 - d / m.r) * h, c = Math.cos(a), s = Math.sin(a);
+      const vx = p.vx * c - p.vy * s, vy = p.vx * s + p.vy * c;
+      p.vx = vx; p.vy = vy;
+      const sx = p._sx * c - p._sy * s, sy = p._sx * s + p._sy * c;
+      p._sx = sx; p._sy = sy;
+    }
+  }
+
+  const sp2 = Math.hypot(p.vx, p.vy);
+  if (sp2 > MAX_SPEED) { const k = MAX_SPEED / sp2; p.vx *= k; p.vy *= k; p._sx *= k; p._sy *= k; }
+
+  p.x += p.vx * h; p.y += p.vy * h;
+  collide(p, world, env.solid, env.solids, events);
+  p.cover = world.coverAt(p.x, p.y);
+  surface = physFor(p.cover, physics);
+  const H = groundAt(world, p.x, p.y);
+  const iced = !!(physics && physics.ice);
+
+  if (!p.airborne) {
+    const g = normalGradient(world, p.x, p.y, G1);
+    const vg = g.gx * p.vx + g.gy * p.vy;
+    p._za = H; p.vzAir = vg;
+    const sp = Math.hypot(p.vx, p.vy);
+    if (sp > 4 && !p.grip) {
+      const T = LAUNCH_LOOKAHEAD;
+      const lx = p.x + p.vx * T, ly = p.y + p.vy * T;
+      if (world.coverAt(lx, ly) !== COVER.CRAG && H + vg * T - 0.5 * G * T * T - groundAt(world, lx, ly) > LAUNCH_MARGIN) {
+        leaveGround(p, clamp(vg, -14, 14), events, false);
+      }
+    }
+  } else {
+    p.airTime += h;
+    let lift = G;
+    if (p._hopT >= 0) {
+      p._hopT += h;
+      if (input.hop && p._hopT <= HOP_HOLD) lift = G * (1 - HOP_LIFT); else if (!input.hop) p._hopT = -1;
+    }
+    p.vzAir -= lift * h;
+    p._za += p.vzAir * h;
+    if (p._grace > 0) {
+      p._grace -= h;
+      if (p._za <= H) {                                   // still on the lip: ride it
+        const g = normalGradient(world, p.x, p.y, G1);
+        p._za = H; p.vzAir = clamp(g.gx * p.vx + g.gy * p.vy, -14, 14); p.airTime = 0;
+        if (p._grace <= 0) { p.airborne = false; p._grace = 0; }
+      }
+    }
+    if (p.airTime > 0.1) sayAir(p, events);
+  }
+
+  // water: skip across it, or go under
+  const wet = !iced && isWater(p.cover);
+  const contact = !p.airborne || (p._za <= H && p.vzAir <= 0);
+  if (wet && contact) {
+    const sp = Math.hypot(p.vx, p.vy);
+    const whirling = physics && physics.whirl && Math.hypot(p.x - physics.whirl.x, p.y - physics.whirl.y) < physics.whirl.r;
+    const need = p.cover === COVER.DEEP ? (whirling ? 4 : SKIM_SPEED) : SKIM_SPEED_SHALLOW;
+    const flat = !p.airborne || -p.vzAir < 0.75 * sp;
+    // a skimming stone stays skimming through the shallows while it has the legs
+    const can = sp >= need || (p._skims > 0 && sp >= SKIM_SPEED * 0.85 && p.cover === COVER.DEEP);
+    if (can && flat && !p.grip && (p._skims > 0 || sp >= need)) {
+      const n = ++p._skims;
+      const loss = whirling ? SKIM_LOSS * 0.25 : SKIM_LOSS;
+      p.vx *= 1 - loss; p.vy *= 1 - loss; p._sx *= 1 - loss; p._sy *= 1 - loss;
+      if (p.airborne && p._airSaid) { p._airSaid = false; }
+      p.airborne = true; p.airTime = 0; p._hopped = false; p._hopT = -1; p._grace = 0;
+      p.vzAir = Math.max(1.1, SKIM_HOP * Math.pow(SKIM_HOP_DECAY, n - 1));
+      p._za = H + 0.001;
+      events.push({ type: 'skim', n, speed: Math.hypot(p.vx, p.vy) });
+    } else if (p.cover === COVER.DEEP) {
+      startSink(p, world, events);
+      return;
+    } else {
+      p._skims = 0;
+      if (p.airborne) { touchDown(p, world, env, surface, input, events); }
+      if (!p.airborne) p._za = H;
+    }
+  } else if (p.airborne && p._grace <= 0 && p._za <= H) {
+    p._za = H;
+    touchDown(p, world, env, surface, input, events);
+  } else if (!p.airborne && !wet) {
+    p._skims = 0;
+  }
+  p.z = p.airborne ? Math.max(0, p._za - H) : 0;
+  if (!p.airborne) p._za = H;
+
+  // spin, rotation matrix, facets touching down
+  const moved = Math.hypot(p.x - x0, p.y - y0);
+  const wx = -p._sy / BALL_RADIUS, wy = p._sx / BALL_RADIUS, wz = p._wz;
+  p._wz *= Math.exp(-2.5 * h);
+  const w = Math.hypot(wx, wy, wz);
+  if (w > 1e-4) rotate(p.rot, wx / w, wy / w, wz / w, w * h);
+  if (!p.airborne && moved > 0) {
+    const d = Math.hypot(wx, wy) * h * DEG;
+    p._roll += d;
+    while (p._roll >= 45) {
+      p._roll -= 45;
+      p._deg = (p._deg + 45) % 360;
+      events.push({ type: 'roll', deg: p._deg, speed: Math.hypot(p.vx, p.vy), cover: p.cover, slip: p.slip });
+    }
+  }
+}
+
+/** R <- exp(angle·[axis]×)·R, in place (Rodrigues, column by column). */
+function rotate(R, ax, ay, az, angle) {
+  const c = Math.cos(angle), s = Math.sin(angle), t = 1 - c;
+  for (let j = 0; j < 3; j++) {
+    const x = R[j], y = R[3 + j], z = R[6 + j], d = (ax * x + ay * y + az * z) * t;
+    R[j] = x * c + (ay * z - az * y) * s + ax * d;
+    R[3 + j] = y * c + (az * x - ax * z) * s + ay * d;
+    R[6 + j] = z * c + (ax * y - ay * x) * s + az * d;
+  }
+}
+
+function orthonormalise(R) {
+  let l = Math.hypot(R[0], R[1], R[2]) || 1;
+  R[0] /= l; R[1] /= l; R[2] /= l;
+  const d = R[0] * R[3] + R[1] * R[4] + R[2] * R[5];
+  R[3] -= d * R[0]; R[4] -= d * R[1]; R[5] -= d * R[2];
+  l = Math.hypot(R[3], R[4], R[5]) || 1;
+  R[3] /= l; R[4] /= l; R[5] /= l;
+  R[6] = R[1] * R[5] - R[2] * R[4];
+  R[7] = R[2] * R[3] - R[0] * R[5];
+  R[8] = R[0] * R[4] - R[1] * R[3];
+}
+
+/** Wake, place or reset the stone on the ground at its current x,y (used at spawn and by tools). */
+export function settlePlayer(p, world) {
+  p.elevation = world.heightAt(p.x, p.y);
+  p._prevElev = p.elevation;
+  p._za = groundAt(world, p.x, p.y);
+  p.cover = world.coverAt(p.x, p.y);
+  p.slope = world.slopeAt(p.x, p.y);
+}
 
 /**
- * Advance the walker by dt. `events` (array) receives step / splash / slide-start / slide-end.
- * `pass(cx, cy)` decides walkability (world.passable plus the gate rule from the sim).
+ * Advance the stone by dt.
+ * @param input  {x, y (−1..1), hop:bool held, grip:bool, beat?:phase 0..1|null}
+ * @param pass   (cx, cy) -> false where there is rock (or a shut gate). Deep water is not a wall.
+ * @param events receives roll / hop / air / land / hit / skim / sink / float / splash
+ * @param env    {physics?: level.physics, solids?: [{x,y,r,e,kick,kind,poiId}], t?: seconds}
  */
-export function stepPlayer(p, world, input, dt, pass, events) {
-  // --- intent
+export function stepPlayer(p, world, input, dt, pass, events, env = {}) {
   let ix = +input.x || 0, iy = +input.y || 0;
   let mag = Math.hypot(ix, iy);
+  if (!Number.isFinite(mag)) { ix = 0; iy = 0; mag = 0; }
   if (mag > 1) { ix /= mag; iy /= mag; mag = 1; }
-  const run = !!input.run && mag > 0.05;
-  const cover = world.coverAt(p.x, p.y);
-  const ph = physFor(cover);
-  const g = world.gradientAt(p.x, p.y);
-  let gdx = g.gx, gdy = g.gy, gmag = Math.hypot(gdx, gdy);
-  if (gmag > SLOPE_CAP) { gdx *= SLOPE_CAP / gmag; gdy *= SLOPE_CAP / gmag; gmag = SLOPE_CAP; } // steep ground is scrambled, not blocked
+  const hop = !!input.hop;
+  const inp = { ix, iy, mag, hop, beat: input.beat };
+  p.grip = !!input.grip && !p.sunk;
+  if (p._za == null) settlePlayer(p, world);
+  if (mag > 0.05 || hop || Math.hypot(p.vx, p.vy) > 0.3) p._asleep = false;
 
-  // gravity pull. With intent the walker feels the full slope; without it only slopes beyond the
-  // angle of repose (loose scree/snow) pull the walker, so you can stand still on a hillside.
-  let gScale = 1;
-  if (mag < 0.05) gScale = gmag > ph.repose ? 1 - ph.repose / gmag : 0;
-  let gx, gy;
-  if (mag < 0.05) { gx = ph.slideG * gdx * gScale; gy = ph.slideG * gdy * gScale; }
-  else {
-    const along = gdx * ix / mag + gdy * iy / mag;
-    const ax = along * ix / mag, ay = along * iy / mag;
-    gx = ph.G * (ax + ph.lat * (gdx - ax)); gy = ph.G * (ay + ph.lat * (gdy - ay));
+  const solidFn = (cx, cy) => {
+    if (cx < 0 || cy < 0 || cx >= world.size || cy >= world.size) return false;   // the map edge is handled separately
+    return !pass(cx, cy);
+  };
+  const stepEnv = { physics: env.physics || null, solids: env.solids || null, solid: solidFn, t: env.t || 0 };
+
+  // hop: on the press, with a short buffer before landing and a short grace after leaving the ground
+  const press = hop && !p._hopPrev;
+  p._hopPrev = hop;
+  if (press) p._hopBuf = 0.12; else p._hopBuf = Math.max(0, p._hopBuf - dt);
+  p._coyote = p.airborne ? Math.max(0, p._coyote - dt) : 0.09;
+  if (p._hopBuf > 0 && !p.sunk && (!p.airborne || (p._coyote > 0 && !p._hopped && p._skims === 0))) {
+    p._hopBuf = 0; p._coyote = 0;
+    const g = normalGradient(world, p.x, p.y, G1);
+    const base = p.airborne ? Math.max(p.vzAir, 0) : clamp(g.gx * p.vx + g.gy * p.vy, -3, 8);
+    leaveGround(p, base + HOP_SPEED, events, true);
+    p._airSaid = true; events.push({ type: 'air' });
   }
 
-  const acc = ph.accel * (run ? RUN_MULT : 1); // (ix, iy) already carry the input magnitude
-  const denom = 1 + ph.friction * dt;
-  let vx = (p.vx + (ix * acc - gx) * dt) / denom;
-  let vy = (p.vy + (iy * acc - gy) * dt) / denom;
-  let sp = Math.hypot(vx, vy);
-  if (sp > MAX_SPEED) { vx *= MAX_SPEED / sp; vy *= MAX_SPEED / sp; }
-  if (mag < 0.05 && sp < 0.05) { vx = 0; vy = 0; }
+  for (const [k, v] of p._contact) { if (v - dt <= 0) p._contact.delete(k); else p._contact.set(k, v - dt); }
 
-  // --- move with substeps, axis by axis
-  const dist = Math.hypot(vx, vy) * dt;
-  const n = Math.max(1, Math.ceil(dist / MAX_SUBSTEP));
-  const h = dt / n;
-  let x = p.x, y = p.y;
-  const x0 = x, y0 = y;
-  for (let i = 0; i < n; i++) {
-    const nx = x + vx * h;
-    if (boxClear(pass, nx, y)) x = nx; else vx = 0;
-    const ny = y + vy * h;
-    if (boxClear(pass, x, ny)) y = ny; else vy = 0;
+  const prevCover = p.cover;
+  const x0 = p.x, y0 = p.y;
+  const n = Math.max(2, Math.ceil((Math.hypot(p.vx, p.vy) * dt) / MAX_SUBSTEP));
+  for (let i = 0; i < n; i++) substep(p, world, inp, dt / n, stepEnv, events);
+
+  // never stuck: pushing and going nowhere for a while earns a heave toward open ground
+  if (!p.sunk) {
+    if (Math.hypot(p.x - p._stuckX, p.y - p._stuckY) > 0.45 || mag < 0.4) { p._stuckX = p.x; p._stuckY = p.y; p._stuckT = 0; }
+    else if ((p._stuckT += dt) > 1.6) {
+      p._stuckT = 0;
+      const wn = wallNormal(solidFn, p.x, p.y);
+      const kx = (wn ? wn[0] : 0) * 3 + ix * 2, ky = (wn ? wn[1] : 0) * 3 + iy * 2;
+      p.vx += kx; p.vy += ky; p._sx = p.vx; p._sy = p.vy;
+      if (!p.airborne) leaveGround(p, 4, events, false);
+    }
+    // inside rock (should not happen): step out to the nearest open cell
+    if (solidFn(Math.floor(p.x), Math.floor(p.y))) {
+      const [sx, sy] = findShore(world, p.x, p.y);
+      p.x = sx; p.y = sy; p.vx = 0; p.vy = 0; p._sx = 0; p._sy = 0;
+      settlePlayer(p, world);
+    }
   }
-  p.x = x; p.y = y; p.vx = vx; p.vy = vy;
-  const moved = Math.hypot(x - x0, y - y0);
-  p.speed = Math.hypot(vx, vy);
+  if (!Number.isFinite(p.x + p.y + p.vx + p.vy + p._sx + p._sy + p._za + p.vzAir)) {
+    p.x = x0; p.y = y0; p.vx = 0; p.vy = 0; p._sx = 0; p._sy = 0; p.vzAir = 0; p.airborne = false; p.z = 0; p._wz = 0;
+    p.rot = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+    settlePlayer(p, world);
+  }
+  orthonormalise(p.rot);
 
   // --- derived
-  const prevCover = p.cover;
-  p.cover = world.coverAt(x, y);
-  const elev = world.heightAt(x, y);
-  const gg = world.gradientAt(x, y);
+  p.speed = Math.hypot(p.vx, p.vy);
+  p.cover = world.coverAt(p.x, p.y);
+  const elev = world.heightAt(p.x, p.y);
+  const gg = world.gradientAt(p.x, p.y);
   p.slope = Math.hypot(gg.gx, gg.gy);
   if (dt > 0) {
-    const raw = (elev - p._prevElev) / dt;
-    const k = 1 - Math.exp(-dt / VZ_TAU);
-    p.vz += (raw - p.vz) * k;
+    const raw = (elev - (p._prevElev ?? elev)) / dt;
+    p.vz += (raw - p.vz) * (1 - Math.exp(-dt / VZ_TAU));
   }
   p._prevElev = elev;
   p.elevation = elev;
-  p.running = run;
   p.moving = p.speed > MOVING_SPEED;
-  if (p.moving) { p.still = 0; p.heading = Math.atan2(vy, vx); } else p.still += dt;
+  if (p.moving) { p.still = 0; p.heading = Math.atan2(p.vy, p.vx); } else p.still += dt;
+  const u = Math.hypot(p.vx - p._sx, p.vy - p._sy);
+  p.slip = p.airborne || p.sunk || u < 0.08 ? 0 : Math.min(1, u / (2 + 0.25 * p.speed));
+  p.sliding = p.slip > 0.35;
+  const wx = -p._sy / BALL_RADIUS, wy = p._sx / BALL_RADIUS;
+  p.spin.x = wx; p.spin.y = wy; p.spin.rate = Math.hypot(wx, wy, p._wz);
 
-  // --- sliding (scree, moving downhill faster than intended)
-  const intended = topSpeed(p.cover, run, mag);
-  let downhill = 0;
-  if (gmag > 1e-6) downhill = -(vx * gg.gx + vy * gg.gy) / Math.hypot(gg.gx, gg.gy);
-  let sliding = p.sliding;
-  if (p.cover === COVER.SCREE && p.slope > 0.1) {
-    if (!sliding) sliding = downhill > Math.max(2.0, intended * 1.3);
-    else sliding = downhill > Math.max(1.2, intended * 1.05);
-  } else sliding = false;
-  if (sliding !== p.sliding) { p.sliding = sliding; events.push({ type: sliding ? 'slide-start' : 'slide-end' }); }
-
-  // --- cover-driven events
-  if (p.cover === COVER.SHALLOW && prevCover !== COVER.SHALLOW && p.speed > 0.8) events.push({ type: 'splash' });
-
-  // --- footsteps: stride grows a little with speed; alternate foot
-  if (p.moving && !p.sliding) {
-    p._stride += moved;
-    const stride = 0.9 + 0.12 * p.speed;
-    if (p._stride >= stride) {
-      p._stride -= stride;
-      p._foot ^= 1;
-      events.push({ type: 'step', foot: p._foot });
-      if (p.cover === COVER.SHALLOW) events.push({ type: 'splash' });
-    }
-  } else if (!p.moving) p._stride = 0;
+  if (p.cover === COVER.SHALLOW && prevCover !== COVER.SHALLOW && p.speed > 0.8 && !p.airborne
+    && !(env.physics && env.physics.ice)) events.push({ type: 'splash' });
 }

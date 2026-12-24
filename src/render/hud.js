@@ -8,6 +8,7 @@ import { iconSprite, iconMono, gateSprite, timeSprite, blit, artCanvas, touchIco
 import { typeShort } from './glyphs.js';
 import { CELL_PX, SCREEN_W, SCREEN_H, RESONANCE_SECONDS, phaseBounds } from '../world/codes.js';
 import { HUD, fmt } from '../text.js';
+import * as TEXT from '../text.js';
 
 export const STRIP_H = 13;
 const MINI = 48;
@@ -26,18 +27,20 @@ export function bearingDeg(heading) {
   return Math.round((((heading * 180) / Math.PI + 90) % 360 + 360) % 360) % 360;
 }
 
-function compass(ctx, x, y, heading) {
-  // 9x9 dial with N tick, needle in magenta
-  const cx = x + 4, cy = y + 4;
-  const ring = [
-    [3, 0], [4, 0], [5, 0], [2, 1], [6, 1], [1, 2], [7, 2], [0, 3], [8, 3], [0, 4], [8, 4], [0, 5], [8, 5], [1, 6], [7, 6], [2, 7], [6, 7], [3, 8], [4, 8], [5, 8],
-  ];
-  ctx.fillStyle = PAL.ink;
-  for (const [a, b] of ring) ctx.fillRect(x + a, y + b, 1, 1);
-  rect(ctx, cx - 0, y - 1, 1, 1, PAL.magenta);
-  const ax = Math.cos(heading), ay = Math.sin(heading);
-  pline(ctx, cx, cy, cx + ax * 3.4, cy + ay * 3.4, PAL.magenta);
-  px(ctx, cx, cy, PAL.ink);
+export const SPEED_W = 36;
+const SPEED_FULL = 18;
+/** speed as a needle riding a record groove: the groove wobbles harder the faster the stone rolls */
+function speedGroove(ctx, x, y, p, clock) {
+  const k = clamp((p.speed || 0) / SPEED_FULL, 0, 1);
+  rect(ctx, x, y, SPEED_W, 10, PAL.night);
+  const at = 2 + Math.round(k * (SPEED_W - 5));
+  for (let i = 2; i < SPEED_W - 2; i++) {
+    const amp = i <= at ? 0.4 + k * 2.4 : 0;
+    const wy = y + 5 + Math.round(Math.sin(i * (0.7 + k * 0.7) - clock * (6 + k * 22)) * amp);
+    px(ctx, x + i, wy, i > at ? PAL.slate : k > 0.66 && i > at - 8 ? PAL.flame : PAL.frost);
+  }
+  rect(ctx, x + at, y + 1, 1, 8, PAL.magenta);
+  px(ctx, x + at - 1, y + 1, PAL.magenta); px(ctx, x + at + 1, y + 1, PAL.magenta);
 }
 
 const STRIP_GAP = 6;
@@ -54,10 +57,10 @@ export function stripLayout(st, R) {
   const brg = String(bearingDeg(p.heading || 0)).padStart(3, '0') + '°';
   const alt = fmt(HUD.altitude, { n: Math.round(p.elevation || 0) });
   const ref = gridRef(w, p.x, p.y);
-  const widths = { ref: measureText(ref, {}), alt: measureText(alt, {}), brg: 9 + 2 + measureText(brg, {}), time: 9 };
+  const widths = { ref: measureText(ref, {}), alt: measureText(alt, {}), spd: SPEED_W, time: 9 };
   let avail = rEnd - limit;
   const use = [];
-  for (const k of ['ref', 'alt', 'brg', 'time']) {
+  for (const k of ['ref', 'alt', 'spd', 'time']) {
     const need = widths[k] + (use.length ? STRIP_GAP : 0);
     if (need <= avail) { use.push(k); avail -= need; }
   }
@@ -79,11 +82,11 @@ export function drawStrip(ctx, st, ui, R) {
   const draws = {
     ref: (X) => drawText(ctx, L.ref, X, 3, PAL.waterInk, {}),
     alt: (X) => drawText(ctx, L.alt, X, 3, PAL.ink, {}),
-    brg: (X) => { compass(ctx, X, 2, p.heading || 0); drawText(ctx, L.brg, X + 11, 3, PAL.ink, {}); },
+    spd: (X) => speedGroove(ctx, X, 1, p, (R && R.clock) || 0),
     time: (X) => blit(ctx, timeSprite(phase), X, 2),
   };
   let rx = L.rEnd;
-  for (const k of ['time', 'brg', 'alt', 'ref']) {
+  for (const k of ['time', 'spd', 'alt', 'ref']) {
     if (!L.use.includes(k)) continue;
     rx -= L.widths[k];
     draws[k](rx);
@@ -221,15 +224,15 @@ function drawChain(ctx, st, R) {
   // artefacts sounding that are not part of the key: a slim row above the bar
   const extra = res.filter((r) => !chain.some((c) => c.type === r.type));
   if (extra.length) {
-    const rw = 6 + extra.length * 14, rh = 14;
-    y -= rh + 2;
-    panel(ctx, 4, y, rw, rh, {});
+    const rh = 12;
+    y -= rh + 1;
     let ix = 7;
     for (const r of extra) {
       const s = clamp(r.strength == null ? 1 : r.strength, 0, 1);
-      ctx.drawImage(iconSprite(r.type, true), ix, y + 2);
-      rect(ctx, ix, y + 11, 8, 2, PAL.rock);
-      rect(ctx, ix, y + 11, Math.max(s > 0 ? 1 : 0, Math.round(8 * s)), 2, s > 0.25 ? PAL.magenta : PAL.contourIdx);
+      rect(ctx, ix - 1, y, 10, 12, PAL.paper);
+      ctx.drawImage(iconSprite(r.type, true), ix, y + 1);
+      rect(ctx, ix, y + 10, 8, 1, PAL.rock);
+      rect(ctx, ix, y + 10, Math.max(s > 0 ? 1 : 0, Math.round(8 * s)), 1, s > 0.25 ? PAL.magenta : PAL.contourIdx);
       ix += 14;
     }
   }
@@ -440,7 +443,84 @@ function drawTouch(ctx, ui, R) {
   }
 }
 
-/** Full HUD. R = { mini, clock } from the renderer. */
+// ---------------------------------------------------------------- gesture prompt
+export const GESTURE_BY_TYPE = Object.freeze({ trig: 'orbit', cairn: 'strike', lochan: 'skim', waterfall: 'fall', bothy: 'bide', stone: 'ring', crag: 'ricochet', summit: 'drop' });
+export const GESTURE_FALLBACK = Object.freeze({ orbit: 'CIRCLE IT', strike: 'HIT IT HARD', skim: 'SKIM IT', fall: 'DROP OVER', bide: 'BIDE HERE', ring: 'KNOCK X3', ricochet: 'REBOUND', drop: 'TOP, THEN DOWN' });
+export function gestureLabel(kind) {
+  const table = TEXT.GESTURE_LABEL || TEXT.GESTURE_TAG;
+  const v = table && table[kind];
+  const s = typeof v === 'string' ? v : v && (v.label || v.short);
+  return String(s || GESTURE_FALLBACK[kind] || kind || '').toUpperCase();
+}
+// 7x7 pictograms
+const GESTURE_ICON = {
+  orbit: ['..kkk..', '.k...k.', 'k..k...', 'k.kkk.k', 'k..k.kk', '.k...k.', '..kk...'],
+  strike: ['k..k..k', '.k.k.k.', '.......', 'kk.k.kk', '.......', '.k.k.k.', 'k..k..k'],
+  skim: ['.......', '.kk....', 'k..k...', '....k.k', '.....k.', 'kkkkkkk', '.......'],
+  fall: ['kkk....', '...k...', '....k..', '....k..', '..k.k.k', '...kkk.', '....k..'],
+  bide: ['...k...', '..kkk..', '.kkkkk.', 'kkkkkkk', '.k.k.k.', '.k.k.k.', '.kkkkk.'],
+  ring: ['k.....k', '.k.k.k.', '..kkk..', '.kkkkk.', '..kkk..', '.k.k.k.', 'k.....k'],
+  ricochet: ['......k', '.k....k', '..k...k', '...k..k', '....k.k', '..k..kk', '.kkk..k'],
+  drop: ['...k...', '..k.k..', '.k...k.', '...k...', '.k.k.k.', '..kkk..', '...k...'],
+};
+
+/**
+ * The gesture the stone is closest to performing: state.gesture, else the nearest un-sounding POI within
+ * a few cells. Returns { poi, kind, progress, primed } or null.
+ */
+export function activeGesture(st) {
+  const w = st.world, p = st.player;
+  if (!w || !p) return null;
+  const g = st.gesture;
+  if (g) {
+    const poi = (w.pois || []).find((q) => q.id === g.poiId);
+    if (poi) return { poi, kind: g.kind || GESTURE_BY_TYPE[g.type || poi.type], progress: g.progress || 0, primed: !!g.primed };
+  }
+  let best = null, bd = 9;
+  for (const q of w.pois || []) {
+    const d = Math.hypot(q.x - p.x, q.y - p.y);
+    if (d < bd && !(st.resonance || []).some((r) => r.poiId === q.id)) { bd = d; best = q; }
+  }
+  return best ? { poi: best, kind: best.gesture || GESTURE_BY_TYPE[best.type], progress: 0, primed: false } : null;
+}
+
+/** Where the prompt goes: above the object, else below it, never over the stone. Screen px. */
+export function promptBox(px0, py0, w, stone) {
+  const h = 15;
+  let x = Math.round(px0 - w / 2), y = Math.round(py0 - 40);
+  const hits = () => stone && x < stone.x + stone.r + 3 && x + w > stone.x - stone.r - 3 && y < stone.y + stone.r + 3 && y + h > stone.y - stone.r - 3;
+  if (y < STRIP_H + 3 || hits()) y = Math.round(py0 + 14);
+  if (hits()) y = Math.round(stone.y + stone.r + 6);
+  x = clamp(x, 3, SCREEN_W - w - 3);
+  y = clamp(y, STRIP_H + 3, SCREEN_H - h - 30);
+  if (hits()) y = clamp(stone.y - stone.r - h - 6, STRIP_H + 3, SCREEN_H - h - 30);
+  return { x, y, w, h };
+}
+
+function drawPrompt(ctx, st, R, a) {
+  if (!R.cam) return;
+  const sx = a.poi.x * CELL_PX + CELL_PX / 2 - (R.cam.drawX != null ? R.cam.drawX : R.cam.x);
+  const sy = a.poi.y * CELL_PX + CELL_PX / 2 - (R.cam.drawY != null ? R.cam.drawY : R.cam.y);
+  if (sx < -10 || sx > SCREEN_W + 10 || sy < 0 || sy > SCREEN_H + 10) return;
+  const label = gestureLabel(a.kind);
+  const w = 18 + measureText(label, { font: 'small' }) + 5;
+  const B = promptBox(sx, sy, w, R.stoneScreen);
+  panel(ctx, B.x, B.y, B.w, B.h, {});
+  const cx = B.x + 8, cy = B.y + 7;
+  // progress ring: 20 steps round the icon
+  for (let i = 0; i < 20; i++) {
+    const q = (i / 20) * Math.PI * 2 - Math.PI / 2;
+    const on = i < Math.round(a.progress * 20);
+    px(ctx, Math.round(cx + Math.cos(q) * 6), Math.round(cy + Math.sin(q) * 6), on ? PAL.magenta : PAL.paper2);
+  }
+  const art = GESTURE_ICON[a.kind] || GESTURE_ICON.strike;
+  const blink = a.primed && Math.floor((R.clock || 0) * 4) % 2 === 0;
+  ctx.fillStyle = blink ? PAL.magenta : PAL.ink;
+  for (let j = 0; j < 7; j++) for (let i = 0; i < 7; i++) if (art[j][i] === 'k') ctx.fillRect(cx - 3 + i, cy - 3 + j, 1, 1);
+  drawText(ctx, label, B.x + 18, B.y + 5, a.primed ? PAL.magenta : PAL.ink, { font: 'small' });
+}
+
+/** Full HUD. R = { mini, clock, cam, stoneScreen } from the renderer. */
 export function drawHud(ctx, st, ui, R) {
   R.miniY = 0; R.touchLeft = 0;
   if (ui && ui.touchVisible && ui.touch && ui.touch.buttons && R.canvas && R.canvas.getBoundingClientRect) {
@@ -455,9 +535,14 @@ export function drawHud(ctx, st, ui, R) {
     }
   }
   drawStrip(ctx, st, ui, R);
-  if (!ui || ui.showMinimap !== false) drawMinimap(ctx, st, R);
+  // at most two floating boxes: the key bar, plus one of banner / resting / gesture prompt / minimap
+  const banner = !!(ui && ui.message && ui.messageT > 0);
+  const resting = !!(st.player && st.player.resting);
+  const prompt = !banner && !resting && (!ui || ui.screen == null || ui.screen === 'play') ? activeGesture(st) : null;
   drawChain(ctx, st, R);
-  drawResting(ctx, st, R);
-  drawMessage(ctx, ui, R);
+  if (banner) drawMessage(ctx, ui, R);
+  else if (resting) drawResting(ctx, st, R);
+  else if (prompt) drawPrompt(ctx, st, R, prompt);
+  else if (!ui || ui.showMinimap !== false) drawMinimap(ctx, st, R);
   drawTouch(ctx, ui, R);
 }

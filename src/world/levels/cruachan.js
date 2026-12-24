@@ -135,21 +135,24 @@ export default {
     { id: 'strae', name: 'Glen Strae', x: 330, y: 80, r: 56 },
   ],
 
+  // the spillway and the burns are chutes: they carry the stone
+  physics: { current: 9 },
+
   spawn: { x: 364, y: 252 },
   pois: [
     // the rite
-    { id: 'summit-cruachan', type: 'summit', name: 'Cruachan Beann', x: 170, y: 86, condition: { time: 'dusk' }, hint: 'She capped her well up here at sundoun. Be on the tap as the licht gangs.' },
-    { id: 'eas-cruachan', type: 'waterfall', name: "Eas a' Bhrannraidh", x: 138, y: 185, condition: { time: 'dawn' }, hint: 'The nicht she sleepit, the watter cam doun here. Be at it first licht.' },
+    { id: 'summit-cruachan', type: 'summit', name: 'Cruachan Beann', x: 170, y: 86, hint: 'Her well on the tap. Touch it, syne row doun like the burst watter.' },
+    { id: 'eas-cruachan', type: 'waterfall', name: "Eas a' Bhrannraidh", x: 138, y: 185, hint: 'The watter cam doun here. Come ower the lip fast an flee.' },
     // the rest of the sheet
-    { id: 'bothy-glennoe', type: 'bothy', name: 'Gleann Nodha', x: 60, y: 90, condition: { dwell: 3 }, hint: 'A roof on the sea loch, at the fit o Glen Noe. Bide at the door.' },
-    { id: 'bothy-strae', type: 'bothy', name: 'Àirigh Shreith', x: 336, y: 140, condition: { dwell: 3 }, hint: 'Shieling hoose in Glen Strae. Somebody aye leaves the kindlin.' },
-    { id: 'lochan-reservoir', type: 'lochan', name: 'Cruachan Reservoir', x: 192, y: 112, condition: { speed: 'slow' }, hint: 'Watter held ahint a wa. Come tae it canny, it\'s listenin.' },
-    { id: 'cairn-stob-dearg', type: 'cairn', name: 'Stob Dearg', x: 138, y: 92, condition: { approach: 'descending' }, hint: 'The Taynuilt peak. Come doun ontae its cairn aff the ridge.' },
-    { id: 'trig-eunaich', type: 'trig', name: 'Beinn Eunaich', x: 292, y: 44, condition: { climb: 2 }, hint: 'Hill o the birds, ower Glen Strae. Twa thick contours up, nae step doun.' },
-    { id: 'crag-aonaidh', type: 'crag', name: 'Creag an Aonaidh', x: 84, y: 194, condition: { speed: 'fast' }, hint: 'Craigs ower the Pass. Rin by them an they ring.' },
-    { id: 'lochan-nant', type: 'lochan', name: 'Loch Nant', x: 96, y: 290, condition: {}, hint: 'A wee loch in the hills, oot the road o the win.' },
-    { id: 'stone-inishail', type: 'stone', name: 'Clach Innis Sèil', x: 290, y: 268, condition: { dwell: 4 }, hint: 'Folk say there were hooses whaur the loch is noo. Staun a while an hear them.' },
-    { id: 'cairn-cailliche', type: 'cairn', name: 'Cnoc na Cailliche', x: 200, y: 268, condition: { approach: 'descending' }, hint: 'Her knowe atween the loch\'s twa airms. Come doun tae it.' },
+    { id: 'bothy-glennoe', type: 'bothy', name: 'Gleann Nodha', x: 60, y: 90, hint: 'A roof on the sea loch. Haud SHIFT at the door an bide.' },
+    { id: 'bothy-strae', type: 'bothy', name: 'Àirigh Shreith', x: 336, y: 140, hint: 'Shieling hoose in Glen Strae. Stop aside it twa seconds.' },
+    { id: 'lochan-reservoir', type: 'lochan', name: 'Cruachan Reservoir', x: 192, y: 112, hint: 'Watter held ahint a wa. Tak a rin an skite ower it.' },
+    { id: 'cairn-stob-dearg', type: 'cairn', name: 'Stob Dearg', x: 138, y: 92, hint: 'The Taynuilt peak. Come doun the rig an dunt the cairn hard.' },
+    { id: 'trig-eunaich', type: 'trig', name: 'Beinn Eunaich', x: 292, y: 44, hint: 'Hill o the birds. Birl aw the wey roond the pillar.' },
+    { id: 'crag-aonaidh', type: 'crag', name: 'Creag an Aonaidh', x: 84, y: 194, hint: 'Craigs ower the Pass. Hit them at a lick an stot aff.' },
+    { id: 'lochan-nant', type: 'lochan', name: 'Loch Nant', x: 96, y: 290, hint: 'A wee loch in the hills. Skite ower it twa skips.' },
+    { id: 'stone-inishail', type: 'stone', name: 'Clach Innis Sèil', x: 290, y: 268, hint: 'There were hooses whaur the loch is noo. Chap the stane three times.' },
+    { id: 'cairn-cailliche', type: 'cairn', name: 'Cnoc na Cailliche', x: 200, y: 268, hint: 'Her knowe atween the twa airms. Rin at it an dunt it.' },
   ],
   // invented names: Eas a' Bhrannraidh, Àirigh Shreith, Clach Innis Sèil, Cnoc na Cailliche, Bealach Mhucairn (descriptive Gaelic, to check)
   gate: { x: 0, y: 372, chain: ['summit', 'waterfall'], name: 'Bealach Mhucairn' },
@@ -157,8 +160,8 @@ export default {
   fieldNotes: [
     'She laid a slab on the well at sundoun an lifted it at sunrise. Ae nicht she sleepit.',
     'The watter took the glen an the toons in it. That is Loch Awe.',
-    'Bothy book: cam ower the tap at the gloamin. Lay till the licht. Naethin tae dae but wait.',
-    'Rest when the dark comes in. The nicht\'s lang this time o year.',
+    'Bothy book: touched the tap an rowed aff it. Never stopped till the Pass.',
+    'The burns here will cairry a stane. Get in the chute an let it rin.',
   ],
   palette: { tint: '#5a6a7a', accent: 'rust', paper: '#e8e2cc' },
 };

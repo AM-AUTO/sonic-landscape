@@ -805,21 +805,17 @@ function drawPois(ctx, world, W, occ, free, cls) {
     symHalo(ctx, 'waterfall', x, y);
     occ.push({ x: x - 1, y: y - 1, w: art[0].length + 2, h: art.length + 2 });
   }
+  // the POI itself is a live object drawn over the sheet (render/poiart.js): keep its footprint clear of names
   for (const p of pois) {
-    const art = symbolArt(p.type);
-    const sw = art[0].length, sh = art.length;
     const cx = Math.round(p.x * P + P / 2), cy = Math.round(p.y * P + P / 2);
-    const x = cx - (sw >> 1), y = cy - (sh >> 1);
-    symHalo(ctx, p.type, x, y);
-    occ.push({ x: x - 1, y: y - 1, w: sw + 2, h: sh + 2 });
+    occ.push({ x: cx - 10, y: cy - 16, w: 20, h: 23 });
   }
   for (const p of pois) {
-    const art = symbolArt(p.type);
     const cx = p.x * P + P / 2, cy = p.y * P + P / 2;
     const col = TYPE_COLOR[p.type] || PAL.ink;
-    placeLabel(ctx, p.name || p.id, { x: cx, y: cy }, art[0].length, art.length, col, occ, free, { font: 'small', italic: p.type === 'lochan' || p.type === 'waterfall' });
+    placeLabel(ctx, p.name || p.id, { x: cx, y: cy - 3 }, 20, 20, col, occ, free, { font: 'small', italic: p.type === 'lochan' || p.type === 'waterfall' });
     if ((p.type === 'trig' || p.type === 'summit') && p.elevation != null) {
-      placeLabel(ctx, String(Math.round(p.elevation)), { x: cx, y: cy + 7 }, art[0].length, 3, col, occ, free, { font: 'small' });
+      placeLabel(ctx, String(Math.round(p.elevation)), { x: cx, y: cy + 8 }, 20, 6, col, occ, free, { font: 'small' });
     }
   }
 }

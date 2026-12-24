@@ -143,7 +143,7 @@ export function createAtmos(world, effects, params, seed, look) {
 }
 
 /** the baked sheet (base colours, before any tint): glints, foam and spindrift check what lies under them */
-export function atmosSetSheet(A, baked) { A.sheet = baked ? baked.pixels : null; A.sheetW = baked ? baked.W : 0; }
+export function atmosSetSheet(A, baked) { A.sheet = baked ? baked.pixels : null; A.sheetW = baked ? baked.W : 0; A.pmask = baked ? new Uint8Array(baked.W * baked.W) : null; }
 const sheetIdx = (A, wx, wy) => (A.sheet && wx >= 0 && wy >= 0 && wx < A.sheetW && wy < A.sheetW ? paletteIndexOf(A.sheet[wy * A.sheetW + wx]) : 255);
 
 // ------------------------------------------------------------------------------------------ update
@@ -319,18 +319,26 @@ export function buildProtect(A, fb, camX, camY, lvl, MW) {
   gid.fill(-1);
   let nr = 0, prevStart = 0, prevEnd = 0;
   const find = (r) => { while (par[r] !== r) { par[r] = par[par[r]]; r = par[r]; } return r; };
+  // Whether a pixel is label ink is a property of the sheet, not of the frame: remember it (0 unseen, 1 no, 2 yes).
+  const mask = A.pmask && lvl && MW === A.sheetW ? A.pmask : null;
+  const isOn = (i, m) => {
+    let v = mask ? mask[m] : 0;
+    if (v === 0) {
+      const pi = paletteIndexOf(fb[i]);
+      v = pi !== 255 && (PROT[pi] || (PROT_TEXT_LVL0[pi] && lvl && lvl[m] === 0)) ? 2 : 1;
+      if (mask) mask[m] = v;
+    }
+    return v === 2;
+  };
   for (let y = 0; y < SH; y++) {
     const rowStart = nr, mrow = lvl ? (y + camY) * MW + camX : 0;
     let x = 0;
     while (x < SW) {
-      const i = y * SW + x, pi = paletteIndexOf(fb[i]);
-      const on = pi !== 255 && (PROT[pi] || (PROT_TEXT_LVL0[pi] && lvl && lvl[mrow + x] === 0));
-      if (!on) { x++; continue; }
+      if (!isOn(y * SW + x, mrow + x)) { x++; continue; }
       // a run of protected pixels, bridging gaps of up to 4 px (letters of one word, spaced capitals)
       let x1 = x, gap = 0, k = x + 1;
       for (; k < SW && gap <= 4; k++) {
-        const pk = paletteIndexOf(fb[y * SW + k]);
-        if (pk !== 255 && (PROT[pk] || (PROT_TEXT_LVL0[pk] && lvl && lvl[mrow + k] === 0))) { x1 = k; gap = 0; } else gap++;
+        if (isOn(y * SW + k, mrow + k)) { x1 = k; gap = 0; } else gap++;
       }
       const r = nr++;
       runs[r * 3] = x; runs[r * 3 + 1] = x1; runs[r * 3 + 2] = y;
@@ -351,8 +359,8 @@ export function buildProtect(A, fb, camX, camY, lvl, MW) {
     if (x0 < box[g * 4]) box[g * 4] = x0; if (y < box[g * 4 + 1]) box[g * 4 + 1] = y;
     if (x1 > box[g * 4 + 2]) box[g * 4 + 2] = x1; if (y > box[g * 4 + 3]) box[g * 4 + 3] = y;
     for (let xx = x0; xx <= x1; xx++) {
-      const i = y * SW + xx, pi = paletteIndexOf(fb[i]);
-      if (pi !== 255 && (PROT[pi] || (PROT_TEXT_LVL0[pi] && lvl && lvl[(y + camY) * MW + camX + xx] === 0))) gid[i] = g;
+      const i = y * SW + xx;
+      if (isOn(i, (y + camY) * MW + camX + xx)) gid[i] = g;
     }
   }
   A.nGroups = nr;

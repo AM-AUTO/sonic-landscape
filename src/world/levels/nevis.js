@@ -156,30 +156,33 @@ export default {
     { id: 'mamores', name: 'the Mamores', x: 180, y: 330, r: 56 },
   ],
 
+  // the thaw: every burn carries you
+  physics: { current: 7 },
+
   spawn: { x: 378, y: 287 },
   pois: [
     // the rite
-    { id: 'eas-steall', type: 'waterfall', name: 'An Steall', x: 272, y: 304, condition: { approach: 'descending' }, hint: 'The thaw\'s in it, Steall fair roarin. Meet it comin doun.' },
-    { id: 'polldubh-hut', type: 'bothy', name: 'Bothan Pholl Duibh', x: 172, y: 290, condition: { dwell: 3 }, hint: 'A wee hut ablow the gorge, by the black pool. Stop at its door.' },
-    { id: 'carn-dearg-crag', type: 'crag', name: 'Càrn Dearg Buttress', x: 106, y: 78, condition: { speed: 'fast' }, hint: 'The big buttress on the north face. Come at it on the rin.' },
-    { id: 'summit-nevis', type: 'summit', name: 'Beinn Nibheis', x: 181, y: 153, condition: { climb: 5, requires: 'trig' }, hint: 'A\'thing ye\'ve gaithered comes hame here. Pillar first, syne speel.' },
-    { id: 'trig-suidhe', type: 'trig', name: 'Meall an t-Suidhe', x: 44, y: 162, condition: { climb: 1 }, hint: 'They read the weather here an on the tap at the same hour. A thick contour up.' },
+    { id: 'eas-steall', type: 'waterfall', name: 'An Steall', x: 272, y: 304, hint: 'Steall fair roarin. Row ower the lip an flee wi it.' },
+    { id: 'polldubh-hut', type: 'bothy', name: 'Bothan Pholl Duibh', x: 147, y: 282, hint: 'A wee hut by the black pool. Haud SHIFT at the door an bide.' },
+    { id: 'carn-dearg-crag', type: 'crag', name: 'Càrn Dearg Buttress', x: 106, y: 78, hint: 'The big buttress. Hit it on the rin an stot aff.' },
+    { id: 'summit-nevis', type: 'summit', name: 'Beinn Nibheis', x: 181, y: 153, hint: "A'thing comes hame here. Touch the tap, syne gang doun hard." },
+    { id: 'trig-suidhe', type: 'trig', name: 'Meall an t-Suidhe', x: 44, y: 162, hint: 'They read the weather here. Row aw the wey roond the pillar.' },
     // the rest of the sheet
-    { id: 'cic-hut', type: 'bothy', name: 'CIC Hut', x: 200, y: 96, condition: { dwell: 3 }, hint: 'Climbers\' hut ablow the face. Bide in the door an hear the gullies rin.' },
-    { id: 'lochan-suidhe', type: 'lochan', name: 'Lochan Meall an t-Suidhe', x: 96, y: 146, condition: { speed: 'slow' }, hint: 'Hauf road up the auld track. Come tae the watter canny.' },
-    { id: 'cairn-cmd', type: 'cairn', name: 'Càrn Mòr Dearg', x: 240, y: 110, condition: { approach: 'descending', dwell: 2 }, hint: 'Pink granite at the end o the arête. Come doun tae its cairn an bide.' },
-    { id: 'cairn-aonach', type: 'cairn', name: 'Aonach Beag', x: 306, y: 100, condition: { approach: 'descending' }, hint: 'Snaw lies lang on its north side. Come doun ontae the cairn.' },
-    { id: 'stone-cailliche', type: 'stone', name: 'Clach na Cailliche', x: 304, y: 240, condition: { dwell: 5 }, hint: 'She flang her staff ablow a holly here an turned tae stane. Bide wi her.' },
-    { id: 'cairn-coirean', type: 'cairn', name: 'Mullach nan Coirean', x: 72, y: 332, condition: { approach: 'descending' }, hint: 'West end o the Mamores. Come doun tae the cairn an see the sea.' },
+    { id: 'cic-hut', type: 'bothy', name: 'CIC Hut', x: 200, y: 96, hint: "Climbers' hut ablow the face. Bide in the door an hear the gullies." },
+    { id: 'lochan-suidhe', type: 'lochan', name: 'Lochan Meall an t-Suidhe', x: 96, y: 146, hint: 'Hauf road up the track. Tak a rin an skite the lochan.' },
+    { id: 'cairn-cmd', type: 'cairn', name: 'Càrn Mòr Dearg', x: 240, y: 110, hint: "Pink granite at the arête's end. Dunt its cairn hard." },
+    { id: 'cairn-aonach', type: 'cairn', name: 'Aonach Beag', x: 306, y: 100, hint: 'Snaw on its north side. Come doun an dunt the cairn.' },
+    { id: 'stone-cailliche', type: 'stone', name: 'Clach na Cailliche', x: 304, y: 240, hint: 'She flang her staff here an turned tae stane. Chap her three times.' },
+    { id: 'cairn-coirean', type: 'cairn', name: 'Mullach nan Coirean', x: 72, y: 332, hint: 'West end o the Mamores. Tak a rin at the cairn.' },
   ],
   // invented names: Bothan Pholl Duibh, Clach na Cailliche, Bealach an Aiseig (descriptive Gaelic, to check)
   gate: { x: 0, y: 180, chain: ['waterfall', 'bothy', 'crag', 'summit'], name: 'Bealach an Aiseig' },
 
   fieldNotes: [
-    'The observatory men read the sky on the tap ilka hour for twinty year. Their wa\'s are there yet.',
+    "The observatory men read the sky on the tap ilka hour for twinty year. Their wa's are there yet.",
     'May, an snaw still in the gullies. Ilka burn in spate wi it.',
     'Aw winter she kept the spring shut in the hill. At Bealltainn it comes oot.',
-    'The buttress wants speed. The tap wants the pillar first. Syne hame.',
+    'Flee the fa, bide at the hut, stot the buttress, drap aff the tap. Syne hame.',
   ],
   palette: { tint: '#5a6e8a', accent: 'flame', paper: '#eeeee6' },
 };

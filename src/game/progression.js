@@ -6,6 +6,8 @@
  */
 
 export const GATE_RADIUS = 2; // cells: level completes within this of the open gate
+/** What `learned` may hold (old saves carry pre-gesture condition keys, which are dropped). */
+export const GESTURE_KEYS = Object.freeze(['orbit', 'strike', 'skim', 'fall', 'bide', 'ring', 'ricochet', 'drop']);
 
 export function createProgress(levels) {
   return { unlocked: levels && levels.length ? [levels[0].id] : [], completed: [], fragments: [], notes: [] };
@@ -38,7 +40,7 @@ export function cleanKnowledge(k, levels) {
       if (!e || typeof e !== 'object') continue;
       const heard = Number.isFinite(e.heard) && e.heard > 0 ? Math.floor(e.heard) : 0;
       const woken = e.woken === true;
-      const learned = Array.isArray(e.learned) ? e.learned.filter((x) => typeof x === 'string') : [];
+      const learned = Array.isArray(e.learned) ? e.learned.filter((x) => GESTURE_KEYS.includes(x)) : [];
       o[pid] = { heard, woken, learned };
     }
     if (Object.keys(o).length) out[lid] = o;

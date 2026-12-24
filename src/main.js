@@ -7,7 +7,7 @@
  * the audio receives a state whose `events` is every event since the last frame.
  *
  * Query params (for testing): ?level=N jumps into track N (0-based, unlocks it),
- * ?autopilot=1 walks the gate chain automatically, ?mute=1 skips audio,
+ * ?autopilot=1 rolls the gate chain automatically, ?mute=1 skips audio,
  * ?fresh=1 ignores saved progress, ?speed=N runs the simulation N× faster.
  * There are no between-track story screens (parked, see docs/PARKED.md); ?nostory=1 is accepted and ignored.
  */
@@ -145,7 +145,7 @@ function startLevel(index) {
   clearMessages();
   say(fmt(BANNER.levelStart.title, { name: lvl.name.toUpperCase() }), { kind: 'artefact', sub: fmt(BANNER.levelStart.sub, { subtitle: lvl.subtitle || '' }), dur: 5, now: true });
   if (index === 0 && !game.progress.completed.includes(lvl.id)) for (const line of INTRO) say(line, { dur: 5.5 });
-  // every sheet arrives with one field note already in the walker's pocket
+  // every sheet arrives with one field note already in the stone's keeping
   const hasNote = (lvl.fieldNotes || []).some((n) => game.progress.notes.includes(n));
   if (!hasNote) {
     const n = revealNote(game.progress, lvl);
@@ -165,6 +165,17 @@ function handleEvents(events) {
     switch (ev.type) {
       case 'contour':
         renderer.flashContour(ev.index, game.state.t, ev.dir);
+        break;
+      case 'land':
+      case 'hit':
+      case 'skim':
+      case 'sink':
+      case 'float':
+      case 'hop':
+        renderer.impact?.(ev);
+        break;
+      case 'gesture':
+        renderer.gesture?.(ev);
         break;
       case 'poi': {
         const p = ev.poi;
@@ -293,6 +304,11 @@ let touchSeen = false;
 window.addEventListener('touchstart', () => { touchSeen = true; }, { passive: true, once: true });
 
 // ---------------------------------------------------------------- loop
+/** Beat phase (0..1) `ago` seconds before the audio clock's reading: the sim runs a little behind it. */
+function beatAt(clock, ago) {
+  const p = clock.phase - (ago * clock.bpm) / 60;
+  return Number.isFinite(p) ? ((p % 1) + 1) % 1 : null;
+}
 function frame(now) {
   requestAnimationFrame(frame);
   const dtReal = lastFrame == null ? STEP : Math.min(0.1, (now - lastFrame) / 1000);
@@ -300,6 +316,7 @@ function frame(now) {
   ui.time += dtReal;
 
   handleActions(input.consume());
+  ui.clock = audio && typeof audio.clock === 'function' ? audio.clock() : null;   // beat phase for the sim and the renderer
 
   const playing = ui.screen === 'play' || ui.screen === 'complete';
   if (playing && game.state) {
@@ -308,7 +325,8 @@ function frame(now) {
     const maxSteps = 8 * SPEED;
     while (accumulator >= STEP && steps < maxSteps) {
       const held = autopilot && !autopilot.done ? autopilot.input(game.state) : input.state();
-      const inp = ui.screen === 'complete' ? null : held;
+      let inp = ui.screen === 'complete' ? null : held;
+      if (inp && ui.clock) inp = { ...inp, beat: beatAt(ui.clock, accumulator - STEP) };
       game.step(inp, STEP);
       if (game.state.events.length) {
         handleEvents(game.state.events);

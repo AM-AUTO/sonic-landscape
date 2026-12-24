@@ -1,0 +1,306 @@
+/**
+ * The break, synthesised as if somebody had played it: layered drum hits with variation, sympathetic snare wires, a small
+ * room, bus compression and tape, then decimated to 15.6 kHz and cut to 8 bits, the way it would sit in a cartridge.
+ * Two bars, 16 slices of an eighth note each, followed by clean one-shots for .hit(). Pure: Node tests import it.
+ */
+import { mulberry32 } from '../../../core/rng.js';
+import { TAU, svf, mode, burst, scaleTo, fadeTail, peakOf, filterInPlace, runGen } from './bake-util.js';
+
+export const SRC_RATE = 15600;
+const SR = SRC_RATE * 2;                       // synthesis rate
+export const HIT_KINDS = ['kick', 'snare', 'ghost', 'hat', 'open', 'ride', 'rim', 'tom', 'crash'];
+const at = (s) => Math.round(s * SR);
+const buf = (sec) => new Float32Array(at(sec));
+
+export const KITS = {
+  dusty: { swing: 0.575, room: 0.3, roomT: 0.34, drive: 1.9, comp: 0.7, lp: 6400, tilt: 0.65 },
+  electro: { swing: 0.5, room: 0.07, roomT: 0.18, drive: 1.25, comp: 0.3, lp: 7400, tilt: 0.8 },
+  drill: { swing: 0.53, room: 0.22, roomT: 0.28, drive: 2.6, comp: 0.75, lp: 7600, tilt: 1.3 },
+  gabbro: { swing: 0.54, room: 0.24, roomT: 0.55, drive: 2.9, comp: 0.5, lp: 7200, tilt: 0.9 },
+};
+
+/** metallic source: six square waves at inharmonic ratios (the drum-machine hat trick) */
+function metal(sr, out, base, amp, decay, hpHz, rng) {
+  const R = [1, 1.342, 1.772, 2.156, 2.711, 3.503], ph = R.map(() => rng()), f = svf(sr, hpHz, 0.8), k = Math.exp(-1 / (decay * sr));
+  let e = amp;
+  for (let i = 0; i < out.length; i++) {
+    let x = 0;
+    for (let j = 0; j < 6; j++) { ph[j] += (base * R[j]) / sr; ph[j] -= Math.floor(ph[j]); x += ph[j] < 0.5 ? 1 : -1; }
+    out[i] += f(x / 6).hp * e * Math.min(1, i / 16); e *= k;
+  }
+}
+
+function sat(b, d) { const n = Math.tanh(d); for (let i = 0; i < b.length; i++) b[i] = Math.tanh(b[i] * d) / n; return b; }
+
+/** one drum of one kit; v = variation 0..1 */
+export function drum(kit, kind, rng) {
+  const j = () => 1 + (rng() - 0.5) * 0.05;
+  if (kind === 'kick') {
+    const b = buf(0.5);
+    if (kit === 'gabbro') {
+      mode(b, SR, 0, 150 * j(), 1, 0.065, { sweepTo: 62, sweepT: 0.016 });
+      mode(b, SR, 0, 91 * j(), 0.35, 0.07); mode(b, SR, 0, 233, 0.2, 0.025);
+      burst(b, SR, rng, 0, { fc: 700, q: 0.7, amp: 0.9, decay: 0.008, type: 'lp' });
+    } else {
+      const [f0, f1, dec, sw] = kit === 'electro' ? [128, 50, 0.13, 0.03] : kit === 'drill' ? [210, 66, 0.052, 0.013] : [150, 60, 0.075, 0.02];
+      mode(b, SR, 0, f0 * j(), 1, dec, { sweepTo: f1 * j(), sweepT: sw });
+      mode(b, SR, 0, f0 * 2.1, 0.22, 0.02, { sweepTo: f1 * 2, sweepT: 0.012 });
+      burst(b, SR, rng, 0, { fc: 2600, q: 0.8, amp: kit === 'electro' ? 0.25 : 0.55, decay: 0.0035 });
+      if (kit === 'dusty') burst(b, SR, rng, 0, { fc: 240, q: 1.4, amp: 0.5, decay: 0.045 });
+    }
+    return fadeTail(sat(scaleTo(b, 1), kit === 'electro' ? 1.2 : 2), at(0.03));
+  }
+  if (kind === 'snare' || kind === 'ghost') {
+    const g = kind === 'ghost';
+    const b = buf(g ? 0.16 : 0.36);
+    if (kit === 'gabbro') {
+      // cracked slate
+      mode(b, SR, 0, 412 * j(), g ? 0.35 : 0.9, 0.035); mode(b, SR, 0, 1117 * j(), g ? 0.3 : 0.6, 0.026);
+      mode(b, SR, 0, 2214 * j(), 0.34, 0.017); mode(b, SR, 0, 196, g ? 0.2 : 0.55, 0.05);
+      burst(b, SR, rng, 0, { fc: 3300, q: 0.8, amp: g ? 1.6 : 3.6, decay: g ? 0.018 : 0.055 });
+      burst(b, SR, rng, at(0.011), { fc: 1800, q: 2, amp: g ? 0.1 : 0.7, decay: 0.012 });
+    } else if (kit === 'electro') {
+      mode(b, SR, 0, 205, g ? 0.25 : 0.6, 0.05, { sweepTo: 180, sweepT: 0.02 });
+      const taps = g ? [0] : [0, 0.011, 0.022, 0.031];
+      taps.forEach((t, i) => burst(b, SR, rng, at(t), { fc: 1500 * j(), q: 1.3, amp: g ? 1.4 : 3.2, decay: i === taps.length - 1 ? 0.075 : 0.006 }));
+      burst(b, SR, rng, 0, { fc: 5200, q: 0.8, amp: g ? 0.5 : 1.6, decay: 0.05 });
+    } else {
+      const [lo, hi, bandFc, dec] = kit === 'drill' ? [232, 402, 4300, 0.062] : [187, 329, 2900, 0.085];
+      mode(b, SR, 0, lo * j(), g ? 0.3 : 0.85, g ? 0.025 : 0.055, { sweepTo: lo * 0.9, sweepT: 0.03 });
+      mode(b, SR, 0, hi * j(), g ? 0.2 : 0.5, g ? 0.02 : 0.04);
+      burst(b, SR, rng, 0, { fc: bandFc * j(), q: 0.6, amp: g ? 1.8 : 3.8, decay: g ? 0.03 : dec });
+      burst(b, SR, rng, at(0.002), { fc: 1500, q: 1, amp: g ? 0.7 : 1.7, decay: g ? 0.03 : dec * 1.3 });
+      burst(b, SR, rng, 0, { fc: 6600, q: 0.9, amp: g ? 0.6 : 2, decay: 0.008 });
+    }
+    scaleTo(b, 1);
+    return fadeTail(sat(b, g ? 1.2 : 1.9), at(0.02));
+  }
+  if (kind === 'hat' || kind === 'open') {
+    const open = kind === 'open';
+    const b = buf(open ? 0.45 : 0.11);
+    if (kit === 'gabbro') {
+      // stone ticks, or two slates left ringing
+      mode(b, SR, 0, 3150 * j(), 0.8, open ? 0.11 : 0.022); mode(b, SR, 0, 4720 * j(), 0.6, open ? 0.08 : 0.016);
+      mode(b, SR, 0, 1890 * j(), 0.55, open ? 0.09 : 0.026);
+      burst(b, SR, rng, 0, { fc: 4200, q: 1, amp: 2, decay: open ? 0.1 : 0.022 });
+    } else {
+      const d = open ? (kit === 'electro' ? 0.11 : 0.16) : kit === 'electro' ? 0.022 : 0.038;
+      metal(SR, b, 410 * j(), 1.3, d, 5200, rng);
+      burst(b, SR, rng, 0, { fc: kit === 'dusty' ? 5600 : 6600, q: 0.9, amp: 0.9, decay: d * 0.9 });
+    }
+    return fadeTail(scaleTo(b, 1), at(0.02));
+  }
+  if (kind === 'ride') {
+    const b = buf(0.7);
+    const base = kit === 'gabbro' ? 640 : 438;
+    [[1, 0.35, 0.3], [1.483, 0.5, 0.24], [2.147, 0.4, 0.2], [2.935, 0.55, 0.16], [4.21, 0.3, 0.14], [6.34, 0.3, 0.1]]
+      .forEach(([r, a, d]) => mode(b, SR, 0, base * r * j(), a * 0.55, d, { phase: rng() * TAU }));
+    metal(SR, b, 520, 0.8, 0.16, 4200, rng);
+    burst(b, SR, rng, 0, { fc: 4800, q: 0.7, amp: 0.9, decay: 0.13 });          // the wash under the ping
+    burst(b, SR, rng, 0, { fc: 5200, q: 1.4, amp: 0.8, decay: 0.008 });
+    return fadeTail(scaleTo(b, 1), at(0.15));
+  }
+  if (kind === 'rim') {
+    const b = buf(0.09);
+    mode(b, SR, 0, 1710 * j(), 1, 0.008); mode(b, SR, 0, 496 * j(), 0.7, 0.014);
+    burst(b, SR, rng, 0, { fc: 2500, q: 2, amp: 0.8, decay: 0.004 });
+    return fadeTail(scaleTo(b, 1), at(0.01));
+  }
+  if (kind === 'tom') {
+    const b = buf(0.4);
+    mode(b, SR, 0, 168 * j(), 1, 0.11, { sweepTo: 104, sweepT: 0.06 });
+    if (kit === 'gabbro') { mode(b, SR, 0, 391, 0.45, 0.04); mode(b, SR, 0, 902, 0.2, 0.02); }
+    burst(b, SR, rng, 0, { fc: 1300, q: 0.9, amp: 0.45, decay: 0.012 });
+    return fadeTail(sat(scaleTo(b, 1), 1.6), at(0.04));
+  }
+  // crash
+  const b = buf(1.4);
+  metal(SR, b, 317, 1.2, 0.45, 3400, rng);
+  burst(b, SR, rng, 0, { fc: 4600, q: 0.6, amp: 1.2, decay: 0.38, attack: 0.002, len: 1.4 });
+  return fadeTail(scaleTo(b, 1), at(0.4));
+}
+
+/** written two-bar patterns: [step (0..31, sixteenths), drum, velocity] */
+export const PATTERNS = {
+  dusty: [
+    [0, 'kick', 1], [3, 'kick', 0.45], [10, 'kick', 0.85], [4, 'snare', 0.95], [12, 'snare', 0.9], [7, 'ghost', 0.34], [9, 'ghost', 0.26], [15, 'ghost', 0.4],
+    [16, 'kick', 0.95], [18, 'kick', 0.6], [26, 'kick', 0.85], [27, 'kick', 0.55], [20, 'snare', 0.95], [28, 'snare', 0.9], [23, 'ghost', 0.3], [25, 'ghost', 0.36], [30, 'ghost', 0.3], [31, 'ghost', 0.55],
+    [0, 'hat', 0.6], [2, 'hat', 0.34], [4, 'hat', 0.55], [6, 'hat', 0.3], [8, 'hat', 0.55], [10, 'hat', 0.36], [11, 'hat', 0.2], [12, 'hat', 0.5], [14, 'open', 0.42],
+    [16, 'hat', 0.6], [18, 'hat', 0.34], [20, 'hat', 0.55], [22, 'hat', 0.3], [23, 'hat', 0.18], [24, 'hat', 0.55], [26, 'hat', 0.36], [28, 'hat', 0.5], [30, 'open', 0.36],
+  ],
+  electro: [
+    [0, 'kick', 1], [6, 'kick', 0.62], [10, 'kick', 0.82], [16, 'kick', 1], [19, 'kick', 0.55], [22, 'kick', 0.8],
+    [4, 'snare', 0.9], [12, 'snare', 0.85], [20, 'snare', 0.9], [28, 'snare', 0.85], [9, 'rim', 0.5], [25, 'rim', 0.55], [27, 'rim', 0.3],
+    [2, 'hat', 0.6], [6, 'hat', 0.5], [8, 'hat', 0.2], [10, 'hat', 0.55], [14, 'open', 0.45], [18, 'hat', 0.6], [21, 'hat', 0.25], [22, 'hat', 0.5], [26, 'hat', 0.55], [30, 'open', 0.5], [31, 'hat', 0.3],
+  ],
+  drill: [
+    [0, 'kick', 1], [2, 'kick', 0.7], [10, 'kick', 0.95], [11, 'kick', 0.75], [4, 'snare', 1], [7, 'ghost', 0.55], [9, 'ghost', 0.45], [12, 'snare', 0.95], [15, 'ghost', 0.55],
+    [16, 'kick', 0.95], [18, 'kick', 0.8], [26, 'kick', 1], [20, 'snare', 1], [23, 'ghost', 0.55], [25, 'ghost', 0.4], [29, 'ghost', 0.5], [30, 'snare', 0.9], [28, 'ghost', 0.3], [26, 'crash', 0.45],
+    [0, 'ride', 0.55], [2, 'ride', 0.42], [4, 'ride', 0.5], [6, 'ride', 0.4], [8, 'ride', 0.55], [10, 'ride', 0.4], [12, 'ride', 0.5], [14, 'ride', 0.45],
+    [16, 'ride', 0.55], [18, 'ride', 0.42], [20, 'ride', 0.5], [22, 'ride', 0.4], [24, 'ride', 0.55], [28, 'ride', 0.45], [30, 'ride', 0.5], [5, 'hat', 0.3], [13, 'hat', 0.28], [21, 'hat', 0.34], [1, 'hat', 0.2], [3, 'hat', 0.36], [6, 'hat', 0.3], [8, 'hat', 0.26], [14, 'hat', 0.3],
+    [17, 'hat', 0.2], [19, 'hat', 0.36], [22, 'hat', 0.3], [24, 'hat', 0.26], [27, 'hat', 0.4], [31, 'open', 0.4],
+  ],
+  gabbro: [
+    [0, 'kick', 1], [3, 'kick', 0.72], [10, 'kick', 0.9], [16, 'kick', 1], [19, 'kick', 0.7], [24, 'kick', 0.6], [27, 'kick', 0.8],
+    [4, 'snare', 1], [12, 'snare', 0.92], [20, 'snare', 1], [28, 'snare', 0.92], [7, 'ghost', 0.4], [14, 'ghost', 0.32], [15, 'ghost', 0.45], [23, 'ghost', 0.42],
+    [0, 'hat', 0.55], [2, 'hat', 0.35], [5, 'hat', 0.25], [6, 'hat', 0.45], [8, 'hat', 0.5], [11, 'hat', 0.3], [12, 'hat', 0.35], [14, 'open', 0.3],
+    [16, 'hat', 0.55], [18, 'hat', 0.35], [21, 'hat', 0.28], [22, 'hat', 0.45], [24, 'hat', 0.5], [26, 'hat', 0.35], [29, 'tom', 0.6], [30, 'tom', 0.7], [31, 'tom', 0.85],
+  ],
+};
+
+/** half-band decimation of a drum from the synthesis rate to the cartridge rate */
+function decimate(x) {
+  const m = x.length >> 1, out = new Float32Array(m), n = x.length;
+  for (let i = 0; i < m; i++) {
+    const c = i * 2;
+    out[i] = (16 * x[c] + 9 * ((c > 0 ? x[c - 1] : 0) + (c + 1 < n ? x[c + 1] : 0)) - ((c > 2 ? x[c - 3] : 0) + (c + 3 < n ? x[c + 3] : 0))) / 32;
+  }
+  return out;
+}
+
+/** small room at SRC_RATE: four damped combs and two all-passes; wrap = the input is a loop (tails fold round) */
+function room(x, T, wrap) {
+  const n = x.length, wet = new Float32Array(n), sr = SRC_RATE;
+  const pre = wrap ? Math.min(n, Math.round(T * sr)) : 0;
+  for (const s of [0.0113, 0.0167, 0.0213, 0.0279]) {
+    const d = Math.round(s * sr), line = new Float32Array(d), g = Math.pow(10, (-3 * d) / (sr * T));
+    let p = 0, lp = 0;
+    for (let i = -pre; i < n; i++) {
+      const y = line[p]; lp += 0.6 * (y - lp); line[p] = x[i < 0 ? i + n : i] + lp * g; if (++p === d) p = 0;
+      if (i >= 0) wet[i] += y * 0.25;
+    }
+  }
+  for (const s of [0.0051, 0.0017]) {
+    const d = Math.round(s * sr), line = new Float32Array(d);
+    let p = 0;
+    for (let i = 0; i < n; i++) { const y = line[p], v = wet[i] + y * 0.6; line[p] = v; wet[i] = y - v * 0.6; if (++p === d) p = 0; }
+  }
+  return wet;
+}
+
+/** tape and DAC at SRC_RATE: compression, saturation, band limit, 8 bits */
+function toCartridge(x, k, { loop, gain = 1 }) {
+  const n = x.length, sr = SRC_RATE;
+  // bus compressor (peak follower, gain updated every 8 samples), run round the loop once first so it starts settled
+  if (k.comp > 0) {
+    const atk = 1 - Math.exp(-1 / (0.004 * sr)), rel = 1 - Math.exp(-1 / (0.09 * sr)), ex = -k.comp * 0.55;
+    let env = 0, g = 1, dg = 0;
+    for (let i = loop ? -Math.min(n, sr >> 1) : 0; i < n; i++) {
+      const j = i < 0 ? i + n : i, a = Math.abs(x[j]);
+      env += (a - env) * (a > env ? atk : rel);
+      if ((i & 7) === 0) dg = (Math.pow(Math.max(0.07, env) / 0.07, ex) - g) / 8;
+      g += dg;
+      if (i >= 0) x[j] *= g;
+    }
+  }
+  // presence: lift what sits above a kilohertz before the tape, so the wires and cymbals are not buried by the kick
+  if (k.tilt) {
+    const a = 1 - Math.exp(-2 * Math.PI * 1100 / sr);
+    let lp = 0;
+    if (loop) for (let i = n - 400; i < n; i++) lp += a * (x[i] - lp);
+    for (let i = 0; i < n; i++) { lp += a * (x[i] - lp); x[i] += (x[i] - lp) * k.tilt; }
+  }
+  scaleTo(x, 1);
+  const bias = 0.08, d = k.drive, z = Math.tanh(d * bias), norm = Math.tanh(d);
+  const N = 1024, curve = new Float32Array(N + 2);
+  for (let i = 0; i <= N + 1; i++) curve[i] = (Math.tanh(d * ((i / N) * 2 - 1 + bias)) - z) / norm;
+  for (let i = 0; i < n; i++) {
+    const u = (Math.max(-1, Math.min(1, x[i])) + 1) * (N / 2), j = u | 0;
+    x[i] = curve[j] + (curve[j + 1] - curve[j]) * (u - j);
+  }
+  // a loop's filters are primed on its own tail so that the seam does not tick
+  const tail = loop ? x.slice(n - 800) : null;
+  for (const [fc, q, type] of [[48, 0.7, 'hp'], [Math.min(k.lp, sr * 0.47), 0.8, 'lp']]) {
+    const state = [0, 0];
+    if (loop) filterInPlace(tail, sr, fc, q, type, 0, state);
+    filterInPlace(x, sr, fc, q, type, 0, state);
+  }
+  const pk = 0.96 / Math.max(0.3, peakOf(x));
+  for (let i = 0; i < n; i++) x[i] = Math.round(Math.max(-1, Math.min(1, x[i] * pk)) * 127) / 127 * gain;
+  return x;
+}
+
+/**
+ * Bake a kit at a tempo. Returns {data, srcRate, loopLen, barSec, slices: 16, hits: {kind: [off, len]}, events}.
+ */
+export const bakeBreak = (opts) => runGen(bakeBreakGen(opts));
+/** the same bake as a generator that yields between drums, for warming up over several frames */
+export function* bakeBreakGen({ seed = 1, bpm = 90, kit = 'dusty' } = {}) {
+  const k = KITS[kit] || KITS.dusty, name = KITS[kit] ? kit : 'dusty';
+  const rng = mulberry32((seed * 2654435761 + name.length * 977) >>> 0);
+  bpm = Math.max(40, Math.min(240, bpm || 90));
+  const step = 60 / bpm / 4, sr = SRC_RATE;
+  const n = Math.round(32 * step * sr / 16) * 16;                 // divisible into 16 slices
+  const mix = new Float32Array(n), roomIn = new Float32Array(n);
+
+  const variants = {};
+  const voice = (kind) => {
+    const list = variants[kind] || (variants[kind] = []);
+    if (list.length < (kind === 'snare' || kind === 'ghost' || kind === 'kick' || kind === 'hat' ? 2 : 1)) { list.push(decimate(drum(name, kind, rng))); return list[list.length - 1]; }
+    return list[(rng() * list.length) | 0];
+  };
+  const add = (src, i0, g, send, rate) => {
+    for (let i = 0; i * rate < src.length - 1; i++) {
+      const p = i * rate, q = p | 0, x = (src[q] + (src[q + 1] - src[q]) * (p - q)) * g;
+      let j = i0 + i; while (j >= n) j -= n; while (j < 0) j += n;
+      mix[j] += x; roomIn[j] += x * send;
+    }
+  };
+  const LEVEL = { kick: 0.64, snare: 1, ghost: 0.76, hat: 0.85, open: 0.72, ride: 0.55, rim: 0.65, tom: 0.66, crash: 0.55 };
+  const SEND = { kick: 0.25, snare: 1, ghost: 0.9, hat: 0.3, open: 0.4, ride: 0.3, rim: 0.7, tom: 0.8, crash: 0.5 };
+  const events = [];
+  for (const [s, kind, vel] of PATTERNS[name]) {
+    // a player: a shade early or late, but never ahead of a slice boundary on the even steps
+    const odd = s & 1;
+    const swing = odd ? (k.swing - 0.5) * 2 * step : 0;
+    const late = kind === 'snare' ? 0.003 : 0;
+    const jitter = s === 0 ? 0 : odd ? (rng() - 0.5) * 0.009 : rng() * 0.0035;
+    const t = s * step + swing + jitter + late;
+    const v = Math.min(1, vel * (0.9 + rng() * 0.2));
+    events.push({ t, kind, v });
+    yield;
+    add(voice(kind), Math.round(t * sr), LEVEL[kind] * Math.pow(v, 1.35), SEND[kind], 1 + (rng() - 0.5) * 0.02 - (1 - v) * 0.02);
+    // the snare wires answer the kick
+    if (kind === 'kick' && name !== 'electro') burst(mix, sr, rng, Math.round((t + 0.004) * sr), { fc: 3600, q: 0.8, amp: 0.05 * v, decay: 0.035 });
+  }
+  const wet = room(roomIn, k.roomT, true);
+  for (let i = 0; i < n; i++) mix[i] += wet[i] * k.room * 2.2;
+  yield;
+  const loop = toCartridge(mix, k, { loop: true });
+
+  // clean one-shots for .hit()
+  const shots = [];
+  for (const kind of HIT_KINDS) {
+    yield;
+    const d = variants[kind] ? variants[kind][0] : decimate(drum(name, kind, rng));
+    const b = new Float32Array(d.length + Math.round(0.12 * sr));
+    b.set(d);
+    const w = room(b, k.roomT, false);
+    for (let i = 0; i < b.length; i++) b[i] += w[i] * k.room * 1.4 * (SEND[kind] || 0.5);
+    fadeTail(b, Math.round(0.05 * sr));
+    shots.push(toCartridge(b, { ...k, comp: k.comp * 0.4 }, { loop: false, gain: 0.55 + 0.45 * Math.min(1, LEVEL[kind] / 0.8) }));
+  }
+  const total = loop.length + shots.reduce((a, s) => a + s.length, 0) + 2;
+  const data = new Float32Array(total);
+  data.set(loop, 0);
+  const hits = {};
+  let off = loop.length;
+  HIT_KINDS.forEach((kind, i) => { data.set(shots[i], off); hits[kind] = [off, shots[i].length]; off += shots[i].length; });
+  return { data, srcRate: SRC_RATE, loopLen: loop.length, barSec: (loop.length / SRC_RATE) / 2, slices: 16, hits, events, kit: name, bpm };
+}
+
+/**
+ * Times of a retrig roll: n strikes, the first gap = beat / div, each gap `curve` times the one before (< 1 accelerates),
+ * pitch rising by `pitch` semitones over the whole roll. Returns [{t (offset s), gap, semis}].
+ */
+export function retrigPlan(beat, { n = 8, div = 4, curve = 1, pitch = 0 } = {}) {
+  n = Math.max(1, Math.min(160, n | 0));
+  let gap = beat / Math.max(0.25, div), t = 0;
+  const c = Math.max(0.5, Math.min(1.5, curve || 1)), out = [];
+  for (let i = 0; i < n; i++) {
+    const g = Math.max(0.0025, gap);
+    out.push({ t, gap: g, semis: n > 1 ? (pitch * i) / (n - 1) : 0 });
+    t += g; gap *= c;
+  }
+  return out;
+}

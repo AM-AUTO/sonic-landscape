@@ -131,31 +131,34 @@ export default {
     screeSlope: 0.55, screeBand: 5, screeMinH: 260, streamThreshold: 1800, riverThreshold: 5000, fallDrop: 30,
   },
 
+  // steep walls, big air
+  physics: { gravity: 0.85 },
+
   spawn: { x: 382, y: 152 },
   pois: [
-    // the rite: the crag at a run, the stone by dwelling, the trig by climbing
-    { id: 'buachaille-crag', type: 'crag', name: 'Buachaille Crags', x: 298, y: 214, condition: { speed: 'fast' }, hint: 'Black craigs on the herd\'s west face. They dirl for a walker comin at a rin.' },
-    { id: 'tom-a-ghrianain', type: 'stone', name: 'Tom a\' Ghrianain', x: 112, y: 140, condition: { dwell: 5 }, hint: 'The signal stane. Bide by it langer than feels richt.' },
-    { id: 'trig-bidean', type: 'trig', name: 'Bidean nam Bian', x: 200, y: 292, condition: { climb: 3 }, hint: 'Heichest in Argyll. Three thick contours up, nae step doun.' },
+    // the rite: ricochet off the crag, ring the stone, orbit the pillar
+    { id: 'buachaille-crag', type: 'crag', name: 'Buachaille Crags', x: 298, y: 214, hint: "Black craigs on the herd's wast face. Stot aff them at a lick." },
+    { id: 'tom-a-ghrianain', type: 'stone', name: 'Tom a\' Ghrianain', x: 147, y: 81, hint: 'The signal stane. Chap it three times tae wauken the glen.' },
+    { id: 'trig-bidean', type: 'trig', name: 'Bidean nam Bian', x: 200, y: 292, hint: 'Heichest in Argyll. Row aw the wey roond the pillar.' },
     // the rest of the glen
-    { id: 'lagangarbh', type: 'bothy', name: 'Lagangarbh', x: 306, y: 160, condition: {}, hint: 'A white hoose ablow the Buachaille. Reek in the win.' },
-    { id: 'coileitir', type: 'bothy', name: 'Coileitir', x: 306, y: 344, condition: {}, hint: 'Doun Glen Etive, a door oot the storm.' },
-    { id: 'loch-achtriochtan', type: 'lochan', name: 'Loch Achadh nan Truachan', x: 198, y: 140, condition: { speed: 'slow' }, hint: 'Black ablow the north wa. Gang canny.' },
-    { id: 'lochan-fola', type: 'lochan', name: 'Lochan na Fola', x: 354, y: 164, condition: {}, hint: 'Its name means bluid. The watter\'s clear.' },
-    { id: 'summit-stob-dearg', type: 'summit', name: 'Stob Dearg', x: 322, y: 228, condition: { climb: 3 }, hint: 'Reid peak o the Buachaille. Three contours, speeled clean.' },
-    { id: 'eas-gabhail', type: 'waterfall', name: 'Eas Choire Ghabhail', x: 214, y: 186, condition: { approach: 'descending' }, hint: 'The Lost Valley hid stown kye. Its watter drops aff the lip; come doun tae it.' },
-    { id: 'uamh-oisein', type: 'crag', name: 'Uamh Oisein', x: 146, y: 176, condition: { approach: 'ascending' }, hint: 'Ossian\'s cave, a black slot in the Sister\'s face. Speel up tae it.' },
-    { id: 'sgor-fiannaidh', type: 'summit', name: 'Sgòr nam Fiannaidh', x: 106, y: 100, condition: { climb: 2 }, hint: 'The Fianna\'s peak. Twa thick contours, nae step doun.' },
-    { id: 'meall-dearg', type: 'cairn', name: 'Meall Dearg', x: 250, y: 92, condition: { approach: 'descending' }, hint: 'Mid-rig on the Eagach. Come doun ontae the cairn.' },
-    { id: 'am-bodach', type: 'cairn', name: 'Am Bodach', x: 318, y: 96, condition: { approach: 'descending' }, hint: 'The auld man at the east end o the rig. Come doun ontae him.' },
-    { id: 'sgor-ulaidh', type: 'summit', name: 'Sgòr na h-Ulaidh', x: 70, y: 300, condition: { climb: 2 }, hint: 'The peak o the treasure, oot on its ain. Twa contours up.' },
+    { id: 'lagangarbh', type: 'bothy', name: 'Lagangarbh', x: 306, y: 160, hint: 'A white hoose ablow the Buachaille. Haud SHIFT an bide.' },
+    { id: 'coileitir', type: 'bothy', name: 'Coileitir', x: 306, y: 344, hint: 'Doun Glen Etive, a door oot the storm. Stop by it.' },
+    { id: 'loch-achtriochtan', type: 'lochan', name: 'Loch Achadh nan Truachan', x: 198, y: 140, hint: 'Black ablow the north wa. Skite ower it fast.' },
+    { id: 'lochan-fola', type: 'lochan', name: 'Lochan na Fola', x: 354, y: 164, hint: 'Its name means bluid. Tak a rin an skite twa times.' },
+    { id: 'summit-stob-dearg', type: 'summit', name: 'Stob Dearg', x: 322, y: 228, hint: 'Reid peak o the Buachaille. Touch it, syne drap.' },
+    { id: 'eas-gabhail', type: 'waterfall', name: 'Eas Choire Ghabhail', x: 100, y: 180, hint: "The Lost Valley's watter. Row ower the lip an get air." },
+    { id: 'uamh-oisein', type: 'crag', name: 'Uamh Oisein', x: 146, y: 176, hint: "Ossian's cave in the Sister's face. Stot aff the rock." },
+    { id: 'sgor-fiannaidh', type: 'summit', name: 'Sgòr nam Fiannaidh', x: 106, y: 100, hint: "The Fianna's peak. Touch the tap, syne rin doun." },
+    { id: 'meall-dearg', type: 'cairn', name: 'Meall Dearg', x: 250, y: 92, hint: 'Mid-rig on the Eagach. Tak a rin an dunt the cairn.' },
+    { id: 'am-bodach', type: 'cairn', name: 'Am Bodach', x: 318, y: 96, hint: 'The auld man on the rig. Dunt him hard.' },
+    { id: 'sgor-ulaidh', type: 'summit', name: 'Sgòr na h-Ulaidh', x: 70, y: 300, hint: 'The peak o the treasure. Touch it, syne flee doun.' },
   ],
   gate: { x: 0, y: 173, chain: ['crag', 'stone', 'trig'], name: 'Bealach a\' Chaolais' },   // * invented name: the pass by the narrows (Caolas mhic Phàdraig)
 
   fieldNotes: [
-    'The Faoilleach. The wolf-month storms are hers. The craig dirls for a rinner an naebody else.',
-    'At the signal stane, bide till the thunner\'s oot the glen.',
-    'Coont thick contours gaun up. Step doun an the coont sterts ower.',
+    'The Faoilleach. The wolf-month storms are hers. The craig dirls for a stane that hits it hard.',
+    'At the signal stane, chap three times till the thunner answers.',
+    'Braes this steep will fling ye. Let yersel flee.',
     'The Fianna hunted here. Somewhere atween the Sisters a glen is no on the map.',
   ],
   palette: { tint: '#5a5a7a', accent: 'magenta', paper: '#e9e0c4' },

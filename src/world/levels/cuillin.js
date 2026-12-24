@@ -132,23 +132,26 @@ export default {
     },
   },
 
+  // magnetic gabbro on the black ridge bends the heading (rad/s at the centre)
+  physics: { magnet: [{ x: 100, y: 164, r: 28, strength: 0.9 }, { x: 72, y: 230, r: 22, strength: -0.9 }, { x: 140, y: 120, r: 18, strength: 0.8 }] },
+
   spawn: { x: 192, y: 4 },
   pois: [
-    // the rite: crag at speed, the cairn from above, Coruisk slowly while the cairn still sounds, the stone
-    { id: 'crag-pinnacle', type: 'crag', name: 'Pinnacle Ridge', x: 158, y: 90, condition: { speed: 'fast' }, hint: 'Gabbro, rouch eneuch tae grip a buit. It dirls for a walker at a rin.' },
-    { id: 'cairn-caillich', type: 'cairn', name: 'Beinn na Caillich', x: 326, y: 130, condition: { approach: 'descending' }, hint: "The auld wife's cairn, a muckle heap. Come doun tae it aff the tap." },
-    { id: 'loch-coruisg', type: 'lochan', name: 'Loch Coruisg', x: 162, y: 292, condition: { speed: 'slow', requires: 'cairn' }, hint: "Black watter in the rig. Come canny, while her cairn's still soundin." },
-    { id: 'clach-choruisg', type: 'stone', name: 'Clach Choruisg', x: 132, y: 198, condition: { dwell: 4 }, hint: 'The compass birls by this stane. Staun still an let it settle.' },   // * name
-    { id: 'trig-bruach', type: 'trig', name: 'Bruach na Frìthe', x: 114, y: 130, condition: { climb: 3 }, hint: 'A trig pillar on the rig. Three contours up, speeled clean.' },
-    { id: 'summit-alasdair', type: 'summit', name: 'Sgùrr Alasdair', x: 56, y: 250, condition: { climb: 4 }, hint: 'Heichest on Skye. Fower contours o gabbro, unbroken.' },
-    { id: 'summit-glamaig', type: 'summit', name: 'Glamaig', x: 270, y: 44, condition: { climb: 3 }, hint: 'A Gurkha ran up it barefit an back in under the hour. Speel it clean.' },
-    { id: 'summit-bla-bheinn', type: 'summit', name: 'Blà Bheinn', x: 304, y: 250, condition: { climb: 3 }, hint: 'Black rock ower the reid. Three contours tae the tap.' },
-    { id: 'eas-allt-dearg', type: 'waterfall', name: 'Allt Dearg Mòr', x: 96, y: 92, condition: {}, hint: 'Pools an fa\'s on the burn doun fae Fionn Choire.' },
-    { id: 'eas-mor', type: 'waterfall', name: 'Eas Mòr', x: 34, y: 230, condition: { approach: 'descending' }, hint: 'The big fa in Glen Brittle. Come doun tae it.' },
-    { id: 'loch-ghrunnda', type: 'lochan', name: "Loch Coire a' Ghrunnda", x: 82, y: 290, condition: { speed: 'slow' }, hint: 'A heich lochan in a bowl o slabs. Gang canny.' },
-    { id: 'coruisk-hut', type: 'bothy', name: 'Coruisk Hut', x: 170, y: 322, condition: {}, hint: 'A hut at Scavaig, a step fae the sea.' },
-    { id: 'crag-stri', type: 'crag', name: 'Sgùrr na Strì', x: 200, y: 310, condition: {}, hint: 'The hill o strife. Its craigs look doun on Coruisk an the sea.' },
-    { id: 'camasunary', type: 'bothy', name: 'Camasunary', x: 268, y: 334, condition: {}, hint: 'A bothy on the bay at Camasunary, a lang gate fae the road.' },
+    // the rite: ricochet, strike, skim Coruisk, ring the stone
+    { id: 'crag-pinnacle', type: 'crag', name: 'Sròn na Cìche', x: 74, y: 280, hint: 'Rouch gabbro. Stot aff it at a lick an it dirls.' },
+    { id: 'cairn-caillich', type: 'cairn', name: 'Beinn na Caillich', x: 326, y: 130, hint: "The auld wife's muckle cairn. Tak a rin an dunt it." },
+    { id: 'loch-coruisg', type: 'lochan', name: 'Loch Coruisg', x: 162, y: 300, hint: 'Black watter in the rig. Come at it fast an skite ower.' },
+    { id: 'clach-choruisg', type: 'stone', name: 'Clach Choruisg', x: 132, y: 198, hint: 'The compass birls by this stane. Chap it three times.' },   // * name
+    { id: 'trig-bruach', type: 'trig', name: 'Bruach na Frìthe', x: 175, y: 80, hint: 'A pillar on the rig. Birl aw the wey roond it.' },
+    { id: 'summit-alasdair', type: 'summit', name: 'Sgùrr Alasdair', x: 56, y: 250, hint: 'Heichest on Skye. Touch the tap, syne drap aff the gabbro.' },
+    { id: 'summit-glamaig', type: 'summit', name: 'Glamaig', x: 270, y: 44, hint: 'A Gurkha ran it barefit. Touch the tap an flee doun.' },
+    { id: 'summit-bla-bheinn', type: 'summit', name: 'Blà Bheinn', x: 304, y: 250, hint: 'Black rock ower the reid. Touch it, syne row doun.' },
+    { id: 'eas-allt-dearg', type: 'waterfall', name: 'Allt Dearg Mòr', x: 96, y: 92, hint: "Fa's on the burn fae Fionn Choire. SPACE ower the lip." },
+    { id: 'eas-mor', type: 'waterfall', name: 'Eas Mòr', x: 34, y: 230, hint: 'The big fa in Glen Brittle. Come ower it fast an flee.' },
+    { id: 'loch-ghrunnda', type: 'lochan', name: "Loch Coire a' Ghrunnda", x: 82, y: 290, hint: 'A heich lochan in a bowl o slabs. Skite ower it.' },
+    { id: 'coruisk-hut', type: 'bothy', name: 'Coruisk Hut', x: 170, y: 322, hint: 'A hut at Scavaig. Haud SHIFT at the door an bide.' },
+    { id: 'crag-stri', type: 'crag', name: 'Sgùrr na Strì', x: 200, y: 310, hint: 'The hill o strife. Stot aff its craigs.' },
+    { id: 'camasunary', type: 'bothy', name: 'Camasunary', x: 268, y: 334, hint: 'A bothy on the bay. Stop aside it twa seconds.' },
   ],
   gate: { x: 304, y: 383, chain: ['crag', 'cairn', 'lochan', 'stone'], name: 'Am Màm' },   // the col on the Kilmarie track (check)
 
@@ -171,8 +174,8 @@ export default {
 
   fieldNotes: [
     "On Brìghde's day the auld wife gangs oot for firewid. A bricht day, an winter's lang yet.",
-    'Rin at the gabbro. Come doun tae her cairn. Syne walk canny tae Coruisk afore it fades.',
-    "The compass winna settle on the black rock. Trust yer feet.",
+    'Stot aff the gabbro. Dunt her cairn. Syne skite ower Coruisk afore it fades.',
+    "The black rock pu's ye sideweys. The compass winna settle.",
     'Black rig tae the wast, reid hills tae the east, an the glen atween.',
   ],
   palette: { tint: '#4a4f66', accent: 'heather', paper: '#e4dcc6' },
