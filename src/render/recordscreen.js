@@ -6,11 +6,12 @@ import { SCREEN_W as SW, SCREEN_H as SH } from '../world/codes.js';
 import { drawText, measureText } from './font.js';
 import { put } from './pix.js';
 import { palettesFor } from './sheet.js';
+import { numeralOf } from './album.js';
 import { createPlayback, normaliseRoute, thumbSheet, SIDE } from './playback.js';
 import { buildWorld } from '../world/terrain.js';
 import { LEVELS } from '../world/levels/index.js';
 
-const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'];
+const NO_ROUTE = Object.freeze({ x: [], y: [], f: [], marks: [], cells: 0 });
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 export function createRecordScreen({ R, ctx, fb, fbImg }) {
@@ -70,7 +71,7 @@ export function createRecordScreen({ R, ctx, fb, fbImg }) {
     ctx.putImageData(fbImg, 0, 0);
     const accCss = PAL[(lv.palette && lv.palette.accent) || 'magenta'] || PAL.magenta;
     drawText(ctx, done ? 'PRESSED' : 'THE RECORD', cx, 12, PAL.paper, { align: 'center', spacing: 2 });
-    drawText(ctx, 'SIDE ' + ROMAN[(lv.index | 0) % 8], cx, 26, accCss, { align: 'center', font: 'small', spacing: 2 });
+    drawText(ctx, 'SIDE ' + numeralOf(lv), cx, 26, accCss, { align: 'center', font: 'small', spacing: 2 });
     const name = String(lv.name || '').toUpperCase();
     drawText(ctx, name, cx, 36, PAL.snow, { align: 'center', font: measureText(name, {}) > mw ? 'small' : 'main' });
     if (lv.subtitle) drawText(ctx, String(lv.subtitle).toUpperCase(), cx, 48, PAL.rock, { align: 'center', font: 'small' });
@@ -116,10 +117,11 @@ export function createRecordScreen({ R, ctx, fb, fbImg }) {
     for (let i = 0; i < album.items.length; i++) {
       const it = album.items[i], ox = 10 + (i % 4) * (n + 4), oy = 14 + ((i / 4) | 0) * (n + 11);
       where.push([ox, oy]);
-      const f = u >= 1 || i < now ? 1 : i === now ? clamp01(pos - now) : 0;
-      if (it.sheet && it.route) {
-        const [sx, sy] = play.drawSheet(fb, { thumb: it.sheet.thumb, pal: it.sheet.pal, pre: it.pre, route: it.route, f, ox, oy, t, done: u >= 1 ? 1 : 0 });
-        if (i === now && u < 1) play.stone(fb, sx, sy, [1, 0, 0, 0, Math.cos(t * 9), -Math.sin(t * 9), 0, Math.sin(t * 9), Math.cos(t * 9)], t, 3.6);
+      const f = u >= 1 || i < now ? 1.2 : i === now ? clamp01(pos - now) : 0;
+      if (it.sheet) {
+        if (!it.route) { it.route = NO_ROUTE; it.pre = play.prepare(NO_ROUTE, it.sheet.thumb, it.sheet.size, n); }
+        const [sx, sy] = play.drawSheet(fb, { thumb: it.sheet.thumb, pal: it.sheet.pal, pre: it.pre, route: it.route, f: it.route === NO_ROUTE ? -0.01 : f, ox, oy, t, done: u >= 1 && it.route !== NO_ROUTE ? 1 : 0, lift: true });
+        if (i === now && u < 1 && it.route !== NO_ROUTE) play.stone(fb, sx, sy, [1, 0, 0, 0, Math.cos(t * 9), -Math.sin(t * 9), 0, Math.sin(t * 9), Math.cos(t * 9)], t, 3.6);
       } else {
         for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) put(fb, ox + x, oy + y, ((x >> 3) + (y >> 3)) % 2 ? U.char : U.ink);
       }
@@ -129,7 +131,7 @@ export function createRecordScreen({ R, ctx, fb, fbImg }) {
     drawText(ctx, u >= 1 ? 'THE ALBUM IS PRESSED' : 'THE WHOLE RECORD', SW / 2, 3, PAL.paper, { align: 'center', spacing: 2 });
     album.items.forEach((it, i) => {
       const [ox, oy] = where[i];
-      drawText(ctx, ROMAN[i] + ' ' + String(it.level.name).toUpperCase(), ox + n / 2, oy + n + 3, i === now && u < 1 ? PAL.flame : i <= now || u >= 1 ? PAL.paper : PAL.ash, { align: 'center', font: 'small' });
+      drawText(ctx, numeralOf(it.level) + ' ' + String(it.level.name).toUpperCase(), ox + n / 2, oy + n + 3, i === now && u < 1 ? PAL.flame : i <= now || u >= 1 ? PAL.paper : PAL.ash, { align: 'center', font: 'small' });
     });
   }
 

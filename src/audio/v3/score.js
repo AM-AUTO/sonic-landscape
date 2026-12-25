@@ -9,7 +9,9 @@ import { Pieces, ORCHESTRA } from './pieces.js';
 import { Ground } from './ground.js';
 import { Outro } from './outro.js';
 import { ALBUM, TRACKS } from './tracks/index.js';
+import { LEVELS } from '../../world/levels/index.js';
 import { melody, fold, ladder } from './notation.js';
+import { snap } from './sequencer.js';
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 const db = (d) => Math.pow(10, d / 20);
@@ -23,7 +25,7 @@ export const MIX = Object.freeze({
   rannoch:      { level: 1, gains: { comp: 1.4, bass: 0.9 }, tape: { hiss: 0.14, crackle: 0.22, wow: 0.18 } },
   cairngorm:    { level: 1, gains: { lead: 1.9, pad: 0.85 }, tape: { hiss: 0.2, crackle: 0, wow: 0.1 } },
   coe:          { level: 1, bright: 0.1, tape: { hiss: 0.08, crackle: 0.16, wow: 0.08 } },
-  cuillin:      { level: 0.84, gains: { lead: 1.9, drums: 0.85, bass: 0.8, comp: 1.3, acid: 1.2 }, bright: 0.25, tape: { hiss: 0.05, crackle: 0.03, wow: 0.04 } },
+  cuillin:      { level: 0.84, gains: { lead: 1.9, drums: 0.85, bass: 0.8, comp: 1.3 }, bright: 0.25, tape: { hiss: 0.05, crackle: 0.03, wow: 0.04 } },
   nevis:        { level: 0.89, tape: { hiss: 0.24, crackle: 0.3, wow: 0.35 } },
 });
 
@@ -37,19 +39,24 @@ export function kitsFor(track) {
     if (track.drillKit) add('drill', bpm);
   }
   add((ORCHESTRA[track.id] || {}).kit, track.bpm);
+  // the last side borrows a bar of every other record's drums at its doubled tempo
+  if (track.final) for (const bpm of tempos) if (bpm !== track.bpm) for (const t of ALBUM) if (t !== track) add(t.kit, bpm);
   if (!track.kit) add('gabbro', track.bpm);            // the run-out groove of a record with no drums
   return [...seen.values()];
 }
 
-const trackOf = (levelDef) => ALBUM.find((t) => t.id === levelDef.id) || ALBUM[((levelDef.index | 0) % 8 + 8) % 8];
+const trackOf = (levelDef) => TRACKS[levelDef.id] || ALBUM[((levelDef.index | 0) % ALBUM.length + ALBUM.length) % ALBUM.length];
+/** the playing order is the levels' order: whoever reorders the levels reorders the record */
+const LEVEL_ORDER = () => LEVELS.map((l) => l.id).filter((id) => TRACKS[id]);
 const breathe = () => new Promise((r) => setTimeout(r, 0));    // only ever used to bake between frames, never to play
 
 /** master level under the user's volume: keeps busy passages near -15 dBFS RMS and peaks well under -1 */
 const HEADROOM = 0.95 * 0.89;
 
 export class Score {
-  constructor(engine, { voices, seed = 1 } = {}) {
+  constructor(engine, { voices, seed = 1, order = null } = {}) {
     this.engine = engine; this.ctx = engine.ctx; this.seed = seed >>> 0;
+    this.order = order || LEVEL_ORDER();
     this.rig = new Rig(engine, voices, { seed: this.seed });
     this.logList = [];
     this.pieces = new Pieces(this.rig, { log: (e) => this.log(e), hush: (a, b) => this.hush(a, b) });
@@ -79,12 +86,18 @@ export class Score {
     });
   }
 
+  /** the record after / before this one in playing order, or null at the ends */
+  neighbour(track, by) {
+    const i = this.order.indexOf(track.id);
+    return i < 0 ? null : TRACKS[this.order[i + by]] || null;
+  }
+
   /** during a run-out, bake the next record's kits a few milliseconds per frame */
   warmAhead() {
     if (this.offline || !this.seq) return;
     if (this.seq.section !== 'runout') return;
     if (!this.ahead) {
-      const next = ALBUM[ALBUM.indexOf(this.track) + 1];
+      const next = this.neighbour(this.track, 1);
       this.ahead = next ? this.bakeJobs(next) : [];
     }
     if (this.ahead.length && this.ahead[0](3)) this.ahead.shift();
@@ -135,7 +148,7 @@ export class Score {
 
   start(levelDef, track) {
     const id = levelDef.id;
-    const i = ALBUM.indexOf(track);
+    const i = this.order.indexOf(track.id);
     const now = this.ctx.currentTime;
     let t0 = now + 0.12;
     const old = this.seq;
@@ -148,10 +161,12 @@ export class Score {
     if (old) this.rig.allOff(t0);
     this.levelId = id; this.level = levelDef; this.track = track; this.visits++;
     const rng = new Rng((this.seed ^ Math.imul(i + 1, 2654435761) ^ Math.imul(this.visits, 40503)) >>> 0);
-    const next = ALBUM[i + 1];
+    const next = this.neighbour(track, 1), before = this.neighbour(track, -1);
     this.seq = new Sequencer(this.rig, track, {
-      rng, album: TRACKS, nextBpm: next ? next.bpm : null, log: (e) => this.log(e),
+      rng, album: TRACKS, nextBpm: next ? next.bpm : null, final: i >= 0 ? i === this.order.length - 1 : !!track.final,
+      ghost: before && before.id, log: (e) => this.log(e),
       hooks: {
+        onRestore: (t) => this.restore(t),
         onSection: (name, prev, t, S) => this.scene(name, prev, t, S),
         onChord: (chord, t, dur) => this.onChord(chord, t, dur),
         onBar: (info) => this.pieces.onBar(info),
@@ -169,7 +184,7 @@ export class Score {
     this.cursor = { call: 0, answer: 0 };
     this.leadT = 0; this.tickT = 0; this.woken = new Set(); this.compN = 0;
     this.gateOpen = false; this.complete = false; this.lifted = false;
-    this.cover = null; this.dir = 1; this.airSince = null;
+    this.cover = null; this.dir = 1; this.airSince = null; this.graining = false;
     this.rig.gains = {}; this.rig.cuts = {};
     this.engine.fx.master.setGain(this.volume * HEADROOM, now);
     this.log({ t: t0, kind: 'track', id: track.id, bpm: track.bpm });
@@ -180,16 +195,15 @@ export class Score {
     const fx0 = S.fx || {};
     const [a, b] = String(fx0.delay || '3/16').split('/').map(Number);
     this.rig.safe(() => {
-      fx.reverb.setSize(fx0.size || 4, name === 'peak' ? 0.5 : 2.5, t);
-      fx.reverb.setDamp(this.track.id === 'cairngorm' || this.track.id === 'lyon' ? 4800 : 7500, t);
+      fx.reverb.setSize(fx0.size || 4, name === 'peak' ? 0.5 : 1.5, t);
+      fx.reverb.setDamp(fx0.damp || (this.track.id === 'cairngorm' || this.track.id === 'lyon' ? 4800 : 7500), t);
       fx.delay.setTime((a / b) * 4 * (60 / bpm), t, 0.05);
       fx.delay.setFeedback(fx0.fb ?? 0.45, t);
-      fx.delay.setTone(this.track.id === 'cuillin' ? 5200 : this.track.id === 'cairngorm' ? 2000 : 3200, t);
+      fx.delay.setTone(fx0.tone || (this.track.id === 'cuillin' ? 5200 : this.track.id === 'cairngorm' ? 2000 : 3200), t);
     });
+    this.restore(t, S);
     const crunch = fx0.crunch || 0;
     const lift = (MIX[this.track.id] || {}).bright || 0;
-    this.rig.sends('drums', { crush: crunch * 0.55, drive: crunch * 0.3 }, t);
-    this.rig.sends('bass', { drive: crunch * 0.4 }, t);
     this.rig.fmCC('comp', { crunch: crunch, bright: Math.min(1, 0.35 + lift + 0.35 * (S.bright || 0.4)) }, t);
     this.rig.fmCC('lead', { crunch: crunch * 0.6, bright: Math.min(1, 0.35 + lift + 0.35 * (S.bright || 0.4)) }, t);
     this.rig.fmCC('bass', { crunch: crunch * 0.7 }, t);
@@ -198,6 +212,17 @@ export class Score {
       this.rig.hit(kit, 'crash', t, 0.85);
       this.rig.sub(t, fold(this.seq.track.chords.main[0].bass, 31, 43), 1.6, 0.6);
     }
+  }
+
+  /** put the channels' sends and dirt back to what the section asks for (after a cut, a dry passage or a stuck bar) */
+  restore(t, S = (this.seq && this.seq.S) || {}) {
+    const crunch = (S.fx && S.fx.crunch) || 0, hot = S.violent ? 1 : 0;
+    const base = (name) => ({ reverb: CHANNELS[name].reverb, delay: CHANNELS[name].delay });
+    this.rig.sends('drums', { ...base('drums'), crush: crunch * 0.55, drive: crunch * 0.3 + hot * 0.3 }, t);
+    this.rig.sends('bass', { ...base('bass'), crush: 0, drive: crunch * 0.4 + hot * 0.15 }, t);
+    this.rig.sends('lead', { ...base('lead'), crush: 0, drive: 0 }, t);
+    this.rig.sends('comp', { ...base('comp'), crush: 0, drive: hot * 0.2 }, t);
+    this.wasAir = this.wasWater = this.wasWood = undefined;
   }
 
   onChord(chord, t) {
@@ -312,8 +337,8 @@ export class Score {
     if (this.complete || this.lifted) return;
     const sd = seq.sd;
     const c = seq.chord || this.track.chords.main[0];
-    if (!ev.major) {
-      // a quiet comping tick on a chord tone
+    if (!ev.major || seq.stating || seq.cut) {
+      // a quiet comping tick on a chord tone (also while the record is stating its tune, or has cut to something bare)
       if (now - this.tickT < sd * 2) return;
       this.tickT = now;
       const P = this.track.parts.comp;
@@ -329,14 +354,14 @@ export class Score {
     this.leadT = at16;
     const n = list[this.cursor[which]++ % list.length];
     seq.playerLeadBar = seq.bar;
-    const P = this.track.parts.theme;
+    const P = seq.leadPart(), oct = (seq.S && seq.S.leadOct) || 0, midi = snap(n.midi, seq.chord) + oct;
     const dur = Math.max(2, Math.min(12, n.dur)) * sd;
     const vel = Math.min(1, P.vel * (1 + 0.25 * this.energy));
     const opts = { bright: 0.5 + 0.4 * this.energy, detune: seq.bend || 0, attack: 0.03 };
-    this.rig.note('theme', P, n.midi, at16, dur, vel, opts);
-    if (P.pair) this.rig.note('comp', P, n.midi, at16 + 0.014, dur, vel * 0.3);
-    if (this.woken.has('bothy')) this.rig.note('layer', { voice: 'fm', patch: 'glassEP' }, n.midi - 12, at16, dur, vel * 0.4);
-    this.log({ t: at16, kind: 'theme', phrase: which, by: 'player', midi: n.midi });
+    this.rig.note('theme', P, midi, at16, dur, vel, opts);
+    if (P.pair) this.rig.note('comp', P, midi, at16 + 0.014, dur, vel * 0.3);
+    if (this.woken.has('bothy')) this.rig.note('layer', { voice: 'fm', patch: 'glassEP' }, midi - 12, at16, dur, vel * 0.4);
+    this.log({ t: at16, kind: 'theme', phrase: which, by: 'player', midi });
   }
 
   clank(ev, t) {
@@ -384,7 +409,7 @@ export class Score {
     const t = this.seq.nextGrid(now + 0.01, 4);
     const first = this.track.chords.main[0];
     const P = this.track.parts;
-    if (!this.track.final) {
+    if (!this.seq.final) {
       this.rig.chord('piece', { voice: 'strings' }, [...first.pad.slice(0, 4), 69], t, this.seq.barDur * 2, 0.5, { attack: 0.04, bright: 0.7 });
       this.rig.note('piece', P.theme.voice === 'acid' || P.theme.voice === 'strings' ? { voice: 'fm', patch: 'brass' } : P.theme, 69, t, this.seq.barDur, 0.55);
       this.rig.sub(t, fold(first.bass, 31, 43), 1.5, 0.55);
@@ -412,7 +437,7 @@ export class Score {
 
   continuous(state, now) {
     const seq = this.seq, p = state.player || {}, track = this.track, rig = this.rig;
-    const S = track.sections[seq.section] || track.sections.wander;
+    const S = seq.S || track.sections.wander;
     const mix = MIX[track.id];
     const speed = fin(p.speed, 0);
     const s = clamp(speed / 10, 0, 1);
@@ -438,9 +463,13 @@ export class Score {
     // the stylus sits under the music and comes to the front as the stone gets going
     // the stone is not part of the arrangement: it follows the section level only gently
     // on the record the journey itself is the lead voice
-    const front = p.racing ? 1.5 : (0.38 + 0.4 * s * s + 0.18 * s) * (solo ? 0.15 : 1) * (strip ? 0.45 : 1) * Math.pow(trim, 0.35);
+    const grain = seq.grain && now >= seq.grain.from && now < seq.grain.to ? (now - seq.grain.from) / (seq.grain.to - seq.grain.from) : -1;
+    const front = p.racing ? 1.5 : (0.38 + 0.4 * s * s + 0.18 * s) * (solo ? 0.15 : 1) * (strip ? 0.45 : 1) * Math.pow(trim, 0.35) * (grain >= 0 ? 1.9 : 1);
     lv('harm', front, 0.15);
     lv('ground', front, 0.15);
+    lv('drone', trim * (strip ? 0.6 : 1) * (solo ? 0.35 : 1), 0.4);
+    lv('grain', Math.max(0.6, Math.pow(trim, 0.5)) * mix.level, 0.3);
+    this.grains(grain, t);
 
     rig.cutoff('drums', air ? 750 : 5000 + 13000 * clamp(0.3 + e + 0.4 * S.bright, 0, 1), t, air ? 0.04 : 0.15);
     const snow = p.cover === 5, water = p.cover === 7 || p.cover === 8, wood = p.cover === 6;
@@ -482,8 +511,28 @@ export class Score {
       if (key !== this.tapeKey) { this.tapeKey = key; rig.safe(() => rig.tape.set({ hiss: Math.min(1, bed.hiss * k), crackle: Math.min(1, bed.crackle * k), wow: bed.wow }, t)); }
     }
     const phys = this.level && this.level.physics;
-    const wind = track.wind ? (S.wind || 0.5) * 0.5 : phys && phys.wind ? 0.14 : 0;
+    const wind = track.wind ? (S.wind ?? 0.5) * 0.5 : phys && phys.wind ? 0.14 : 0;
     rig.wind(wind * trim, s, t);
+  }
+
+  /**
+   * The grain solo of a written breakdown: the last moments of the band, held and played as grains, sparse and long at
+   * first (4/s, 250 ms) thickening to a swarm (80/s, 15 ms) with the pitch scatter opening.
+   */
+  grains(u, t) {
+    if (u < 0) {
+      if (this.graining) { this.graining = false; const c = this.rig.cloud(); if (c) this.rig.safe(() => { c.stop(t, 0.25); c.freeze(false, t + 0.25); }); }
+      return;
+    }
+    const c = this.rig.cloud();
+    if (!c) return;
+    this.rig.safe(() => {
+      if (!this.graining) { c.freeze(true, t); this.graining = true; this.log({ t, kind: 'grains' }); }
+      c.play({
+        pos: 0.95 - 0.5 * u, spray: 0.05 + 0.3 * u, size: 0.25 * Math.pow(0.06, u), density: 4 * Math.pow(20, u),
+        pitch: 0, pitchSpray: 12 * u, scale: [0, 7], reverse: 0.2 + 0.3 * u, spread: 0.5 + 0.5 * u, level: 0.8 + 0.4 * u, attack: 0.01,
+      }, t);
+    });
   }
 
   magnet(state) {

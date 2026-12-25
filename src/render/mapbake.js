@@ -501,13 +501,13 @@ export function bakeMap(world, opts = {}) {
       if (cls[idx] !== COVER.CRAG) continue;
       const [gx, gy] = gAt(idx, X, Y);
       const m = Math.hypot(gx, gy);
-      if (look.present && m < 10) continue;                    // easy ground keeps its contours
+      if (!look.legacyRelief && m < 10) continue;                   // easy ground keeps its contours
       let dx = 0, dy = 1;
       if (m > 0.05) { dx = -gx / m; dy = -gy / m; }
       const len = 2 + ((h1 >>> 11) % 4);
       line(buf, W, X, Y, Math.round(X + dx * len), Math.round(Y + dy * len), C.ink, (px, py) => {
         const cc = cls[py * W + px];
-        if (cc === COVER.CRAG || (!look.present && cc === COVER.SCREE)) buf[py * W + px] = C.ink;
+        if (cc === COVER.CRAG || (look.legacyRelief && cc === COVER.SCREE)) buf[py * W + px] = C.ink;
       });
     }
   }
@@ -605,8 +605,8 @@ export function bakeMap(world, opts = {}) {
   const reserve = (r) => { occ.push(r); return r; };
 
   drawGate(ctx, world, W, occ, free);
-  drawPois(ctx, world, W, occ, free, cls); mark('pois');
-  drawFeatureLabels(ctx, world, W, occ, free, cls); mark('labels');
+  drawPois(ctx, world, W, occ, free, cls, !look.legacyRelief); mark('pois');
+  drawFeatureLabels(ctx, world, W, occ, free, cls, !look.legacyRelief); mark('labels');
   if (S) { S.occ = occ; S.free = free; sigLabels(S, ctx); mark('sigLabels'); }
   drawSpotHeights(ctx, world, W, occ, free); mark('spots');
   drawContourLabels(ctx, world, W, lvl, lvlKind, cls, occ, free, interval, seed); mark('clabels');
@@ -802,7 +802,7 @@ function drawGate(ctx, world, W, occ, free) {
   drawText(ctx, name, Math.round(lx), Math.round(ly), PAL.magenta, { font: 'small', italic: true, halo: HALO });
 }
 
-function drawPois(ctx, world, W, occ, free, cls) {
+function drawPois(ctx, world, W, occ, free, cls, live) {
   const P = CELL_PX;
   const pois = world.pois || [];
   // waterfalls from features first (skip ones near a waterfall POI)
@@ -816,22 +816,27 @@ function drawPois(ctx, world, W, occ, free, cls) {
   // the POI itself is a live object drawn over the sheet (render/poiart.js): keep its footprint clear of names
   for (const p of pois) {
     const cx = Math.round(p.x * P + P / 2), cy = Math.round(p.y * P + P / 2);
-    occ.push({ x: cx - 10, y: cy - 16, w: 20, h: 23 });
+    occ.push(live ? { x: cx - 15, y: cy - 22, w: 31, h: 33 } : { x: cx - 10, y: cy - 16, w: 20, h: 23 });
   }
   for (const p of pois) {
     const cx = p.x * P + P / 2, cy = p.y * P + P / 2;
     const col = TYPE_COLOR[p.type] || PAL.ink;
-    placeLabel(ctx, p.name || p.id, { x: cx, y: cy - 3 }, 20, 20, col, occ, free, { font: 'small', italic: p.type === 'lochan' || p.type === 'waterfall' });
+    placeLabel(ctx, p.name || p.id, { x: cx, y: cy - (live ? 5 : 3) }, live ? 32 : 20, live ? 34 : 20, col, occ, free, { font: 'small', italic: p.type === 'lochan' || p.type === 'waterfall' });
     if ((p.type === 'trig' || p.type === 'summit') && p.elevation != null) {
       placeLabel(ctx, String(Math.round(p.elevation)), { x: cx, y: cy + 8 }, 20, 6, col, occ, free, { font: 'small' });
     }
   }
 }
 
-function drawFeatureLabels(ctx, world, W, occ, free, cls) {
+const plain = (s) => String(s || '').normalize('NFD').replace(/[^a-z]/gi, '').toLowerCase();
+const sameName = (a, b) => { const x = plain(a), y = plain(b); return !!x && !!y && (x === y || x.includes(y) || y.includes(x)); };
+
+function drawFeatureLabels(ctx, world, W, occ, free, cls, live) {
   const P = CELL_PX;
   const labels = (world.features && world.features.labels) || [];
   for (const l of labels) {
+    // a place already named beside its object is not named twice
+    if (live && (world.pois || []).some((p) => sameName(p.name, l.text) && Math.hypot(p.x - l.x, p.y - l.y) < 45)) continue;
     const cx = Math.round(l.x * P + P / 2), cy = Math.round(l.y * P + P / 2);
     let font = 'main', color = PAL.ink, italic = false, spacing = 0, text = l.text;
     if (l.kind === 'water') { color = PAL.waterInk; italic = true; spacing = 1; }

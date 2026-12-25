@@ -194,7 +194,7 @@ export default {
     // chain 1: skim the moss lochan
     { id: 'loch-righ-mor', type: 'lochan', name: 'Loch Righ Mòr', x: 144, y: 192, hint: 'A black lochan in the moss. Tak a lang rin an skite ower it.' },
     // chain 2: strike the cairn on the shoulder of the Paps
-    { id: 'carn-an-oir', type: 'cairn', name: "Càrn Gualainn an Òir", x: 258, y: 330, hint: "A cairn on the Pap's shouther. Come doun aff the tap an dunt it." },   // * name
+    { id: 'carn-an-oir', type: 'cairn', name: "Càrn Gualainn an Òir", x: 294, y: 299, hint: "A cairn on the Pap's shouther. Come doun aff the tap an dunt it." },   // * name
     { id: 'clach-na-caillich', type: 'stone', name: 'Clach na Caillich', x: 206, y: 46, hint: 'Her stane abune the coire. Chap it three times tae hear her washin.' },            // * name
     { id: 'glengarrisdale', type: 'bothy', name: 'Glengarrisdale', x: 150, y: 156, hint: 'A bothy on the wast shore. Haud SHIFT at the door an bide.' },
     { id: 'cruib', type: 'bothy', name: 'Cruib', x: 202, y: 230, hint: 'A bothy on Loch Tarbert. Stop by the door twa seconds.' },

@@ -130,7 +130,7 @@ export default {
   zones: [
     { id: 'shore', name: 'the loch shore', x: 318, y: 216, r: 64 },
     { id: 'pass', name: 'the Pass', x: 118, y: 186, r: 56 },
-    { id: 'corrie', name: 'the reservoir corrie', x: 206, y: 128, r: 34 },
+    { id: 'corrie', name: 'the reservoir corrie', x: 206, y: 128, r: 48 },
     { id: 'horseshoe', name: 'the horseshoe', x: 180, y: 86, r: 46 },
     { id: 'strae', name: 'Glen Strae', x: 330, y: 80, r: 56 },
   ],

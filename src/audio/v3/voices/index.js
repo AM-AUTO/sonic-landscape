@@ -8,4 +8,5 @@ export { Stylus } from './stylus.js';
 export { Strings } from './strings.js';
 export { Keys } from './keys.js';
 export { Tape } from './tape.js';
+export { Cloud } from './cloud.js';
 export { PATCHES } from './patches.js';

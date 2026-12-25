@@ -84,42 +84,56 @@ function album(id, seed = 1, secs = 40) {
 const notes = (score) => score.rig.trace.filter((e) => e.midi !== undefined);
 
 // ---------------------------------------------------------------- the written material
-test('all written material is in key, parses, and themes sit between D3 and E5', () => {
+const scaleOf = (t, c) => c.scale || t.scale;
+const allChords = (t) => Object.values(t.chords).flat();
+/** every pitch class the track may sound: its own scale and those its borrowed chords bring */
+const lawful = (t) => new Set([...t.scale, ...allChords(t).flatMap((c) => [...(c.scale || []), ...c.pad.map(pc), pc(c.bass), ...c.stab.map(pc)])]);
+
+test('all written material parses, sits in its chord scales, and themes sit between D3 and E5', () => {
   for (const t of ALBUM) {
+    const ok = lawful(t);
     for (const which of ['call', 'answer']) {
       assert.equal(t.theme[which].length, 4, `${t.id} ${which}`);
       for (const n of melody(t.theme[which])) {
-        assert.ok(t.scale.includes(pc(n.midi)), `${t.id} ${which} ${n.midi}`);
+        assert.ok(ok.has(pc(n.midi)), `${t.id} ${which} ${n.midi}`);
         assert.ok(n.midi >= 50 && n.midi <= 76, `${t.id} ${which} range ${n.midi}`);
       }
     }
-    for (const n of melody(t.counter)) assert.ok(t.scale.includes(pc(n.midi)), `${t.id} counter`);
-    for (const loop of Object.values(t.chords)) for (const c of loop) if (!c.cameo) for (const m of [...c.pad, c.bass, ...c.stab]) assert.ok(t.scale.includes(pc(m)), `${t.id} ${c.sym} ${m}`);
+    for (const n of melody(t.counter)) assert.ok(ok.has(pc(n.midi)), `${t.id} counter`);
+    for (const c of allChords(t)) if (!c.cameo) for (const m of [...c.pad, c.bass, ...c.stab]) assert.ok(scaleOf(t, c).includes(pc(m)), `${t.id} ${c.sym} ${m}`);
     for (const d of Object.values(t.drums)) { hitBar(d); if (d.slices) sliceBar(d.slices); }
     for (const bars of Object.values(t.bass)) for (const b of bars) assert.equal(b.trim().split(/\s+/).length, 16, `${t.id} bass ${b}`);
     for (const c of Object.values(t.comp)) for (const b of c.bars) assert.equal(b.trim().split(/\s+/).length, 16, `${t.id} comp ${b}`);
-    for (const [name, S] of Object.entries(t.sections)) {
-      for (const d of [...(S.drums || []), ...(S.fills || []), ...(S.over ? [S.over] : [])]) assert.ok(t.drums[d], `${t.id} ${name} drum ${d}`);
+    for (const [name, S0] of Object.entries(t.sections)) for (const S of [S0, { ...S0, ...((S0.brk && S0.brk.after) || {}) }]) {
+      for (const d of [...(S.drums || []), ...(S.cycle || []).flat(), ...(S.fills || []), ...(S.over ? [S.over] : [])]) assert.ok(t.drums[d], `${t.id} ${name} drum ${d}`);
       for (const b of S.bass || []) assert.ok(t.bass[b], `${t.id} ${name} bass ${b}`);
       if (S.comp) assert.ok(t.comp[S.comp], `${t.id} ${name} comp`);
-      assert.ok(t.chords[S.chords || 'main'], `${t.id} ${name} chords`);
+      for (const c of [].concat(S.chords || 'main')) assert.ok(t.chords[c], `${t.id} ${name} chords ${c}`);
+      assert.ok(t.parts[S.lead || 'theme'], `${t.id} ${name} lead`);
     }
     assert.ok(ORCHESTRA[t.id], t.id);
+    if (t.signature) assert.ok(t.drums[t.signature], `${t.id} signature`);
+    assert.ok(t.surprise, `${t.id} has no surprise`);
   }
 });
 
-test('the Contour Motif (scale degrees 0 2 4 1 3) is in every theme', () => {
+test('the theme changes voice between sections, and is stated whole before the peak', () => {
   for (const t of ALBUM) {
-    const line = [...melody(t.theme.call), ...melody(t.theme.answer)].map((n) => pc(n.midi));
-    const sc = [...t.scale].sort((a, b) => a - b);
-    const tonic = pc({ A: 9, 'F#': 6, D: 2, E: 4, Bb: 10, G: 7, F: 5 }[t.tonic]);
-    const at = sc.indexOf(tonic);
-    let found = false;
-    for (let shift = 0; shift < sc.length && !found; shift++) {
-      const motif = [0, 2, 4, 1, 3].map((d) => sc[(at + shift + d) % sc.length]);
-      for (let i = 0; i + 5 <= line.length; i++) if (motif.every((p, k) => line[i + k] === p)) { found = true; break; }
-    }
-    assert.ok(found, t.id);
+    const keys = Object.keys(t.sections).filter((k) => k.startsWith('key')).sort();
+    const voice = (S) => { const p = t.parts[S.lead || 'theme']; return p.patch || p.voice; };
+    const used = new Set(['wander', ...keys, 'peak'].map((k) => voice(t.sections[k])));
+    assert.ok(used.size >= 3, `${t.id} leads ${[...used]}`);
+    const heard = ['wander', 'key1'].filter((k) => t.sections[k].theme === 'full');
+    assert.ok(heard.length, `${t.id} holds its tune back`);
+  }
+});
+
+test('the Contour Motif (scale degrees 0 2 4 1 3) leaves every side but the last, in its own key', () => {
+  for (const t of ALBUM.filter((x) => !x.final)) {
+    const score = make(t.id, 2), level = levelOf(t.id);
+    run(score, level, 3);
+    run(score, level, 2 * (240 / t.bpm) + 2, () => ({ levelComplete: true }));
+    assert.ok(score.logList.some((e) => e.kind === 'motif'), t.id);
   }
 });
 
@@ -129,10 +143,10 @@ test('every track: notes in key or chord, A present, sections on 4-bar lines, no
     times.length = 0;
     const score = album(track.id, 3, 60);
     assert.deepEqual(score.rig.errors, [], track.id);
-    const chordPcs = new Set(Object.values(track.chords).flat().flatMap((c) => [...c.pad, c.bass, ...c.stab].map(pc)));
+    const ok = lawful(track);
     for (const n of notes(score)) {
       assert.ok(Number.isFinite(n.midi) && Number.isFinite(n.t) && n.t >= 0, `${track.id} ${JSON.stringify(n)}`);
-      assert.ok(track.scale.includes(pc(n.midi)) || chordPcs.has(pc(n.midi)) || track.final, `${track.id} out of key: ${n.role} ${n.midi}`);
+      assert.ok(ok.has(pc(n.midi)) || track.final, `${track.id} out of key: ${n.role} ${n.midi}`);
     }
     for (const x of times) assert.ok(typeof x !== 'number' || Number.isFinite(x), track.id + ' NaN reached a voice');
     assert.ok(notes(score).some((n) => pc(n.midi) === 9), track.id + ' has no A');
@@ -152,6 +166,7 @@ function phrases(score, track) {
   const sd = 60 / track.bpm / 4, start = score.logList.find((e) => e.kind === 'track').t;
   const out = [];
   for (const e of score.rig.trace) {
+    if (e.gate !== undefined) continue;
     const step = Math.round((e.t - start) / sd);
     const p = Math.floor(step / 128);
     (out[p] || (out[p] = [])).push(`${step % 128}:${e.role || e.drum || (e.slice !== undefined ? 's' + e.slice : e.fx)}:${e.midi ?? ''}`);
@@ -204,6 +219,8 @@ test('contour crossings play the written theme: call going up, answer coming dow
   const track = ALBUM[0];
   const score = make(track.id, 1);
   const level = levelOf(track.id);
+  // past the record's own statement of the tune (the first eight bars), crossings lead it
+  run(score, level, 25);
   run(score, level, 8, (t, k) => ({ events: k % 20 === 0 ? [{ type: 'contour', dir: t < 4 ? 1 : -1, major: true }] : [] }));
   const played = score.logList.filter((e) => e.kind === 'theme' && e.by === 'player');
   const call = melody(track.theme.call).map((n) => n.midi), answer = melody(track.theme.answer).map((n) => n.midi);
@@ -219,7 +236,7 @@ test('Nevis ends on A in every octave, lifts the needle, and is then silent', ()
   const last = notes(score).filter((n) => n.t >= final.t - 0.02);
   assert.ok(last.every((n) => pc(n.midi) === 9), 'non-A after the final chord: ' + last.filter((n) => pc(n.midi) !== 9).map((n) => n.role + ':' + n.midi));
   assert.ok(new Set(last.map((n) => n.midi)).size >= 4);
-  assert.equal(score.rig.trace.filter((e) => e.t > lift.t + 0.3).length, 0, 'something plays after the lift');
+  assert.equal(score.rig.trace.filter((e) => e.t > lift.t + 0.3 && e.gate === undefined).length, 0, 'something plays after the lift');
 });
 
 test('the clock runs, and Nevis doubles to 160 at the peak', () => {
@@ -241,7 +258,7 @@ test('every crossing and zone on every track: in key, on the grid, and no two cr
     const score = make(track.id, 4);
     run(score, level, 2);
     const seen = new Set();
-    const chordPcs = new Set(Object.values(track.chords).flat().flatMap((c) => [...c.pad, c.bass, ...c.stab].map(pc)));
+    const ok = lawful(track);
     for (const what of CROSSINGS) {
       run(score, level, 0.6);
       const before = new Set(score.rig.trace);
@@ -253,7 +270,7 @@ test('every crossing and zone on every track: in key, on the grid, and no two cr
       const mine = score.rig.trace.filter((e) => !before.has(e) && e.t >= log.t - 0.001 && ((e.fx) || e.drum || e.role === 'piece' || e.role === 'sub'));
       assert.ok(mine.length, `${track.id} ${what} silent`);
       seen.add(mine.map((e) => `${e.drum || e.fx || e.role}${e.patch || ''}${Math.round((e.t - log.t) * 100)}`).sort().join());
-      for (const e of mine) if (e.midi !== undefined) assert.ok(track.scale.includes(pc(e.midi)) || chordPcs.has(pc(e.midi)), `${track.id} ${what} ${e.midi}`);
+      for (const e of mine) if (e.midi !== undefined) assert.ok(ok.has(pc(e.midi)), `${track.id} ${what} ${e.midi}`);
     }
     assert.equal(seen.size, CROSSINGS.length, track.id);
     run(score, level, 1, (t, k) => ({ events: k === 0 ? [{ type: 'zone', id: 'z1', name: 'The Flats' }] : [] }));
@@ -262,10 +279,17 @@ test('every crossing and zone on every track: in key, on the grid, and no two cr
   }
 });
 
+/** the written order before and after the reorder; the score follows whatever it is given */
+const OLD = ['corryvreckan', 'cruachan', 'lyon', 'rannoch', 'cairngorm', 'coe', 'cuillin', 'nevis'];
+const NEW = ['corryvreckan', 'cruachan', 'lyon', 'cuillin', 'rannoch', 'cairngorm', 'coe', 'nevis'];
+const bpmOf = (id) => ALBUM.find((t) => t.id === id).bpm;
+
 /** finish a level and play its record for `seconds` */
-function record(id, seconds, { skipAt = Infinity } = {}) {
+function record(id, seconds, { skipAt = Infinity, order = LEVELS.map((l) => l.id) } = {}) {
   const level = levelOf(id);
-  const score = make(id, 6);
+  const score = new Score(fakeEngine(), { voices: VOICES, seed: 6, order });
+  score.rig.trace = [];
+  score.setLevel(level);
   run(score, level, 3);
   run(score, level, 0.05, () => ({ levelComplete: true, events: [{ type: 'level-complete' }] }));
   const marks = [['poi', 'trig'], ['land'], ['poi', 'cairn'], ['skim'], ['poi', 'stone'], ['hit'], ['poi', 'summit'], ['gate']].map(([kind, type], i) => ({ t: i * 10, x: i, y: i, kind, type, power: 0.8 }));
@@ -282,28 +306,145 @@ function record(id, seconds, { skipAt = Infinity } = {}) {
   return { score, t0, level };
 }
 
-test('the record: marks strike again, and it turns into the next side', () => {
-  for (const track of ALBUM.slice(0, 7)) {
-    const { score } = record(track.id, 14);
-    assert.deepEqual(score.rig.errors, [], track.id);
-    assert.equal(score.logList.filter((e) => e.kind === 'mark').length, 8, track.id);
+test('the record strikes its marks and turns into whatever side comes next, in either order', () => {
+  for (const order of [OLD, NEW]) for (let i = 0; i < order.length - 1; i++) {
+    const { score } = record(order[i], 14, { order });
+    assert.deepEqual(score.rig.errors, [], order[i]);
+    assert.equal(score.logList.filter((e) => e.kind === 'mark').length, 8, order[i]);
     const turn = score.logList.filter((e) => e.kind === 'turn');
-    assert.equal(turn.length, 1, track.id);
-    assert.equal(turn[0].bpm, ALBUM[ALBUM.indexOf(track) + 1].bpm);
+    assert.equal(turn.length, 1, order[i]);
+    assert.equal(turn[0].to, order[i + 1]);
+    assert.equal(turn[0].bpm, bpmOf(order[i + 1]));
   }
 });
 
-test('the record of VIII: all eight sheets, then the A, the lift and silence (also when skipped)', () => {
-  const { score, t0, level } = record('nevis', 28);
-  assert.deepEqual(score.logList.filter((e) => e.kind === 'record-sheet').map((e) => e.of), ALBUM.map((t) => t.id));
-  assert.ok(!score.logList.some((e) => e.kind === 'needle-lift' && e.t < t0 + 24), 'lifted during the record');
-  run(score, level, 16, () => ({ levelComplete: true, gateOpen: true, form: 4 }));
-  const a = score.logList.find((e) => e.kind === 'final-a'), lift = score.logList.find((e) => e.kind === 'needle-lift');
-  assert.ok(a && lift && a.t > t0 + 23 && lift.t > a.t, JSON.stringify({ a, lift, t0 }));
-  assert.ok(notes(score).filter((n) => n.t > a.t + 0.05).every((n) => pc(n.midi) === 9));
-  assert.deepEqual(score.rig.errors, []);
+test('the run-out taps the next side tempo and the ghost is the side before, in either order', () => {
+  for (const order of [OLD, NEW]) for (const id of ['cuillin', 'coe']) {
+    const score = new Score(fakeEngine(), { voices: VOICES, seed: 6, order });
+    score.setLevel(levelOf(id));
+    assert.equal(score.seq.nextBpm, bpmOf(order[order.indexOf(id) + 1]), id);
+    assert.equal(score.seq.ghostId, order[order.indexOf(id) - 1], id);
+    assert.equal(score.seq.final, false);
+  }
+});
 
+test('the last side: every sheet in playing order, then the A, the lift and silence (also when skipped)', () => {
+  for (const order of [OLD, NEW]) {
+    const { score, t0, level } = record('nevis', 28, { order });
+    assert.deepEqual(score.logList.filter((e) => e.kind === 'record-sheet').map((e) => e.of), order);
+    assert.ok(!score.logList.some((e) => e.kind === 'needle-lift' && e.t < t0 + 24), 'lifted during the record');
+    run(score, level, 16, () => ({ levelComplete: true, gateOpen: true, form: 4 }));
+    const a = score.logList.find((e) => e.kind === 'final-a'), lift = score.logList.find((e) => e.kind === 'needle-lift');
+    assert.ok(a && lift && a.t > t0 + 23 && lift.t > a.t, JSON.stringify({ a, lift, t0 }));
+    assert.ok(notes(score).filter((n) => n.t > a.t + 0.05).every((n) => pc(n.midi) === 9));
+    assert.deepEqual(score.rig.errors, []);
+  }
   const skipped = record('nevis', 28, { skipAt: 5 });
   run(skipped.score, skipped.level, 16, () => ({ levelComplete: true, gateOpen: true, form: 4 }));
   assert.ok(skipped.score.logList.some((e) => e.kind === 'needle-lift'));
+});
+
+// ---------------------------------------------------------------- the surprises
+/** wake the whole chain quickly, then open the gate and stay at the peak for `bars` */
+function toPeak(id, bars, seed = 4) {
+  const level = levelOf(id), chain = level.gate.chain, t = ALBUM.find((x) => x.id === id);
+  const score = make(id, seed);
+  const bar = 240 / t.bpm;
+  run(score, level, bar * 4 + 0.5);
+  // one place at a time, long enough in each key section for a section to be entered
+  for (let k = 1; k < chain.length; k++) run(score, level, bar * 8, () => ({ form: k, player: { speed: 4 } }));
+  run(score, level, bar * (bars + 4), () => ({ form: chain.length, gateOpen: true, player: { speed: 4 } }));
+  return score;
+}
+
+test('each side has its surprise, tied to play, and puts everything back afterwards', () => {
+  for (const track of ALBUM) {
+    const score = toPeak(track.id, track.id === 'nevis' ? 30 : 26);
+    assert.deepEqual(score.rig.errors, [], track.id);
+    const hit = score.logList.filter((e) => e.kind === 'surprise');
+    assert.equal(hit.length, 1, `${track.id} surprises ${hit.length}`);
+    const gates = {};
+    for (const e of score.rig.trace) if (e.gate !== undefined) gates[e.gate] = e.value;
+    assert.ok(Object.values(gates).every((v) => v === 1), `${track.id} left a channel shut ${JSON.stringify(gates)}`);
+    assert.equal(score.rig.tune, 0, track.id);
+  }
+});
+
+test('leaving early or lingering does not break a surprise', () => {
+  for (const track of ALBUM) {
+    const level = levelOf(track.id);
+    for (let bars = 1; bars <= 6; bars += 1) {
+      const score = toPeak(track.id, bars - 4, 9);
+      run(score, level, (240 / track.bpm) * 3, () => ({ form: 4, gateOpen: true, levelComplete: true }));
+      assert.deepEqual(score.rig.errors, [], track.id);
+      assert.equal(score.rig.tune, 0, `${track.id} stayed flat after leaving at ${bars}`);
+      assert.ok(Object.values(score.seq.gates).every((v) => v === 1), `${track.id} left shut at ${bars}`);
+    }
+    const long = toPeak(track.id, 80, 11);
+    assert.deepEqual(long.rig.errors, [], track.id);
+    assert.equal(long.logList.filter((e) => e.kind === 'surprise').length, 1, track.id);
+  }
+});
+
+test('two places firing in one bar take turns: one set piece a bar', () => {
+  for (const track of ALBUM) {
+    const level = levelOf(track.id);
+    for (const pair of [['cairn', 'waterfall'], ['trig', 'summit'], ['summit', 'stone']]) {
+      const score = make(track.id, 8);
+      const played = new Map();
+      const bars = score.pieces.bars;
+      run(score, level, 1);
+      for (const k of Object.keys(bars)) if (!score.spy) { /* spy below */ }
+      const orig = score.pieces.onBar.bind(score.pieces);
+      score.pieces.onBar = (info) => {
+        const live = score.pieces.active.filter((a) => info.bar >= a.start && info.bar < a.start + a.len);
+        played.set(info.bar, live.map((a) => a.type));
+        orig(info);
+      };
+      run(score, level, 24 * (240 / track.bpm), (t, k) => ({ events: k === 0 ? pair.map((type, i) => ({ type: 'poi', full: true, power: 0.9, poi: { id: 'x' + i, type } })) : [] }));
+      for (const [bar, live] of played) assert.ok(live.length <= 1, `${track.id} bar ${bar} stacks ${live}`);
+      const heard = new Set([...played.values()].flat());
+      assert.deepEqual([...heard].sort(), [...pair].sort(), track.id);
+      assert.deepEqual(score.rig.errors, []);
+    }
+  }
+});
+
+// ---------------------------------------------------------------- what the old score's tests guarded, kept
+const fingerprint = (s) => s.rig.trace.map((e) => `${e.t.toFixed(4)}:${e.role || e.drum || e.fx || e.gate || 's' + e.slice}:${e.midi ?? ''}:${(e.vel ?? e.value ?? 0).toFixed(3)}`).join('|');
+
+test('the same seed and the same play give the same music', () => {
+  for (const id of ['corryvreckan', 'coe']) assert.equal(fingerprint(album(id, 7, 30)), fingerprint(album(id, 7, 30)), id);
+});
+
+test('an event is used once: with none arriving, crossings play nothing more', () => {
+  const score = make('corryvreckan', 1), level = levelOf('corryvreckan');
+  run(score, level, 2, (t, k) => ({ events: k === 10 ? [{ type: 'contour', dir: 1, major: true }] : [] }));
+  const count = score.logList.filter((e) => e.kind === 'theme' && e.by === 'player').length;
+  run(score, level, 4);
+  assert.equal(score.logList.filter((e) => e.kind === 'theme' && e.by === 'player').length, count);
+});
+
+test('asking for the same level again changes nothing; changing level starts that record cleanly', () => {
+  const score = make('lyon', 1), level = levelOf('lyon');
+  run(score, level, 3);
+  const seq = score.seq;
+  score.setLevel(level); score.setLevel(level);
+  assert.equal(score.seq, seq);
+  score.setLevel(levelOf('coe'));
+  run(score, levelOf('coe'), 3);
+  assert.equal(score.track.id, 'coe');
+  assert.equal(score.clock().bpm, 160);
+  assert.deepEqual(score.rig.errors, []);
+});
+
+test('a long gap between updates skips ahead instead of bursting', () => {
+  const score = make('cruachan', 1), level = levelOf('cruachan');
+  run(score, level, 4);
+  const before = score.rig.trace.length;
+  score.ctx.currentTime += 40;
+  run(score, level, 0.05);
+  const burst = score.rig.trace.slice(before);
+  assert.ok(burst.length < 60, `${burst.length} events at once`);
+  assert.ok(burst.every((e) => e.t >= score.ctx.currentTime - 0.3), 'something scheduled in the past');
 });

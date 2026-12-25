@@ -9,7 +9,10 @@
  */
 import { SINE, SINE_N, mtof, clamp, fin, TAU, EventQueue, runBlock, xorshift } from './util.js';
 
-const CTRL = 32;                 // samples between envelope / pitch updates (0.7 ms)
+const CTRL = 64;                 // samples between envelope / pitch updates (1.5 ms)
+// the operators' own sine: large enough to read without interpolation (noise floor near -72 dB)
+const OP_N = 16384, OP_M = OP_N - 1, OP_SINE = new Float32Array(OP_N);
+for (let i = 0; i < OP_N; i++) OP_SINE[i] = Math.sin((TAU * (i + 0.5)) / OP_N);
 const SILENT = 96;               // dB: an operator this far down is off
 const DB_STEP = 16;              // table entries per dB
 const DB_MAX = 160;
@@ -65,6 +68,8 @@ class Voice {
     this.fbAmt = 0; this.velCar = 0; this.velMod = 0; this.ksl = 0;
     this.rate = new Float64Array(16);         // per op: attack/s, decay dB/s, sustain dB/s, release dB/s
     this.gain = 0; this.carNorm = 1; this.carriers = 1;
+    this.half = false; this.pend = false; this.next = 0; this.prev = 0;   // half-rate rendering of dark voices
+    this.twin = null; this.lift = 1; this.liftT = 1;                      // unison partner, dropped on release
   }
 }
 
@@ -73,7 +78,7 @@ export function createFM(sr, { voices = 8, patches = {}, seed = 1 } = {}) {
   const pool = [];
   for (let i = 0; i < max * 3 + 8; i++) pool.push(new Voice());
   return {
-    sr, max, pool, patches, q: new EventQueue(), rand: xorshift(seed * 2654435761),
+    sr, max, cap: Math.max(12, Math.round(max * 2.2)), pool, patches, q: new EventQueue(), rand: xorshift(seed * 2654435761),
     bright: 0.5, crunch: 0, lfo: 1, brightT: 0.5, crunchT: 0, lfoT: 1,
     wowPh: 0, flutPh: 0, frame: 0, count: 0,
     dcL: 0, dcR: 0, xL: 0, xR: 0, dcA: Math.exp(-TAU * 24 / sr),
@@ -84,7 +89,7 @@ export function createFM(sr, { voices = 8, patches = {}, seed = 1 } = {}) {
 /** number of sounding (not fading-out) voices */
 export function fmLoad(st) { let n = 0; for (const v of st.pool) if (v.on && !v.killStep) n++; return n; }
 
-function steal(st, v) { v.killStep = 1 / (0.009 * st.sr); v.offAt = Infinity; }
+function steal(st, v, sec = 0.009) { v.killStep = 1 / (sec * st.sr); v.offAt = Infinity; v.twin = null; }
 
 function allocate(st) {
   let n = 0, free = null, victim = null, score = -Infinity;
@@ -96,7 +101,7 @@ function allocate(st) {
     if (s > score) { score = s; victim = v; }
   }
   // `voices` notes, with room for unison doubling and ringing tails; only past that is anything cut, released tails first
-  if (n >= st.max * 3 && victim) steal(st, victim);
+  if (n >= st.cap && victim) steal(st, victim);
   if (!free) {                                        // every slot busy: take the quietest dying one
     let best = st.pool[0];
     for (const v of st.pool) if (v.kill < best.kill) best = v;
@@ -151,6 +156,9 @@ function startVoice(st, m, patch, uniIdx, uniN) {
     v.ratio[k] = fin(op.mul, 1) * Math.pow(2, fin(op.det, 0) / 1200);
   }
   v.ticks = 0;
+  // voices whose low-pass sits well under 11 kHz are computed at half the sample rate (unnoticeable, half the cost)
+  v.half = patch.lp > 0 && patch.lp <= 3200 && !(patch.lpEnv > 0.5) && midi <= 79;
+  v.pend = false; v.next = 0; v.prev = 0; v.twin = null; v.lift = 1; v.liftT = 1;
   return v;
 }
 
@@ -161,7 +169,11 @@ export function fmApply(st, m) {
     if (!patch || !patch.ops) return;
     if (patch.mono) for (const v of st.pool) if (v.on && !v.killStep && v.patch === patch) steal(st, v);
     const n = patch.uni ? Math.max(1, patch.uni.n | 0) : 1;
-    for (let i = 0; i < n; i++) startVoice(st, m, patch, i, n);
+    let first = null;
+    for (let i = 0; i < n; i++) {
+      const v = startVoice(st, m, patch, i, n);
+      if (i === 0) first = v; else if (i === 1 && n === 2) { first.twin = v; }
+    }
   } else if (m.type === 'cc') {
     if (Number.isFinite(m.bright)) st.brightT = clamp(m.bright, 0, 1);
     if (Number.isFinite(m.crunch)) st.crunchT = clamp(m.crunch, 0, 1);
@@ -187,14 +199,22 @@ function release(v) {
   for (let k = 0; k < 4; k++) if (v.stage[k] !== OFF) v.stage[k] = REL;
 }
 
+/** note-off: a unison pair rings its tail on one voice, raised to match, while the partner fades over a quarter second */
+function noteOff(st, v) {
+  release(v);
+  const t = v.twin;
+  if (t && t.on && !t.killStep && t.born === v.born + 1) { release(t); steal(st, t, 0.25); v.liftT = 1.38; }
+  v.twin = null;
+}
+
 /** envelope, pitch and filter update; amplitudes ramp over the next CTRL samples */
 function control(st, v) {
-  const sr = st.sr, dt = CTRL / sr, p = v.patch;
+  const sr = st.sr, dt = CTRL / sr, p = v.patch, rate = v.half ? sr / 2 : sr;
   if (v.glide < 1) v.midi += (v.target - v.midi) * v.glide;
   v.age += dt;
   // drift: a slow bounded random walk
   const dr = fin(p.drift, 2);
-  v.driftV += (st.rand() - 0.5) * dr * 0.08 - v.driftV * 0.02;
+  v.driftV += (st.rand() - 0.5) * dr * 0.113 - v.driftV * 0.04;
   v.drift += v.driftV * dt * 12 - v.drift * dt * 0.15;
   let cents = v.detune + v.drift;
   let am = 0;
@@ -236,21 +256,22 @@ function control(st, v) {
     if (!car) db += Math.max(0, v.midi - 60) * fin(p.klsMod, 0.18);
     if (v.stage[k] === OFF) db = SILENT;
     const target = dbAmp(db);
-    v.dAmp[k] = (target - v.amp[k]) / CTRL;
+    v.dAmp[k] = (target - v.amp[k]) / CTRL;                // per output sample
     if (car && (v.stage[k] !== OFF || v.amp[k] > 1e-4)) alive = true;
     if (car && db < loud) loud = db;
     let hz = f * v.ratio[k] + fin(op.fix, 0);
     if (hz > sr * 0.45) hz = sr * 0.45;
     v.inc[k] = hz / sr;
   }
-  // a released voice 66 dB down is gone (the ramp below takes it to zero)
-  if (v.released && loud > 66) alive = false;
+  // a released voice 56 dB down is gone (the ramp below takes it to zero)
+  if (v.released && loud > 56) alive = false;
+  if (v.lift !== v.liftT) v.lift += (v.liftT - v.lift) * 0.02;
   // 2-pole low-pass (every fourth tick is plenty)
   const lp = fin(p.lp, 0);
-  if ((v.ticks++ & 3) !== 0) { /* keep the coefficient */ } else if (lp > 0) {
+  if ((v.ticks++ & 1) !== 0) { /* keep the coefficient */ } else if (lp > 0) {
     let fc = lp * Math.pow(2, ((v.midi - 60) / 12) * fin(p.lpKey, 0.5) + (st.bright - 0.5) * 3 + (p.lpVel ? (v.vel - 0.8) * p.lpVel : 0));
     if (p.lpEnv) fc *= Math.pow(2, p.lpEnv * Math.exp(-v.age / Math.max(0.01, fin(p.lpTime, 0.2))));
-    v.lpA = 1 - Math.exp(-TAU * clamp(fc, 40, sr * 0.45) / sr);
+    v.lpA = 1 - Math.exp(-TAU * clamp(fc, 40, rate * 0.45) / rate);
   } else v.lpA = 1;
   if (!alive) v.on = false;
 }
@@ -278,7 +299,7 @@ function renderSpan(st, outL, outR, i0, i1) {
         if (!v.on) continue;
       }
       renderVoice(st, v, outL, outR, i, n);
-      if (st.frame + n >= v.offAt) release(v);
+      if (st.frame + n >= v.offAt) noteOff(st, v);
     }
     i += n; st.frame += n;
   }
@@ -286,50 +307,55 @@ function renderSpan(st, outL, outR, i0, i1) {
 
 function renderVoice(st, v, outL, outR, i0, n) {
   const alg = v.alg;
-  const m21 = alg[0] * 4, m31 = alg[1] * 4, m32 = alg[2] * 4, m41 = alg[3] * 4, m42 = alg[4] * 4, m43 = alg[5] * 4;
+  const D = 4 * OP_N;                                          // a full-level modulator swings the phase 4 cycles
+  const m21 = alg[0] * D, m31 = alg[1] * D, m32 = alg[2] * D, m41 = alg[3] * D, m42 = alg[4] * D, m43 = alg[5] * D;
   const c1 = alg[6], c2 = alg[7], c3 = alg[8], c4 = alg[9];
-  let p1 = v.ph[0], p2 = v.ph[1], p3 = v.ph[2], p4 = v.ph[3];
-  const i1 = v.inc[0], i2 = v.inc[1], i3 = v.inc[2], i4 = v.inc[3];
+  const h = v.half ? 2 : 1;                                    // output samples per computed sample
+  let p1 = v.ph[0] * OP_N, p2 = v.ph[1] * OP_N, p3 = v.ph[2] * OP_N, p4 = v.ph[3] * OP_N;
+  const i1 = v.inc[0] * h * OP_N, i2 = v.inc[1] * h * OP_N, i3 = v.inc[2] * h * OP_N, i4 = v.inc[3] * h * OP_N;
   let a1 = v.amp[0], a2 = v.amp[1], a3 = v.amp[2], a4 = v.amp[3];
-  const d1 = v.dAmp[0], d2 = v.dAmp[1], d3 = v.dAmp[2], d4 = v.dAmp[3];
-  let f1 = v.f1, f2 = v.f2, kill = v.kill, l1 = v.lp1, l2 = v.lp2, fade = v.fade;
-  const fadeStep = 1 / (0.0015 * st.sr);
-  const ks = v.killStep, fb = v.fbAmt, lpA = v.lpA, crunch = st.crunch;
-  const g = v.gain * 0.5, gl = v.panL * g, gr = v.panR * g;
-  const N = SINE_N, M = SINE_N - 1, S = SINE;
+  const d1 = v.dAmp[0] * h, d2 = v.dAmp[1] * h, d3 = v.dAmp[2] * h, d4 = v.dAmp[3] * h;
+  let f1 = v.f1, f2 = v.f2, kill = v.kill, l1 = v.lp1, l2 = v.lp2, fade = v.fade, prev = v.prev;
+  const fadeStep = h / (0.0015 * st.sr);
+  const ks = v.killStep * h, fb = v.fbAmt * OP_N, lpA = v.lpA, crunch = st.crunch > 0.02 ? st.crunch : 0;
+  const g = v.gain * v.lift * 0.5, gl = v.panL * g, gr = v.panR * g;
+  const S = OP_SINE, M = OP_M;
   // phases are kept positive: modulation is offset by 16 cycles so the integer part can be masked
-  const OFFS = 16 * N;
-  for (let j = 0; j < n; j++) {
+  const OFFS = 16 * OP_N;
+  let j = i0;
+  const end = i0 + n;
+  if (v.pend) { outL[j] += v.next * gl; outR[j] += v.next * gr; j++; v.pend = false; }
+  while (j < end) {
     a1 += d1; a2 += d2; a3 += d3; a4 += d4;
-    let x = p1 * N + (f1 + f2) * fb * N + OFFS, k = x | 0, t = k & M;
-    const o1 = (S[t] + (S[t + 1] - S[t]) * (x - k)) * a1;
+    const o1 = S[(p1 + (f1 + f2) * fb + OFFS) & M] * a1;
     f2 = f1; f1 = o1;
-    x = p2 * N + o1 * m21 * N + OFFS; k = x | 0; t = k & M;
-    const o2 = (S[t] + (S[t + 1] - S[t]) * (x - k)) * a2;
-    x = p3 * N + (o1 * m31 + o2 * m32) * N + OFFS; k = x | 0; t = k & M;
-    const o3 = (S[t] + (S[t + 1] - S[t]) * (x - k)) * a3;
-    x = p4 * N + (o1 * m41 + o2 * m42 + o3 * m43) * N + OFFS; k = x | 0; t = k & M;
-    const o4 = (S[t] + (S[t + 1] - S[t]) * (x - k)) * a4;
-    p1 += i1; if (p1 >= 1) p1 -= 1;
-    p2 += i2; if (p2 >= 1) p2 -= 1;
-    p3 += i3; if (p3 >= 1) p3 -= 1;
-    p4 += i4; if (p4 >= 1) p4 -= 1;
+    const o2 = S[(p2 + o1 * m21 + OFFS) & M] * a2;
+    const o3 = S[(p3 + o1 * m31 + o2 * m32 + OFFS) & M] * a3;
+    const o4 = S[(p4 + o1 * m41 + o2 * m42 + o3 * m43 + OFFS) & M] * a4;
+    p1 += i1; if (p1 >= OP_N) p1 -= OP_N;
+    p2 += i2; if (p2 >= OP_N) p2 -= OP_N;
+    p3 += i3; if (p3 >= OP_N) p3 -= OP_N;
+    p4 += i4; if (p4 >= OP_N) p4 -= OP_N;
     let y = o1 * c1 + o2 * c2 + o3 * c3 + o4 * c4;
-    if (crunch > 0) {
+    if (crunch !== 0) {
       // the 9-bit DAC and its ladder step at the zero crossing
       const q = Math.round(y * 96) / 96 + (y < 0 ? -0.012 : y > 0 ? 0.004 : 0);
       y += (q - y) * crunch;
     }
-    if (lpA < 1) { l1 += lpA * (y - l1); l2 += lpA * (l1 - l2); y = l2; }
-    if (ks) { kill -= ks; if (kill <= 0) { kill = 0; v.on = false; break; } }
+    if (lpA < 0.999) { l1 += lpA * (y - l1); l2 += lpA * (l1 - l2); y = l2; }
+    if (ks !== 0) { kill -= ks; if (kill <= 0) { kill = 0; v.on = false; break; } y *= kill; } else y *= kill;
     if (fade < 1) { fade += fadeStep; if (fade > 1) fade = 1; y *= fade; }
-    y *= kill;
-    outL[i0 + j] += y * gl;
-    outR[i0 + j] += y * gr;
+    if (h === 1) { outL[j] += y * gl; outR[j] += y * gr; j++; continue; }
+    // half rate: the in-between sample first, then this one (held over if the span ends here)
+    const mid = 0.5 * (prev + y);
+    prev = y;
+    outL[j] += mid * gl; outR[j] += mid * gr; j++;
+    if (j < end) { outL[j] += y * gl; outR[j] += y * gr; j++; } else { v.next = y; v.pend = true; }
   }
-  v.ph[0] = p1; v.ph[1] = p2; v.ph[2] = p3; v.ph[3] = p4;
+  const inv = 1 / OP_N;
+  v.ph[0] = p1 * inv; v.ph[1] = p2 * inv; v.ph[2] = p3 * inv; v.ph[3] = p4 * inv;
   v.amp[0] = a1; v.amp[1] = a2; v.amp[2] = a3; v.amp[3] = a4;
-  v.f1 = f1; v.f2 = f2; v.kill = kill; v.lp1 = l1; v.lp2 = l2; v.fade = fade;
+  v.f1 = f1; v.f2 = f2; v.kill = kill; v.lp1 = l1; v.lp2 = l2; v.fade = fade; v.prev = prev;
 }
 
 /** render one block; frame0 = absolute frame of outL[0] */

@@ -3,6 +3,7 @@
  * Each takes an env { R, ctx, state, ui, t, since, SW, SH } from the renderer.
  */
 import { LEVELS } from '../world/levels/index.js';
+import { albumPos } from './album.js';
 import { PAL } from './palette.js';
 import { drawText, measureText, wrapText } from './font.js';
 import { rect, frame, hline, vline, pline, panel, px, ditherRect, clamp, ruler, pcircle } from './draw.js';
@@ -57,7 +58,7 @@ function levelList(ui) {
 // ================================================================== title
 // The start screen is one full-bleed painting (panels.js 'title'; five greyscale + ember variants, src/render/title/*.js: castlerigg,
 // shelter, mentol, dolmen, menhir; ui.titleVariant picks one); only the small lines of text are drawn over it, where TITLE_LAYOUT says.
-const TITLE_SPECS = Object.freeze(Object.fromEntries(TITLE_VARIANTS.map((v) => [v, Object.freeze({ kind: 'title', levelIndex: 3, variant: v, warm: true })])));
+const TITLE_SPECS = Object.freeze(Object.fromEntries(TITLE_VARIANTS.map((v) => [v, Object.freeze({ kind: 'title', levelIndex: albumPos('rannoch'), variant: v, warm: true })])));
 const TITLE_SPEC = TITLE_SPECS[TITLE_DEFAULT];
 function title(env) {
   const { ctx, t, SW, SH, ui } = env;
@@ -490,7 +491,7 @@ function motifStave(ctx, cx, y, t, acc = PAL.magenta) {
 function complete(env) {
   const { ctx, state, ui, t, since, SW, SH } = env;
   const lv = (state && state.world && state.world.level) || (state && state.level) || {};
-  const idx = lv.index != null ? lv.index : (state && state.levelIndex) || 0;
+  const idx = albumPos(lv);
   const ease = clamp(since / 0.5, 0, 1);
   const acc = accentOfLevel(lv), onAcc = onFill(acc);
   // the banner is set at 2x when it fits on one line, otherwise it wraps (still 2x) and the card grows

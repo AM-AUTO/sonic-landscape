@@ -1,5 +1,5 @@
 // Render jobs for tools/v3-voices.mjs: each builds the real engine in an OfflineAudioContext and plays one voice.
-import { createEngine } from '../src/audio/engine.js';
+import { createEngineV3 as createEngine } from '../src/audio/v3/engine.js';
 import * as V from '../src/audio/v3/voices/index.js';
 import { bakeBreak } from '../src/audio/v3/voices/breaks-bake.js';
 import { stylusTables } from '../src/audio/v3/voices/stylus.js';
@@ -61,7 +61,7 @@ job('psg', 5, ({ engine }) => {
   p.noise(4.7, 0.2, 0.8, { mode: 'periodic', rate: 1800, env: 'sustain' });
 });
 
-const KIT_BPM = { dusty: 80, electro: 90, drill: 160, gabbro: 120 };
+const KIT_BPM = { dusty: 80, electro: 90, drill: 160, gabbro: 120, broken: 90 };
 for (const [kit, bpm] of Object.entries(KIT_BPM)) {
   const loop = (8 * 60) / bpm;
   job(`breaks_${kit}`, loop + 0.6, ({ engine }) => {
@@ -141,6 +141,31 @@ job('stylus_materials', MATS.length * 1.5 + 0.3, ({ engine }) => {
   });
 });
 
+// density and grain length swept together, the top closed then opened
+job('stylus_perform', 14, ({ engine }) => {
+  const s = stylus(engine);
+  s.setHarmony(AMAJ9, 0, 0); s.setMaterial(1, 0);
+  drive(s, 0, 9, (u) => ({ rate: V.Stylus.rateFor(u), pos: 0.3 + 0.3 * u, level: 0.8, top: 0 }));
+  drive(s, 9, 12, () => ({ rate: 22, pos: 0.5, level: 0.8, top: 1 }));
+  drive(s, 12, 14, (u) => ({ rate: V.Stylus.rateFor(1 - u), pos: 0.5, level: 0.8, top: 0.35 }));
+});
+
+// capture pad and drums; freeze and smear; scrub; let a loop fall apart
+job('cloud', 18, ({ engine }) => {
+  const a = engine.channel('a', { gain: 0.6 }), d = engine.channel('d', { gain: 0.6, duck: false });
+  const fm = new V.FM(engine, a), br = new V.Breaks(engine, d, { seed: 3, bpm: 120, kit: 'electro' });
+  [[45, 57, 61, 64], [43, 55, 59, 62]].forEach((ch, i) => ch.forEach((m) => fm.note('warmPad', m, 0.05 + i * 2, 1.9, 0.7)));
+  for (let i = 0; i < 16; i++) br.slice(i, 0.05 + i * 0.25, 0.8);
+  const c = new V.Cloud(engine, null, { seed: 5 });
+  c.listen('music', d.output);
+  c.freeze(true, 4);
+  c.play({ pos: 1, spray: 0.3, size: 0.18, density: 30, spread: 0.9, level: 0.8 }, 4.05);
+  for (let t = 6; t < 8; t += 0.05) c.play({ pos: 1 - (t - 6) / 2, size: 0.06, density: 60, spray: 0.02 }, t);      // scrub
+  c.play({ pos: 0.7, size: 0.25, density: 14, pitch: 12, pitchSpray: 7, scale: [0, 7], reverse: 0.4, spray: 0.8 }, 8);
+  c.stop(9.5, 0.4);
+  c.erode({ len: 2, loss: 0.2, seg: 0.12 }, 10);
+});
+
 job('strings', 7, ({ engine }) => {
   const s = new V.Strings(engine, engine.channel('a'));
   s.chord([55, 58, 62, 69], 0.1, 2.9, 0.8, { bright: 0.45 });
@@ -184,7 +209,7 @@ job('dryfull', 8, full);          // the same voices with no engine around them:
 job('baseline', 4, ({ engine }) => { engine.channel('a'); });
 
 // level check through the real engine, default channels, one voice after another
-const SECTIONS = ['fm', 'breaks', 'stylus', 'acid', 'strings', 'keys', 'psg'];
+const SECTIONS = ['fm', 'breaks', 'stylus', 'acid', 'strings', 'keys', 'psg', 'cloud'];
 job('mix_levels', SECTIONS.length * 3, ({ engine }) => {
   const ch = (n) => engine.channel(n);
   const at = (i) => i * 3 + 0.05;
@@ -203,11 +228,17 @@ job('mix_levels', SECTIONS.length * 3, ({ engine }) => {
   [62, 66, 69, 64, 67, 50, 74, 73].forEach((m, i) => k.note(m, at(5) + i * 0.3, 0.5, 0.8));
   const p = new V.PSG(engine, ch('psg'));
   [69, 73, 76, 71, 74, 69, 73, 76].forEach((m, i) => p.tone(i % 2, m, at(6) + i * 0.3, 0.28, 0.8, { env: 'sustain' }));
+  // the cloud replays the strings it heard
+  const c = new V.Cloud(engine, null, { seed: 5 });
+  c.listen(ch('str').output);
+  c.freeze(true, at(5) - 0.2);
+  c.play({ pos: 0.8, spray: 0.2, size: 0.15, density: 30, level: 0.8 }, at(7));
+  c.stop(at(7) + 2.3, 0.2);
 }, { marks: SECTIONS.map((n, i) => [n, i * 3, i * 3 + 2.6]) });
 
 /**
  * A dry stand-in for the engine: the same gain staging to the master (channel gain, bus 0.75, glue compressor, make-up,
- * final 0.95) with no sends, so a job renders several times faster. 'mix_' / 'full' / 'baseline' jobs use the real engine.
+ * final 0.95) with no sends, so a job renders several times faster. 'mix_' / 'full' / 'baseline' / 'cloud' jobs use the real engine.
  */
 function rig(ctx) {
   const bus = new GainNode(ctx, { gain: 0.75 });
@@ -228,7 +259,7 @@ function rig(ctx) {
 async function render(name, real = false) {
   const j = JOBS[name];
   const ctx = new OfflineAudioContext(2, Math.ceil(j.seconds * SR), SR);
-  const engine = real || /^(mix_|full|baseline)$|^mix_/.test(name) ? await createEngine(ctx, { seed: 7 }) : rig(ctx);
+  const engine = real || /^(mix_|full|baseline|cloud)/.test(name) ? await createEngine(ctx, { seed: 7 }) : rig(ctx);
   await V.loadV3Worklets(ctx);
   const t0 = performance.now();
   j.run({ engine, ctx });

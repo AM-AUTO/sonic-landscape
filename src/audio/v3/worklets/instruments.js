@@ -1,10 +1,11 @@
-/** 'v3-psg' | 'v3-strings' | 'v3-keys' | 'v3-acid' | 'v3-break' | 'v3-stylus' processors. Messages carry `t` / `durS` in seconds. */
+/** 'v3-psg' | 'v3-strings' | 'v3-keys' | 'v3-acid' | 'v3-break' | 'v3-stylus' | 'v3-cloud' processors. Messages carry `t` / `durS` in seconds. */
 import { createPSG, psgMessage, psgProcess } from './psg-core.js';
 import { createStrings, stringsMessage, stringsProcess } from './strings-core.js';
 import { createKeys, keysMessage, keysProcess } from './keys-core.js';
 import { createAcid, acidMessage, acidProcess } from './acid-core.js';
 import { createBreak, breakMessage, breakProcess } from './break-core.js';
 import { createStylus, stylusMessage, stylusProcess } from './grain-core.js';
+import { createCloud, cloudMessage, cloudProcess } from './cloud-core.js';
 
 function toFrames(m) {
   if (m.t !== undefined) m.at = Math.max(0, Math.round(m.t * sampleRate));
@@ -74,16 +75,16 @@ registerProcessor('v3-acid', class extends AudioWorkletProcessor {
 registerProcessor('v3-stylus', class extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     const k = 'k-rate';
-    return ['rate', 'pos', 'dir', 'slip', 'level', 'air', 'freeze'].map((name) => ({
+    return ['rate', 'pos', 'dir', 'slip', 'level', 'air', 'freeze', 'top', 'scatter'].map((name) => ({
       name, automationRate: k,
-      defaultValue: name === 'pos' ? 0.5 : name === 'dir' ? 1 : 0,
-      minValue: name === 'dir' ? -1 : 0, maxValue: name === 'rate' ? 400 : name === 'level' ? 2 : 1,
+      defaultValue: name === 'pos' ? 0.5 : name === 'dir' ? 1 : name === 'top' ? 0.35 : name === 'scatter' ? -1 : 0,
+      minValue: name === 'dir' || name === 'scatter' ? -1 : 0, maxValue: name === 'rate' ? 400 : name === 'level' ? 2 : 1,
     }));
   }
   constructor(options) {
     super();
     this.st = createStylus(sampleRate, (options && options.processorOptions) || {});
-    this.p = { rate: 0, pos: 0.5, dir: 1, slip: 0, level: 0, air: 0, freeze: 0 };
+    this.p = { rate: 0, pos: 0.5, dir: 1, slip: 0, level: 0, air: 0, freeze: 0, top: 0.35, scatter: -1 };
     this.out = [null, null, null, null];
     this.port.onmessage = (e) => { if (!house(this, e.data)) stylusMessage(this.st, toFrames(e.data)); };
   }
@@ -93,9 +94,25 @@ registerProcessor('v3-stylus', class extends AudioWorkletProcessor {
     if (!h || !h[0] || !g || !g[0]) return true;
     const p = this.p, o = this.out;
     p.rate = params.rate[0]; p.pos = params.pos[0]; p.dir = params.dir[0]; p.slip = params.slip[0];
-    p.level = params.level[0]; p.air = params.air[0]; p.freeze = params.freeze[0];
+    p.level = params.level[0]; p.air = params.air[0]; p.freeze = params.freeze[0]; p.top = params.top[0]; p.scatter = params.scatter[0];
     o[0] = h[0]; o[1] = h[1] || h[0]; o[2] = g[0]; o[3] = g[1] || g[0];
     stylusProcess(this.st, o, currentFrame, p);
+    return true;
+  }
+});
+
+registerProcessor('v3-cloud', class extends AudioWorkletProcessor {
+  constructor(options) {
+    super();
+    this.st = createCloud(sampleRate, (options && options.processorOptions) || {});
+    this.port.onmessage = (e) => { if (!house(this, e.data)) cloudMessage(this.st, toFrames(e.data)); };
+  }
+  process(inputs, outputs) {
+    if (this.dead) return false;
+    const out = outputs[0], inp = inputs[0];
+    if (!out || !out[0]) return true;
+    const has = inp && inp.length;
+    cloudProcess(this.st, has ? inp[0] : null, has ? inp[1] || inp[0] : null, out[0], out[1] || out[0], currentFrame);
     return true;
   }
 });

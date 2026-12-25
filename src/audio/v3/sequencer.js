@@ -4,8 +4,11 @@
  * written parts are cut up; it never invents notes outside what is written or the chord of the moment.
  *
  *   - sections change on 4-bar lines (only the run-out may start on any bar line; it restarts the phrase there)
+ *   - a section says who sings (lead), who holds, what drums, and may carry a written breakdown (brk: grains alone, then
+ *     back with something new), a written noise swell, and the track's one structural surprise
  *   - every 8 bars a new "phrase recipe" (which variant of each part, fills, a stray chord fleck) is drawn from the
  *     session seed, and may not repeat an earlier recipe more than once
+ *   - a borrowed chord brings its own scale: bass degrees read it, and tune notes are bent into it
  *   - POI set pieces add their own events into each bar's plan through hooks.onBar
  */
 import { melody, drumBar, pc, ladder, nearestPc, fold } from './notation.js';
@@ -15,28 +18,46 @@ const SLICE_STEPS = 2;   // a break slice is an eighth
 
 /** scale degree above (or below, for negatives) a root: 1 = root, 5 = fifth, 8 = octave, -2 = one scale step down */
 export function degreeNote(root, deg, scale) {
-  const sc = scale.includes(pc(root)) ? scale : null;
-  if (!sc) return root + ({ 1: 0, 3: 7, 5: 7, 7: 7, 8: 12 }[deg] ?? (deg < 0 ? -5 : 0));
+  if (!scale.includes(pc(root))) return root + ({ 1: 0, 3: 7, 5: 7, 7: 7, 8: 12 }[deg] ?? (deg < 0 ? -5 : 0));
   let n = deg > 0 ? deg - 1 : deg + 1;   // steps
   let m = root;
   const dir = Math.sign(n);
-  while (n !== 0) { m += dir; if (sc.includes(pc(m))) n -= dir; }
+  while (n !== 0) { m += dir; if (scale.includes(pc(m))) n -= dir; }
   return m;
 }
 
+/** bend a written note into a borrowed chord's scale (nearest, a chord tone for preference) */
+export function snap(midi, chord) {
+  const sc = chord && chord.scale;
+  if (!sc || sc.includes(pc(midi))) return midi;
+  const tones = new Set(chord.pad.map(pc));
+  for (const d of [1, 2]) {
+    const cands = [midi + d, midi - d].filter((m) => sc.includes(pc(m)));
+    if (cands.length) return cands.find((m) => tones.has(pc(m))) ?? cands[0];
+  }
+  return midi;
+}
+
+/** the chords a section walks round */
+export const loopOf = (track, S) => [].concat(S.chords || 'main').flatMap((n) => track.chords[n]);
+
 export class Sequencer {
-  constructor(rig, track, { rng, log = () => {}, hooks = {}, album = null, nextBpm = null, scale = null } = {}) {
+  constructor(rig, track, { rng, log = () => {}, hooks = {}, album = null, nextBpm = null, final = null, ghost = null } = {}) {
     this.rig = rig; this.track = track; this.rng = rng; this.log = log; this.hooks = hooks;
     this.album = album;               // {id: track}: ghosts and cameos come from other tracks
     this.nextBpm = nextBpm;
+    this.final = final ?? !!track.final;                  // the last side of the record
+    this.ghostId = track.ghost === 'all' ? 'all' : ghost; // the side before this one
     this.form = 0; this.woken = new Set(); this.gateOpen = false; this.complete = false;
     this.energy = 0; this.stillT = 0; this.bothy = false; this.air = false;
-    this.playerLeadBar = -9; this.near = null;
-    this.section = null; this.step = 0; this.bar = -1; this.origin = 0; this.tNext = 0; this.plan = null;
+    this.playerLeadBar = -9; this.near = null; this.stating = false;
+    this.section = null; this.S = null; this.step = 0; this.bar = -1; this.origin = 0; this.tNext = 0; this.plan = null;
     this.bpm = track.bpm; this.history = []; this.recipeN = 0; this.seqCount = 0;
     this.segments = [];               // tempo map for the clock: {t, beat, bpm}
-    this.pulse = null; this.silent = false; this.journey = false; this.holding = false; this.finalFrom = null; this.quick = false; this.melodyCache = new Map(); this.drumCache = new Map();
-    this.bars = 0;
+    this.pulse = null; this.silent = false; this.journey = false; this.holding = false; this.finalFrom = null; this.quick = false;
+    this.melodyCache = new Map(); this.drumCache = new Map();
+    this.bars = 0; this.slip = 0; this.stick = null; this.done = new Set(); this.gates = {}; this.grain = null; this.cut = false;
+    this.flat = null;
   }
 
   get sd() { return 60 / this.bpm / 4; }
@@ -103,10 +124,15 @@ export class Sequencer {
     return keys[Math.min(this.form, keys.length) - 1] || 'wander';
   }
 
+  /** who sings in this section, and how high */
+  leadPart() { return this.track.parts[(this.S && this.S.lead) || 'theme'] || this.track.parts.theme; }
+  part(name, fallback) { return this.track.parts[(this.S && this.S[name]) || fallback]; }
+
   enter(name, t) {
     const prev = this.section;
-    this.section = name; this.origin = this.bar; this.recipe = null;
+    this.section = name; this.origin = this.bar; this.recipe = null; this.slip = 0;
     const S = this.track.sections[name];
+    this.S = S;
     const bpm = name === 'runout' ? this.bpm : (S.bpm || this.track.bpm);
     if (bpm !== this.bpm) {
       const last = this.segments[this.segments.length - 1];
@@ -116,10 +142,24 @@ export class Sequencer {
     }
     this.log({ t, kind: 'section', name, from: prev, bar: this.bar, bpm, form: this.form });
     this.rig.duck(0, t);
+    // whatever the last section had cut, bent or broken is put back
+    this.stick = null; this.flat = null; this.grain = null; this.cut = false;
+    this.vanish = null; this.forceDrums = null; this.replayed = false; this.silentFrom = undefined;
+    this.rig.tune = 0;
+    this.setGates({}, t);
     if (this.hooks.onSection) this.hooks.onSection(name, prev, t, S);
     if (name === 'runout') {
       this.runoutT = t;
-      if (!this.track.final && this.nextBpm) this.pulse = { t, period: 60 / this.nextBpm, n: 0 };
+      if (!this.final && this.nextBpm) this.pulse = { t, period: 60 / this.nextBpm, n: 0 };
+    }
+  }
+
+  /** open or shut whole channels at a moment (a written cut); anything not named is open */
+  setGates(shut, t) {
+    for (const name of GATED) {
+      const v = shut[name] ?? 1;
+      // opening starts a hair early, so the first blow back is whole
+      if ((this.gates[name] ?? 1) !== v) { this.gates[name] = v; this.rig.gate(name, v, v ? t - 0.015 : t); }
     }
   }
 
@@ -131,38 +171,55 @@ export class Sequencer {
     const want = this.want();
     if (this.section === null) this.enter(want, t);
     else if (want !== this.section && (want === 'runout' || rel0 % 4 === 0)) this.enter(want, t);
-    const rel = this.bar - this.origin;
-    const S = this.track.sections[this.section];
+    let rel = this.bar - this.origin - this.slip;
+    const base = this.track.sections[this.section];
     const plan = Array.from({ length: 16 }, () => []);
     this.plan = plan;
     const add = (step, fn) => { if (step >= 0 && step < 16) plan[step].push(fn); };
 
+    // a stuck cartridge: the same bar again, the music's own place held
+    if (this.stick) {
+      this.stick.n++;
+      if (this.stick.n < this.stick.times) { rel = this.stick.rel; this.slip++; }
+      else { this.stick = null; if (this.hooks.onRestore) this.hooks.onRestore(t); }
+    }
+
+    // a written breakdown: once it has happened, the section comes back with something it did not have
+    const B = base.brk;
+    const brkPhase = B && rel >= B.at ? (rel - B.at) % (B.every || 1e9) : -1;
+    const inBrk = brkPhase >= 0 && brkPhase < B.bars;
+    const S = B && B.after && rel >= B.at + B.bars ? { ...base, ...B.after } : base;
+    this.S = S;
+
     // chord of this bar
-    const loop = this.track.chords[S.chords || 'main'];
+    const loop = loopOf(this.track, S);
     const lenOf = (c) => S.barsPerChord || c.bars;
     const total = loop.reduce((a, c) => a + lenOf(c), 0);
-    let pos = rel % total, ci = 0;
+    const at = rel + (S.from || 0);            // where in the written loop (and tune) this bar is
+    let pos = at % total, ci = 0;
     while (pos >= lenOf(loop[ci])) { pos -= lenOf(loop[ci]); ci++; }
     const chord = loop[ci];
     this.chord = chord; this.chordPos = pos; this.chordBars = lenOf(chord);
 
     if (!this.recipe || rel % 8 === 0) this.recipe = this.newRecipe(S);
-    const info = { t, bar: this.bar, rel, chord, chordStart: pos === 0, chordBars: this.chordBars, sd: this.sd, barDur: this.barDur, section: this.section, S, add };
+    const info = { t, bar: this.bar, rel, at, chord, ci, chordStart: pos === 0, chordBars: this.chordBars, sd: this.sd, barDur: this.barDur, section: this.section, S, add };
     this.info = info;
+    this.stating = false; this.cut = false;
 
     if (pos === 0) {
       this.log({ t, kind: 'chord', sym: chord.sym, bar: this.bar });
       if (this.hooks.onChord) this.hooks.onChord(chord, t, this.chordBars * this.barDur);
     }
 
-    if (this.track.final && this.section === 'runout' && !this.holding) {
+    if (this.final && this.section === 'runout' && !this.holding) {
+      this.setGates({}, t);
       if (this.finalFrom === null) this.finalFrom = this.bar;
       this.finalRunout(this.bar - this.finalFrom, info);
       if (this.hooks.onBar) this.hooks.onBar(info);
       return;
     }
     // while the record is turning over, only the common tone and a light step carry on
-    if (this.journey) { this.partA(info, 1); this.partDrums(info, 0.6, rel); this.bars++; return; }
+    if (this.journey) { this.setGates({}, t); this.partA(info, 1); this.partDrums(info, 0.6, rel); this.bars++; return; }
 
     // the run-out thins itself bar by bar
     const fade = this.section === 'runout' ? Math.max(0.45, 1 - rel * 0.07) : 1;
@@ -170,23 +227,217 @@ export class Sequencer {
     const solo = this.bothy;
     this.stripped = strip;
 
-    this.partPad(info, fade, strip, solo);
-    if (!strip && !solo) {
-      this.partBass(info, fade);
-      this.partDrums(info, fade, rel);
-      this.partComp(info, fade);
-      this.partSeq(info, fade);
-      this.partLayers(info, fade);
-    } else if (strip && !solo) this.partStill(info);
-    this.partTheme(info, fade, strip, solo);
-    if (!solo) {
-      if (!strip && !chord.cameo) this.partCounter(info, fade);
-      this.partA(info, fade);
-      this.partGhost(info, strip);
-      this.partFleck(info);
+    const cut = this.surprise(info, fade);
+    if (cut) { if (this.hooks.onBar) this.hooks.onBar(info); this.bars++; return; }
+
+    if (inBrk && !strip && !solo) this.breakdown(info, fade, B, brkPhase);
+    else {
+      this.setGates({}, t);
+      this.partPad(info, fade, strip, solo);
+      if (!strip && !solo) {
+        this.partBass(info, fade);
+        this.partDrums(info, fade, rel);
+        this.partComp(info, fade);
+        this.partSeq(info, fade);
+        this.partLayers(info, fade);
+      } else if (strip && !solo) this.partStill(info);
+      this.partTheme(info, fade, strip, solo);
+      if (!solo) {
+        if (!strip && !chord.cameo) this.partCounter(info, fade);
+        this.partA(info, fade);
+        this.partGhost(info, strip);
+        this.partFleck(info);
+      }
     }
+    this.partSwell(info);
+    this.partTag(info);
     if (this.hooks.onBar) this.hooks.onBar(info);
     this.bars++;
+  }
+
+  // ------------------------------------------------------------------ written breakdowns, swells, surprises
+
+  /** an exposed stretch: only what is named keeps playing, and the grains take the room */
+  breakdown(info, fade, B, phase) {
+    const keep = new Set(B.keep || []);
+    const { add, t } = info;
+    this.setGates({ drums: 0, comp: 0, pad: keep.has('pad') ? 1 : 0, bass: keep.has('bass') ? 1 : 0, acid: keep.has('bass') ? 1 : 0, lead: keep.has('theme') ? 1 : 0 }, t);
+    if (keep.has('pad')) this.partPad(info, fade, false, false);
+    if (keep.has('bass')) this.partBass(info, fade);
+    if (keep.has('theme')) this.partTheme(info, fade, false, false);
+    this.partA(info, fade);
+    if (phase === 0) {
+      this.grain = { from: t, to: t + B.bars * info.barDur };
+      this.log({ t, kind: 'breakdown', bars: B.bars, keep: [...keep] });
+    }
+    // the way back: a short breath in, then a blow on the line
+    if (phase === B.bars - 1) {
+      add(8, (tt) => this.rig.swell(tt, this.sd * 8, { peak: 0.2, f0: 1200, f1: 7000 }));
+      add(15, (tt) => this.arrive(tt + this.sd, info.chord));
+    }
+  }
+
+  arrive(t, chord, big = false) {
+    const kit = this.kitFor(this.bpm);
+    if (kit) { this.rig.hit(kit, 'crash', t, 0.7); this.rig.hit(kit, 'kick', t, 1); }
+    this.rig.sub(t, fold(chord.bass, 31, 43), big ? 2.5 : 1.2, big ? 0.85 : 0.6);
+    if (big || !kit) this.rig.note('layer', { voice: 'fm', patch: 'gong' }, fold(chord.bass, 40, 51), t, 3, big ? 0.8 : 0.5);
+  }
+
+  /** the written noise gesture: a long climb in the upper air, cut dead */
+  partSwell(info) {
+    const W = info.S.swell;
+    if (!W || info.rel < W.at || (info.rel - W.at) % (W.every || 1e9) !== 0) return;
+    info.add(0, (t) => {
+      this.rig.swell(t, W.bars * info.barDur, { peak: 0.34 });
+      this.log({ t, kind: 'swell', bars: W.bars, seconds: W.bars * info.barDur });
+    });
+  }
+
+  /** every side says the Contour Motif once on its way out */
+  partTag(info) {
+    if (this.section !== 'runout' || this.final || info.rel !== 1) return;
+    const sc = [...this.track.scale].sort((a, b) => a - b);
+    const tonic = nearestPc(pcOf(this.track.tonic), 64), i0 = sc.indexOf(pc(tonic));
+    const P = this.leadPart();
+    [0, 2, 4, 1, 3].forEach((d, k) => {
+      let m = tonic;
+      for (let s = 1; s <= d; s++) m += ((sc[(i0 + s) % sc.length] - pc(m) + 12) % 12);
+      const step = [0, 3, 6, 10, 13][k];
+      info.add(step, (t) => this.rig.note('theme', P, snap(m, info.chord), t, this.sd * (k === 2 ? 4 : 3), P.vel * 0.8, { bright: 0.5 }));
+    });
+    info.add(0, (t) => this.log({ t, kind: 'motif' }));
+  }
+
+  /**
+   * The one thing each side does that the others do not. Returns true when it has taken the whole bar.
+   * All of them are tied to play (the gate opening, or a section reached) and are undone by the next section.
+   */
+  surprise(info, fade) {
+    const X = this.track.surprise;
+    if (!X) return false;
+    const { rel, add, t, chord, chordStart } = info;
+    const peak = this.section === 'peak';
+    const say = () => { this.done.add(X.kind); this.log({ t, kind: 'surprise', type: X.kind, track: this.track.id }); };
+
+    if (X.kind === 'stick') {
+      // the cartridge sticks on the borrowed bar
+      const where = /^key[34]$/.test(this.section) || (peak && rel >= 2);
+      if (!this.stick && !this.done.has(X.kind) && where && chordStart && chord.sym === X.on) {
+        say();
+        this.stick = { rel, n: 0, times: X.times };
+      }
+      if (this.stick) {
+        const k = (this.stick.n + 1) / this.stick.times;
+        add(0, (tt) => { for (const ch of ['drums', 'bass', 'lead', 'comp']) this.rig.sends(ch, { crush: 0.15 + 0.75 * k, drive: 0.4 * k }, tt); });
+      }
+      return false;
+    }
+    if (!peak) return false;
+
+    if (X.kind === 'offset') { if (!this.done.has(X.kind)) say(); return false; }
+    if (X.kind === 'latekick') { if (rel === X.at) say(); return false; }
+    if (X.kind === 'onehit') {
+      if (!this.done.has(X.kind) && chordStart && chord.sym === X.on) {
+        say();
+        add(0, (tt) => {
+          const kit = this.kitFor(this.bpm);
+          for (const [n, v] of [['kick', 1], ['snare', 1], ['crash', 0.9], ['rim', 0.8], ['tom', 0.8]]) this.rig.hit(kit, n, tt, v);
+          this.rig.sub(tt, fold(chord.bass, 31, 43), 3, 0.9);
+        });
+      }
+      return false;
+    }
+    if (X.kind === 'square') {
+      const k = rel - X.at;
+      if (k >= 0 && k < X.bars) {
+        if (k === 0) say();
+        this.squares(info, k);
+        return true;
+      }
+      if (k === X.bars && this.done.has(X.kind)) {
+        add(0, (tt) => { this.arrive(tt, chord, true); if (this.hooks.onRestore) this.hooks.onRestore(tt); });
+      }
+      return false;
+    }
+    if (X.kind === 'drone') {
+      const k = rel - X.at;
+      if (k >= 0 && k < X.bars) {
+        if (k === 0) say();
+        this.cut = true;
+        this.setGates({ drums: 0, comp: 0, pad: 0, bass: 0, lead: 0, acid: 0, tex: k === X.bars - 1 ? 1 : 0, piece: 0, piece2: 0, harm: 0, ground: 0, drone: 1 }, t);
+        if (k === 0) add(0, (tt) => this.rig.note('a', { voice: 'fm', patch: 'choir' }, this.track.a.midi, tt, info.barDur * X.bars, 0.55, { attack: 0.05 }));
+        // the way back is heard coming
+        if (k === X.bars - 1) add(8, (tt) => this.rig.swell(tt, this.sd * 8, { peak: 0.38, f0: 300, f1: 8000 }));
+        return true;
+      }
+      if (k === X.bars && this.done.has(X.kind) && !this.flat) {
+        this.flat = { until: rel + X.flat };
+        add(0, (tt) => {
+          this.rig.tune = -0.5;
+          this.arrive(tt, chord, true);
+          const P = this.track.parts;
+          this.rig.chord('pad', P.pad, chord.pad, tt, info.barDur * 3, 0.85, { attack: 0.02, bright: 0.9 });
+          this.log({ t: tt, kind: 'return', flat: true });
+        });
+      }
+      if (this.flat && rel >= this.flat.until) { this.flat = null; add(0, () => { this.rig.tune = 0; }); this.done.add('unflat'); }
+      return false;
+    }
+    if (X.kind === 'vanish') {
+      if (!this.done.has(X.kind) && chordStart && chord.sym === X.on && rel >= X.after) { say(); this.vanish = { from: rel, bars: this.chordBars }; }
+      const v = this.vanish;
+      if (!v) return false;
+      const k = rel - v.from;
+      if (k >= 0 && k < v.bars) {
+        this.setGates({ drums: 0, bass: 0, acid: 0, comp: 0 }, t);
+        this.partPad(info, fade, false, false);
+        this.partTheme(info, fade, false, false);
+        this.partA(info, fade);
+        return true;
+      }
+      if (k === v.bars) { this.forceDrums = X.drill; add(0, (tt) => this.arrive(tt, chord)); }
+      if (k > v.bars) this.vanish = null;
+      return false;
+    }
+    if (X.kind === 'replay') {
+      // after the last cameo the record is cut off by one A, alone
+      if (chord.cameo) { if (!this.done.has(X.kind)) say(); this.replayed = true; return false; }
+      if (this.replayed && this.silentFrom === undefined) this.silentFrom = rel;
+      if (this.silentFrom !== undefined && rel >= this.silentFrom && rel < this.silentFrom + X.silence) {
+        this.cut = true;
+        this.setGates({ drums: 0, comp: 0, pad: 0, bass: 0, acid: 0, tex: 0, piece: 0, piece2: 0, harm: 0, ground: 0, drone: 0 }, t);
+        if (rel === this.silentFrom) add(0, (tt) => {
+          this.rig.note('theme', this.track.parts.theme, 69, tt, info.barDur * X.silence, 0.7, { attack: 0.01 });
+          this.log({ t: tt, kind: 'one-a' });
+        });
+        return true;
+      }
+      return false;
+    }
+    return false;
+  }
+
+  /** every soft voice gone: three bare squares play the arrangement, dry */
+  squares(info, k) {
+    const { add, t, chord } = info;
+    this.setGates({ drums: 0, pad: 0, drone: 0, acid: 0, tex: 0, piece: 0, piece2: 0 }, t);
+    this.cut = true;
+    if (k === 0) add(0, (tt) => { for (const ch of ['lead', 'comp', 'bass']) this.rig.sends(ch, { reverb: 0, delay: 0 }, tt, 0.01); });
+    const sq = { voice: 'psg', vel: 0.5 };
+    const bars = this.track.bass[info.S.bass[0]];
+    const toks = bars[info.rel % bars.length].split(/\s+/);
+    for (let i = 0; i < 16; i++) {
+      const m = /^(-?\d+)/.exec(toks[i]);
+      if (m) {
+        const n = fold(degreeNote(chord.bass, Number(m[1]), chord.scale || this.track.scale), 40, 51);
+        add(i, (tt) => this.rig.note('bass', sq, n, tt, this.sd * 1.4, 0.75, { duty: 0.5, env: 'stab' }));
+      }
+      if (i % 4 === 2) add(i, (tt) => chord.stab.forEach((x) => this.rig.note('comp', sq, x, tt, this.sd, 0.3, { duty: 0.25, env: 'stab' })));
+      if (i % 2 === 0) add(i, (tt) => this.rig.note('arp', sq, chord.stab[(i / 2) % chord.stab.length], tt, this.sd * 0.6, 0.26, { duty: 0.125, env: 'pluck' }));
+    }
+    const at = info.at % 8;
+    this.playPhraseBar(info, this.themeNotes(at < 4 ? 'call' : 'answer'), at % 4, { part: sq, vel: 0.6, role: 'theme', opts: { duty: 0.5, env: 'sustain' } });
   }
 
   // ------------------------------------------------------------------ phrase recipes
@@ -200,6 +451,7 @@ export class Sequencer {
       const forms = [[a, a, b, a, a, a, b, c], [a, b, a, c, a, b, a, a], [a, a, a, b, a, a, c, b], [a, b, a, b, c, c, a, b]];
       return {
         drum: r.pick(forms),
+        cycle: Array.from({ length: 8 }, () => r.int(0, 11)),
         fill: [r.chance(0.3) && nF ? r.int(0, nF - 1) : -1, nF ? r.int(0, nF - 1) : -1],   // bar 4 (sometimes), bar 8
         bass: [0, 1, 2, 3].map((i) => (nB ? (i === 0 ? 0 : r.int(0, nB - 1)) : 0)),
         comp: r.int(0, 1),
@@ -245,15 +497,24 @@ export class Sequencer {
     const scale = (long ? 0.8 : 1) * fade * (solo ? 0.3 : 1) * (strip ? 0.85 : 1);
     const bright = Math.min(1, S.bright * (0.7 + 0.6 * this.energy));
     const P = this.track.parts;
+    // standing still or biding always keeps a pad under the tune, whatever the section holds
+    const lv = strip || solo ? Math.max(0.5, S.pad || 0) : S.pad;
     add(0, (t) => {
-      if (S.pad && P.pad) this.rig.chord('pad', P.pad, voicing, t, dur, P.pad.vel * S.pad * scale, { bright, attack: long ? 0.9 : Math.min(0.6, barDur * 0.15) });
-      if (S.pad2 && P.pad2) this.rig.chord('pad2', P.pad2, voicing.slice(1), t + 0.02, dur, P.pad2.vel * S.pad2 * scale, { bright: bright * 0.8, attack: 0.9 });
+      if (lv && P.pad) this.rig.chord('pad', P.pad, voicing, t, dur, P.pad.vel * lv * scale, { bright, attack: long ? 0.9 : Math.min(0.6, barDur * 0.15) });
+      // the second layer keeps out of the low middle
+      if (S.pad2 && P.pad2) this.rig.chord('pad2', P.pad2, [...new Set(voicing.slice(1).map((m) => fold(m, 64, 79)))], t + 0.02, dur, P.pad2.vel * S.pad2 * scale, { bright: bright * 0.8, attack: 0.9, detune: P.pad2.detune || 0 });
     });
   }
 
   bassBars(S) {
     const names = S.bass || [];
     return names.length ? this.track.bass[names[this.recipe.bass[Math.floor(this.info.rel / 2) % 4] % names.length]] : null;
+  }
+
+  /** does this section have a kick drum to leave room for? */
+  kicked(S) {
+    if (!this.track.kit) return false;
+    return [...(S.drums || []), ...(S.cycle || []).flat()].some((n) => { const d = this.track.drums[n]; return d && (d.kick || d.slices); });
   }
 
   partBass(info, fade) {
@@ -266,6 +527,8 @@ export class Sequencer {
     const acid = P.voice === 'acid' || (S.bass[0] === 'run' && this.section === 'peak');
     const part = acid ? { voice: 'acid' } : P;
     if (acid) add(0, (t) => this.rig.acidSet({ cutoff: 260 + 1500 * S.bright * (0.4 + 0.6 * this.energy), res: 0.62 + 0.25 * this.energy, env: 0.5 + 0.4 * this.energy, drive: 0.35 + S.fx.crunch }, t));
+    // with a kick under it the bass lives an octave band up (80-160 Hz); alone it may go to the floor
+    const [lo, hi] = this.kicked(S) ? [40, acid ? 55 : 51] : [26, 55];
     for (let i = 0; i < 16; i++) {
       const tk = toks[i];
       if (tk === '.' || tk === '~') continue;
@@ -273,17 +536,16 @@ export class Sequencer {
       if (!m) continue;
       let n = 1;
       while (i + n < 16 && toks[i + n] === '.') n++;
-      // a bare hold at the end of a bar carries into the next
-      // over a borrowed chord only root, fifth and octave are safe
-      const midi = fold(degreeNote(chord.bass, Number(m[1]), chord.cameo ? [] : this.track.scale), 26, 55);
+      const midi = fold(degreeNote(chord.bass, Number(m[1]), chord.scale || this.track.scale), lo, hi);
       const accent = m[2].includes('!'), slide = m[2].includes('/');
       add(i, (t) => this.rig.note('bass', part, midi, t + this.human(0.4), n * this.sd * (acid ? (slide ? 1.05 : 0.7) : 0.94), (acid ? 0.72 : P.vel) * fade * (accent ? 1 : 0.85), { accent, slide }));
     }
   }
 
-  drumsOf(name) {
-    let d = this.drumCache.get(name);
-    if (!d) { d = drumBar(this.track.drums[name]); this.drumCache.set(name, d); }
+  drumsOf(name, track = this.track) {
+    const key = track.id + ':' + name;
+    let d = this.drumCache.get(key);
+    if (!d) { d = drumBar(track.drums[name]); this.drumCache.set(key, d); }
     return d;
   }
 
@@ -293,18 +555,22 @@ export class Sequencer {
     return name ? this.rig.kit(name, sectionBpm) : null;
   }
 
-  playDrums(info, pat, vel, { hitsOnly = false, noKick = false } = {}) {
+  /**
+   * lay one bar pattern into the plan. kickShift / noKick / rotate are the surprises' handles: rotate = the whole break
+   * comes in that many steps late.
+   */
+  playDrums(info, pat, vel, { hitsOnly = false, noKick = false, kickShift = 0, rotate = 0, kit = this.kitFor(this.bpm), drill = !!(this.track.drill || (this.track.drillKit && this.section === 'peak')) } = {}) {
     const { add } = info;
-    const kit = this.kitFor(this.bpm);
     if (!kit) return;
     const t0 = this.track;
     const e = this.energy;
-    const drill = !!(t0.drill || (t0.drillKit && this.section === 'peak'));
+    const place = (i) => { const j = i + rotate; return info.rel === 0 || j < 16 ? j : j - 16; };
     for (let i = 0; i < 16; i++) {
       for (const h of pat.hits[i]) {
         if (noKick && h.name === 'kick') continue;
         const late = h.name === 'snare' ? t0.lazy || 0 : 0;
-        add(i, (t) => {
+        const at = h.name === 'kick' && kickShift ? (i + kickShift) % 16 : place(i);
+        add(at, (t) => {
           const v = h.vel * vel * (0.9 + 0.2 * this.rng.float());
           const tt = Math.max(0, t + late + this.human(h.name === 'kick' ? 0.3 : 1));
           this.rig.hit(kit, h.name, tt, v, h.retrig ? { retrig: { n: h.retrig, div: h.retrig * 4, curve: h.curve, pitch: h.curve < 1 ? 5 : 0 } } : undefined);
@@ -318,8 +584,9 @@ export class Sequencer {
       if (!s) continue;
       let span = 1;
       while (i + span < 16 && !pat.slices[i + span] && span < SLICE_STEPS) span++;
-      add(i, (t) => {
+      add(place(i), (t) => {
         const o = { rate: Math.pow(2, s.pitch / 12), reverse: s.reverse, dur: span * this.sd };
+        if (noKick && s.i % 4 < 2) return;
         if (s.retrig) o.retrig = { n: s.retrig, div: (s.retrig * 4) / span, curve: 1, pitch: s.pitch };
         // the player's speed cuts the break up further
         else if (this.rng.float() < e * (drill ? 0.22 : 0.06) && i > 1) {
@@ -336,29 +603,43 @@ export class Sequencer {
   }
 
   pump(t) {
-    const amt = { cruachan: 0.34, cuillin: 0.2, nevis: 0.22, corryvreckan: 0.12, rannoch: 0.14 }[this.track.id];
+    const amt = { cruachan: 0.22, cuillin: 0.14, nevis: 0.14, corryvreckan: 0.1, rannoch: 0.1 }[this.track.id];
     if (amt) this.rig.duck(this.section === 'peak' ? amt * 1.3 : amt, t);
   }
 
   partDrums(info, fade, rel) {
     const { S, add } = info;
-    if (!S.drums || !S.drums.length) return;
+    if (!(S.drums && S.drums.length) && !S.cycle) { this.drumName = null; return; }
     const r = this.recipe;
     const b = rel % 8;
-    let name = S.drums[r.drum[b] % S.drums.length];
+    let name = S.cycle ? (() => { const pool = S.cycle[rel % S.cycle.length]; return pool[r.cycle[b] % pool.length]; })() : S.drums[r.drum[b] % S.drums.length];
     const changing = rel % 4 === 3 && this.want() !== this.section;
     const fills = S.fills || [];
-    if (fills.length && b === 3 && r.fill[0] >= 0) name = fills[r.fill[0] % fills.length];
-    if (fills.length && (b === 7 || changing)) name = fills[Math.max(0, r.fill[1]) % fills.length];
+    if (fills.length) {
+      if (b === 3 && r.fill[0] >= 0) name = fills[r.fill[0] % fills.length];
+      if (b === 7 || changing || (S.fillEvery && b % S.fillEvery === S.fillEvery - 1)) name = fills[(Math.max(0, r.fill[1]) + (b >> 2)) % fills.length];
+    }
+    if (this.forceDrums) { name = this.forceDrums; this.forceDrums = null; }
     this.drumName = name;
     const pat = this.drumsOf(name);
     const noHat = r.drop === b && r.dropWhat === 'hat';
     const vel = fade * (this.section === 'peak' ? 1 : 0.9);
-    this.playDrums(info, noHat ? { hits: pat.hits.map((a) => a.filter((h) => h.name !== 'hat')), slices: pat.slices } : pat, vel);
-    if (S.over && !(fills.length && b === 7)) this.playDrums(info, this.drumsOf(S.over), vel * 0.7, { hitsOnly: true });
+    // the surprises that live in the drums
+    const X = this.track.surprise, how = {};
+    if (this.section === 'peak' && X) {
+      if (X.kind === 'offset') how.rotate = X.steps;
+      if (X.kind === 'latekick') {
+        const k = rel - X.at;
+        if (k >= 0 && k < X.gone) how.noKick = true;
+        else if (k >= X.gone && k < X.gone + X.late) how.kickShift = X.steps;
+      }
+    }
+    const shown = noHat ? { hits: pat.hits.map((a) => a.filter((h) => h.name !== 'hat')), slices: pat.slices } : pat;
+    this.playDrums(info, shown, vel, how);
+    if (S.over && !(fills.length && b === 7)) this.playDrums(info, this.drumsOf(S.over), vel * 0.7, { ...how, hitsOnly: true });
     const kit = this.kitFor(this.bpm);
     // speed adds hats
-    if (this.energy > 0.45 && !noHat) {
+    if (this.energy > 0.45 && !noHat && kit) {
       for (let i = 0; i < 16; i++) {
         if (pat.hits[i].some((h) => h.name === 'hat' || h.name === 'ride')) continue;
         add(i, (t) => this.rig.hit(kit, 'hat', t + this.human(), (this.energy - 0.4) * (i % 2 ? 0.42 : 0.62)));
@@ -379,7 +660,7 @@ export class Sequencer {
 
   partComp(info, fade) {
     const { S, chord, add, rel } = info;
-    if (!S.comp || (this.recipe.drop === rel % 8 && this.recipe.dropWhat === 'comp')) return;
+    if (!S.comp || chord.cameo || (this.recipe.drop === rel % 8 && this.recipe.dropWhat === 'comp')) return;
     const c = this.track.comp[S.comp];
     const toks = c.bars[(rel + this.recipe.comp) % c.bars.length].split(/\s+/);
     const P = this.track.parts.comp;
@@ -402,15 +683,19 @@ export class Sequencer {
   }
 
   partSeq(info, fade) {
-    const { S, add } = info;
-    if (!S.seq || !this.track.seq) return;
+    const { S, add, chord } = info;
+    if (!S.seq || !this.track.seq || chord.cameo) return;
     const notes = this.seqNotes || (this.seqNotes = melody([this.track.seq.notes.split(' ').concat(Array(11).fill('~')).join(' ')]).map((n) => n.midi));
     const P = this.track.parts.arp;
+    // while the kick is away the figure carries the beat
+    const X = this.track.surprise;
+    const carry = this.section === 'peak' && X && X.kind === 'latekick' && info.rel >= X.at && info.rel < X.at + X.gone;
     for (let i = 0; i < 16; i++) {
       add(i, (t) => {
         const k = this.seqCount++ % notes.length;
         const lift = k === this.recipe.seqLift && Math.floor(this.seqCount / 20) % 2 === 1 ? 12 : 0;
-        this.rig.note('arp', P, notes[k] + lift, t, this.sd * 0.8, P.vel * S.seq * fade * (k === 0 ? 1 : 0.62), { bright: S.bright });
+        const accent = carry && i % 4 === 0;
+        this.rig.note('arp', P, snap(notes[k] + lift, chord), t, this.sd * (accent ? 1.6 : 0.8), P.vel * S.seq * fade * (accent ? 2 : k === 0 ? 1 : 0.62), { bright: accent ? 1 : S.bright });
       });
     }
   }
@@ -429,7 +714,7 @@ export class Sequencer {
       if (n.step < lo || n.step >= hi) continue;
       if (holdLast && k === notes.length - 1) continue;
       const i = Math.round((n.step - lo) * aug);
-      const midi = n.midi + octave;
+      const midi = snap(n.midi, info.chord) + octave;
       const dur = n.dur * aug * this.sd;
       info.add(i, (t) => this.rig.note(role, part, midi, t + this.human(0.6), Math.max(0.1, dur * 0.98), vel * (i % 4 === 0 ? 1 : 0.88), opts));
       if (pickup && k === 0 && i === 0) info.add(14, (t) => this.rig.note(role, part, midi, t, this.sd * 1.5, vel * 0.4, opts));
@@ -437,20 +722,23 @@ export class Sequencer {
   }
 
   partTheme(info, fade, strip, solo) {
-    const { S, rel } = info;
+    const { S, rel, at } = info;
     let mode = S.theme;
-    const P = this.track.parts.theme;
     if (info.chord.cameo) { if (!solo) this.partCameo(info); return; }
     if (strip) mode = 'slow';
     if (solo) mode = 'full';
     if (!mode) return;
-    if (!solo && !strip && this.bar - this.playerLeadBar < 2) return;    // the player has the tune
-    const p8 = rel % 8;
+    const since = rel - (S.stateAt || 0);
+    if (mode === 'full' && !solo && since < 0) return;
+    // eight bars in every sixteen the record states its tune whole; the other eight the stone may lead it
+    this.stating = mode === 'full' && !solo && !strip && since >= 0 && since % 16 < 8;
+    if (!solo && !strip && !this.stating && this.bar - this.playerLeadBar < 2) return;    // the player has the tune
+    const p8 = at % 8;
     let which = null, b = 0, aug = S.augment || 1;
     if (mode === 'full') {
-      const r = Math.floor(rel / aug) % 8;
-      which = r < 4 ? 'call' : 'answer'; b = r % 4;
-      if (aug > 1) { b = (Math.floor(rel / aug) % 4) * aug + (rel % aug); which = Math.floor(rel / aug) % 8 < 4 ? 'call' : 'answer'; b = (Math.floor(rel / aug) % 4) * aug + (rel % aug); }
+      const u = Math.floor(at / aug) % 8;
+      which = u < 4 ? 'call' : 'answer';
+      b = aug > 1 ? (u % 4) * aug + (at % aug) : u % 4;
     } else if (mode === 'fragment') {
       // the signature: the head of the theme, then an answer to it four bars later
       if (p8 === 0 || p8 === 1) { which = 'call'; b = p8; }
@@ -461,25 +749,27 @@ export class Sequencer {
     }
     if (!which) return;
     const notes = this.themeNotes(which);
-    const part = P;
+    const P = strip || solo ? this.track.parts.theme : this.leadPart();
+    const oct = S.leadOct || 0;
     const vel = P.vel * fade * (mode === 'slow' ? 0.72 : 1) * (mode === 'fragment' ? 0.85 : 1);
-    this.playPhraseBar(info, notes, b, { aug, part, vel, pickup: this.recipe.theme === 2 && b === 0 && mode !== 'slow', holdLast: this.recipe.theme === 1 && b === 3 && mode === 'full', opts: { bright: S.bright, detune: this.bend || 0 } });
-    if (P.pair) this.playPhraseBar(info, notes, b, { aug, part, vel: vel * 0.3, role: 'comp', opts: {} });
-    if (S.double) this.playPhraseBar(info, notes, b, { aug, part: this.track.parts.pad2 || part, vel: vel * 0.5, role: 'counter', octave: S.double > 0 ? -12 : S.double, opts: { bright: S.bright } });
+    const vary = !this.stating;
+    this.playPhraseBar(info, notes, b, { aug, part: P, vel, octave: oct, pickup: vary && this.recipe.theme === 2 && b === 0 && mode !== 'slow', holdLast: vary && this.recipe.theme === 1 && b === 3 && mode === 'full', opts: { bright: S.bright, detune: this.bend || 0 } });
+    if (P.pair) this.playPhraseBar(info, notes, b, { aug, part: P, vel: vel * 0.3, role: 'comp', octave: oct, opts: {} });
+    if (S.double) this.playPhraseBar(info, notes, b, { aug, part: this.track.parts.theme, vel: vel * 0.45, role: 'counter', octave: S.double, opts: { bright: S.bright } });
     if (this.woken.has('bothy')) {
       const L = this.track.layers.bothy || { voice: 'fm', patch: 'glassEP', vel: 0.3, octave: -12 };
       this.playPhraseBar(info, notes, b, { aug, part: L, vel: L.vel * fade, role: 'layer', octave: L.octave || -12 });
     }
-    if (p8 === 0 || p8 === 4) info.add(0, (t) => this.log({ t, kind: 'theme', phrase: which, by: 'score' }));
+    if (p8 === 0 || p8 === 4) info.add(0, (t) => this.log({ t, kind: 'theme', phrase: which, by: 'score', voice: P.patch || P.voice, stated: this.stating }));
   }
 
   partCounter(info, fade) {
-    const { S, rel } = info;
+    const { S, rel, at } = info;
     if (!S.counter || !this.track.counter) return;
     const p8 = rel % 8;
     if (p8 < 4 && this.energy < 0.55 && this.section !== 'peak') return;
     const P = this.track.parts.counter;
-    this.playPhraseBar(info, this.themeNotes('counter'), rel % this.track.counter.length, { part: P, vel: P.vel * fade, role: 'counter', aug: S.augment || 1, opts: { bright: S.bright } });
+    this.playPhraseBar(info, this.themeNotes('counter'), at % this.track.counter.length, { part: P, vel: P.vel * fade, role: 'counter', aug: S.augment || 1, opts: { bright: S.bright } });
   }
 
   /** the common tone, in this track's own voice */
@@ -494,18 +784,24 @@ export class Sequencer {
     for (const s of a.again || []) play(s);
   }
 
-  /** every sixteen bars a finished track passes through: the Contour Motif in its voice and its rhythm */
-  /** Nevis: a bar lent by an earlier record comes with that record's own tune, in its own voice */
+  /** the last side: a bar lent by an earlier record comes with that record's own tune, voice and drums */
   partCameo(info) {
     const other = this.album && this.album[info.chord.cameo];
-    if (!other || info.chordPos !== 0 || info.chord.cameo === this.track.id) return;
-    const notes = melody([other.theme.call[0]]);
+    if (!other || other.id === this.track.id) return;
+    const b = this.chordPos, replay = info.chordBars >= 2;
     const P = other.parts.theme;
-    this.playPhraseBar(info, notes, 0, { part: P, vel: P.vel * 0.85, role: 'ghost', opts: { bright: 0.6 } });
-    info.add(0, (t) => this.log({ t, kind: 'ghost', of: other.id }));
+    if (b < 2) this.playPhraseBar(info, melody([other.theme.call[0], other.theme.call[1]]), b, { part: P, vel: Math.min(1, P.vel * (replay ? 1.1 : 0.85)), role: 'ghost', opts: { bright: 0.6 } });
+    if (replay) {
+      // one bar of that record's own drumming (the drumless one answers with a gong)
+      if (other.kit && other.signature) this.playDrums(info, this.drumsOf(other.signature, other), 0.95, { kit: this.rig.kit(other.kit, this.bpm), drill: !!other.drill });
+      else info.add(0, (t) => this.rig.note('layer', { voice: 'fm', patch: 'gong' }, fold(info.chord.bass, 40, 51), t, info.barDur, 0.8));
+    }
+    if (b === 0) info.add(0, (t) => this.log({ t, kind: 'ghost', of: other.id }));
   }
+
+  /** every sixteen bars the side before this one passes through: the Contour Motif in its voice and its rhythm */
   partGhost(info, strip) {
-    const g = this.track.ghost;
+    const g = this.ghostId;
     if (!g || g === 'all' || !this.album) return;
     const rel = info.rel;
     if (rel % 16 !== 14 && !(strip && rel % 8 === 6)) return;
@@ -517,7 +813,7 @@ export class Sequencer {
     const steps = this.track.scale.map((p) => nearestPc(p, tonic + 6)).map((m) => (m < tonic ? m + 12 : m)).sort((x, y) => x - y);
     const P = { ...other.parts.theme };
     rhythm.slice(0, 5).forEach((n, i) => {
-      const midi = steps[degs[i] % steps.length];
+      const midi = snap(steps[degs[i] % steps.length], info.chord);
       info.add(n.step % 16, (t) => this.rig.note('ghost', P, midi, t, n.dur * this.sd, 0.24, { pan: -0.5, bright: 0.2 }));
     });
     info.add(0, (t) => this.log({ t, kind: 'ghost', of: g }));
@@ -537,6 +833,7 @@ export class Sequencer {
 
   partLayers(info, fade) {
     const { chord, add, rel } = info;
+    if (chord.cameo) return;
     for (const type of this.woken) {
       const L = this.track.layers[type] || DEFAULT_LAYERS[type];
       if (!L) continue;
@@ -571,8 +868,9 @@ export class Sequencer {
         const midi = fold(chord.bass, 33, 44);
         add(0, (t) => this.rig.note('layer', { voice: 'fm', patch: 'gong' }, midi, t, info.barDur * 0.9, vel, {}));
       } else if (L.kind === 'swell') {
-        const n = melodyNote(L.notes[Math.floor(rel / 4) % L.notes.length]);
-        if (rel % 4 === 0) add(0, (t) => this.rig.note('layer', part, n, t, info.barDur * 3.6, vel, { bright: 0.55, attack: info.barDur * 1.2 }));
+        if (!info.chordStart) continue;
+        const n = snap(melodyNote(L.notes[info.ci % L.notes.length]), chord);
+        add(0, (t) => this.rig.note('layer', part, n, t, info.barDur * info.chordBars * 0.95, vel, { bright: 0.55, attack: info.barDur * 0.8 }));
       } else if (L.kind === 'edit') {
         const kit = this.kitFor(this.bpm);
         if (!kit || rel % 4 !== 3) continue;
@@ -591,6 +889,7 @@ export class Sequencer {
       this.log({ t: info.t, kind: 'final-a' });
       add(0, (t) => {
         const d = barDur * 4;
+        this.rig.tune = 0;
         this.rig.note('bass', { voice: 'fm', patch: 'subBass' }, 33, t, d, 0.8);
         this.rig.chord('pad', P.pad, [45, 57], t, d, 0.6, { attack: 0.05, bright: 0.6 });
         this.rig.note('pad2', P.pad2, 57, t, d, 0.42);
@@ -621,6 +920,9 @@ export class Sequencer {
     }
   }
 }
+
+/** channels a written cut may shut (rig gates) */
+const GATED = ['drums', 'bass', 'acid', 'pad', 'drone', 'lead', 'comp', 'tex', 'piece', 'piece2', 'harm', 'ground'];
 
 const pcOf = (name) => pc({ C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[name[0]] + (name[1] === '#' ? 1 : name[1] === 'b' ? -1 : 0));
 const melodyNote = (name) => melody([name + ' . . . . . . . . . . . . . . .'])[0].midi;

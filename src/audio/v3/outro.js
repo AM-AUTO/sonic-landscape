@@ -3,8 +3,9 @@
  * the journey, every mark along it strikes again in key and on the grid, and the side ends by turning into the next one:
  * its tempo, its opening chord, the head of its tune. After VIII all eight go by, one sheet each, before the last A.
  */
-import { ALBUM, TRACKS } from './tracks/index.js';
+import { TRACKS } from './tracks/index.js';
 import { melody, fold, ladder } from './notation.js';
+import { snap } from './sequencer.js';
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 const fin = (v, d) => (Number.isFinite(v) ? v : d);
@@ -24,7 +25,7 @@ export class Outro {
     if (!this.active) {
       this.reset();
       this.active = true;
-      if (track.final) seq.holding = true;        // the last A waits for the whole record
+      if (seq.final) seq.holding = true;          // the last A waits for the whole record
       score.log({ t: now, kind: 'record', seconds: fin(pb.seconds, 14) });
     }
     const secs = Math.max(4, fin(pb.seconds, 14));
@@ -48,9 +49,9 @@ export class Outro {
       this.nextT = at + seq.sd * 0.9;
     }
 
-    if (track.final) this.album(u, secs, now);
+    if (seq.final) this.album(u, secs, now);
     else this.turn(left, now);
-    if (track.final && left <= 4) this.finish();
+    if (seq.final && left <= 4) this.finish();
   }
 
   /** the record has finished or was skipped */
@@ -60,7 +61,7 @@ export class Outro {
     const seq = this.score.seq;
     if (!seq) return;
     seq.journey = false;
-    if (this.score.track.final) this.finish();
+    if (seq.final) this.finish();
   }
 
   finish() {
@@ -97,7 +98,7 @@ export class Outro {
         default: n(o.mallet, tone, t, sd * 4, 0.55);
       }
     } else if (m.kind === 'land') { rig.hit(kit, 'kick', t, 0.6); rig.sub(t, fold(c.bass, 31, 43), 0.4, 0.4); }
-    else if (m.kind === 'skim') n(fm('droplet'), fold(tone + 7, 55, 76), t, sd * 2, 0.55);
+    else if (m.kind === 'skim') n(fm('droplet'), snap(fold(tone + 7, 55, 76), c), t, sd * 2, 0.55);
     else if (m.kind === 'hit') { n(fm('clank'), tone, t, 0.15, 0.55); rig.hit(kit, 'rim', t, 0.7); }
     else rig.hit(kit, 'rim', t, 0.5);
   }
@@ -106,7 +107,7 @@ export class Outro {
   turn(left, now) {
     if (this.turned) return;
     const score = this.score, seq = score.seq;
-    const next = ALBUM[ALBUM.indexOf(score.track) + 1];
+    const next = score.neighbour(score.track, 1);
     if (!next) return;
     const bar = 240 / next.bpm;
     if (left > Math.min(3.2, bar + 0.3)) return;
@@ -117,18 +118,19 @@ export class Outro {
     score.log({ t, kind: 'turn', to: next.id, bpm: next.bpm });
   }
 
-  /** VIII: the eight sheets one after another across everything but the last four seconds */
+  /** the last side: every sheet in playing order, one after another across everything but the last four seconds */
   album(u, secs, now) {
     if (this.ended) return;
     const span = Math.max(8, secs - 4);
-    const i = Math.min(7, Math.floor((u * secs) / span * 8));
+    const order = this.score.order, n = order.length;
+    const i = Math.min(n - 1, Math.floor((u * secs) / span * n));
     if (i <= this.sheet || (u * secs) >= span) return;
     this.sheet = i;
     const seq = this.score.seq;
     seq.journey = true;
     const t = seq.nextGrid(now + 0.02, 2);
-    const track = TRACKS[ALBUM[i].id];
-    this.sleeve(track, t, span / 8, seq.sd, 0.85);
+    const track = TRACKS[order[i]];
+    this.sleeve(track, t, span / n, seq.sd, 0.85);
     this.score.log({ t, kind: 'record-sheet', of: track.id });
   }
 

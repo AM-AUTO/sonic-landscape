@@ -1,5 +1,6 @@
 // Mock-state frames for the rolling stone renderer (no sim needed).
-// usage: node tools/v3-stone-preview.mjs [roll] [poi] [levels] [fx] [hud] [screens] [perf]   (default: all)
+// usage: node tools/v3-stone-preview.mjs [roll] [poi] [levels] [fx] [hud] [screens] [record] [reorder] [prints] [awake] [gesture] [gatef] [fast] [perf]
+//        (default: all, several minutes; name the groups you want to stay under a minute)
 //        writes out/v3-stone/*.png
 import { createRequire } from 'node:module';
 import { execSync } from 'node:child_process';
@@ -14,20 +15,21 @@ fs.mkdirSync(OUT, { recursive: true });
 let pw;
 try { pw = await import('playwright'); } catch { pw = createRequire(import.meta.url)(path.join(execSync('npm root -g').toString().trim(), 'playwright')); }
 const want = process.argv.slice(2);
-const sel = (k) => !want.length || want.includes(k);
+const sel = (k) => (k === 'reorder' ? want.includes(k) : !want.length || want.includes(k));
 
 const PAGE = `<!doctype html><meta charset=utf-8><body><canvas id=c></canvas><script type=module>
 import { createRenderer } from '/src/render/renderer.js';
 import { rotateMatrix } from '/src/render/boulder.js';
 import { buildWorld } from '/src/world/terrain.js';
 import { LEVELS } from '/src/world/levels/index.js';
-import { PAL_U32_LIST } from '/src/render/palette.js';
-import { CELL_PX, COVER, dayPhase } from '/src/world/codes.js';
+import { PAL_U32_LIST, tintAt } from '/src/render/palette.js';
+import { Recorder, RecordShow, compactRoute } from '/src/game/record.js';
+import { CELL_PX, COVER, dayPhase, seasonOf } from '/src/world/codes.js';
 const canvas = document.getElementById('c');
 const R = createRenderer(canvas);
 const worlds = [];
 let w, li = -1;
-function level(i) { if (i !== li) { w = worlds[i] || (worlds[i] = buildWorld(LEVELS[i])); li = i; R.setWorld(w); } return w; }
+function level(i) { if (typeof i === 'string') i = LEVELS.findIndex(l => l.id === i); if (i !== li) { w = worlds[i] || (worlds[i] = buildWorld(LEVELS[i])); li = i; R.setWorld(w); } return w; }
 const PAL = new Set(PAL_U32_LIST.map(u => u & 0xffffff));
 let bad = 0;
 function audit() { const u = new Uint32Array(canvas.getContext('2d').getImageData(0,0,384,216).data.buffer); for (const v of u) if (!PAL.has(v & 0xffffff)) bad++; }
@@ -48,7 +50,7 @@ function state(o) {
     gateOpen: !!o.gateOpen, knowledge: o.knowledge || {}, discovered: [], trail: [], gesture: o.gesture || null };
 }
 function draw(s, ui) { R.draw(s, { screen: 'play', ...ui, time: clock }); }
-function fresh() { R._R.lastNow = null; R._R.cam.ready = false; clock += 20; R._R.stone.px = null; R._R.groove.reset(w.size*CELL_PX); R._R.parts.clear(); R._R.travel.clear(); R._R.ripples.length = 0; R._R.pulses.length = 0; R._R.poiFx.clear(); }
+function fresh() { R._R.light.phase = null; R._R.lastNow = null; R._R.cam.ready = false; clock += 20; R._R.stone.px = null; R._R.groove.reset(w.size*CELL_PX); R._R.parts.clear(); R._R.travel.clear(); R._R.ripples.length = 0; R._R.pulses.length = 0; R._R.poiFx.clear(); }
 function still(o, ui = {}) { fresh(); const s = state(o); for (let i = 0; i < 4; i++) { clock += 1/60; draw(s, ui); } audit(); return s; }
 function sheet(cols, rows, cw, ch, sc) { const c = document.createElement('canvas'); c.width = cols*(cw*sc+4)+4; c.height = rows*(ch*sc+4)+4; const x = c.getContext('2d'); x.imageSmoothingEnabled = false; x.fillStyle = '#ff00ff'; x.fillStyle = '#444'; x.fillRect(0,0,c.width,c.height);
   return { c, x, at(i, j, sx, sy) { x.drawImage(canvas, sx, sy, cw, ch, 4 + i*(cw*sc+4), 4 + j*(ch*sc+4), cw*sc, ch*sc); } }; }
@@ -56,6 +58,12 @@ const full = (sc) => { const c = document.createElement('canvas'); c.width = 384
 /** run a path: fn(k) gives player overrides per 1/60 step */
 function run(n, fn, ui) { let s; for (let k = 0; k < n; k++) { clock += 1/60; const o = fn(k); s = state(o); draw(s, typeof ui === 'function' ? ui(k) : ui || {}); if (o.ev) for (const [m, e] of o.ev) R[m](e); } audit(); return s; }
 window.P = {
+  /** a time of day at which this level really is in the named phase */
+  tod(id, phase) { const lv = LEVELS.find(l => l.id === id); let hits = [];
+    for (let t = 0; t < 1; t += 0.01) { const c = tintAt(t, lv.palette && lv.palette.tint, seasonOf(lv)); const ph = c.night > 0.75 ? 'night' : c.night > 0.06 || c.warm >= 0.25 ? 'dusk' : 'day'; if (ph === phase) hits.push(t); }
+    return hits.length ? hits[hits.length >> 1] : null; },
+  /** the album in another running order (nothing in render may care) */
+  reorder(ids) { LEVELS.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)); li = -1; return LEVELS.map(l => l.id).join(' '); },
   bad: () => bad,
   roll() {
     const S = sheet(8, 6, 24, 24, 8);
@@ -125,8 +133,13 @@ function mockRec(i) {
 }
 const routeOf = (rec) => ({ points: rec.samples.filter((_, i) => i % 6 === 0).map(p => [Math.round(p.x), Math.round(p.y)]), marks: rec.marks.map(m => ({ x: Math.round(m.x), y: Math.round(m.y), type: m.type })) });
 Object.assign(window.P, {
+  /** the game's own recorder and record show driving the screen */
+  real(id, at, album) { level(id); fresh(); const mr = mockRec(li); const rec = new Recorder(); const s0 = state({});
+    mr.samples.forEach((p, k) => rec.push({ t: k / 10, form: 0, player: { ...s0.player, x: p.x, y: p.y, speed: 8, spin: { rate: 14 } }, events: k % 90 === 45 ? [{ type: 'poi', full: true, poi: { type: 'cairn' }, power: 1 }] : k % 37 === 9 ? [{ type: 'hit', kind: 'stone', impact: .5 }] : k === mr.samples.length - 1 ? [{ type: 'level-complete' }] : [] }));
+    const show = album ? new RecordShow({ album: LEVELS.map(l => ({ levelId: l.id, route: l.id === id || l.id === 'cruachan' ? compactRoute(rec) : null })) }) : new RecordShow({ rec });
+    let r; for (let k = 0; k < 40; k++) { r = show.update(k ? .1 : (album ? 28 : 14) * at - 3.9, false); clock += .1; R.draw(s0, { screen: 'record', time: clock, record: r.ui }); } audit(); return full(3); },
   record(i, u) { const rec = mockRec(i); fresh(); const s = state({}); const k = Math.min(rec.samples.length-1, Math.floor(u*rec.samples.length)); clock += .1; R.draw(s, { screen: 'record', time: clock, record: { u, seconds: 14, sample: rec.samples[k], rec } }); audit(); return full(3); },
-  album(u) { const routes = {}; for (let i = 0; i < 8; i++) routes[LEVELS[i].id] = routeOf(mockRec(i)); level(7); const s = state({}); for (let k = 0; k < 12; k++) { clock += .3; R.draw(s, { screen: 'record', time: clock, progress: { routes }, record: { u, seconds: 28, album: true } }); } audit(); return full(3); },
+  album(u) { const routes = {}; const done = u < 0 ? 4 : 8; for (let i = 0; i < done; i++) routes[LEVELS[i].id] = routeOf(mockRec(i)); u = Math.abs(u); level(7); const s = state({}); for (let k = 0; k < 60; k++) { clock += .1; R.draw(s, { screen: 'record', time: clock, progress: { routes }, record: { u, seconds: 28, album: true } }); } audit(); return full(3); },
   select() { const routes = { [LEVELS[0].id]: routeOf(mockRec(0)) }; level(0); clock += 1; const ui = { screen: 'select', time: clock, selected: 0, unlocked: 3, completed: [LEVELS[0].id], progress: { routes, completed: [LEVELS[0].id] }, levels: LEVELS }; R.draw(null, ui); R.draw(null, ui); audit(); return full(3); },
   place(li_, o) { level(li_); const q = o.poi != null ? w.pois.find(p => p.type === o.poi) : null; if (o.wake) o.awake = [q.id]; if (o.gate) { o.x = w.gate.x + (o.gx || 0); o.y = w.gate.y + (o.gy || 0); o.gateOpen = true; }
     if (o.gest) o.gesture = { poiId: q.id, type: o.poi, kind: q.gesture, progress: .5, primed: true, need: 7, have: 4.6 };
@@ -143,15 +156,18 @@ page.on('console', (m) => { if (m.type() === 'error') console.log('[page]', m.te
 await page.goto((srv.url || `http://127.0.0.1:${srv.port}`) + '/_stone.html');
 await page.waitForFunction(() => window.ready, null, { timeout: 20000 });
 const save = async (name, expr) => { const url = await page.evaluate(expr); fs.writeFileSync(path.join(OUT, name + '.png'), Buffer.from(url.split(',')[1], 'base64')); console.log('out/v3-stone/' + name + '.png'); };
+const ORDER = ['corryvreckan', 'cruachan', 'lyon', 'cuillin', 'rannoch', 'cairngorm', 'coe', 'nevis'];
+if (sel('reorder')) console.log('order', await page.evaluate(`P.reorder(${JSON.stringify(ORDER)})`));
 if (sel('roll')) { await save('roll', 'P.roll()'); await save('hop', 'P.states()'); }
 if (sel('poi')) for (const [i, t, n] of [[0, 0.35, 'i-day'], [0, 0.88, 'i-night'], [4, 0.35, 'v-day'], [6, 0.88, 'vii-night']]) await save('poi-' + n, `P.poi(${i},${t})`);
 if (sel('levels')) for (let i = 0; i < 8; i++) { await save(`level-${i + 1}-day`, `P.level(${i},0.35)`); await save(`level-${i + 1}-night`, `P.level(${i},0.88)`); }
 if (sel('fx')) for (const n of ['groove', 'snow', 'water', 'gate', 'gatenight', 'tear']) await save('fx-' + n, `P.fx('${n}')`);
 if (sel('hud')) for (const n of ['prompt', 'north', 'banner', 'rest']) await save('hud-' + n, `P.hud('${n}')`);
+if (sel('real')) { await save('real-single', `P.real('coe',0.8,false)`); await save('real-album', `P.real('nevis',0.9,true)`); }
 if (sel('screens')) for (const n of ['map', 'complete', 'pause']) await save('screen-' + n, `P.screen('${n}')`);
-if (sel('record')) { for (const [i, u] of [[0, 0.3], [6, 0.62], [0, 1], [5, 0.8]]) await save(`record-${i + 1}-${Math.round(u * 100)}`, `P.record(${i},${u})`); for (const u of [0.55, 1]) await save(`record-album-${Math.round(u * 100)}`, `P.album(${u})`); await save('select', 'P.select()'); }
-if (sel('levelsr2')) for (let i = 0; i < 8; i++) for (const [t, n] of [[0.35, 'day'], [0.75, 'dusk'], [0.88, 'night']]) await save(`r2-${i + 1}-${n}`, `P.place(${i},{tod:${t},n:8,sc:1})`);
-if (sel('awake')) for (const [i, t] of [[0, 'cairn'], [0, 'lochan'], [0, 'bothy'], [0, 'stone'], [1, 'waterfall'], [5, 'crag'], [1, 'summit'], [5, 'trig']]) await save('awake-' + t, `P.place(${i},{poi:'${t}',dx:7,dy:5,wake:true})`);
+if (sel('record')) { for (const [i, u] of [[0, 0.3], [6, 0.62], [0, 1], [5, 0.8]]) await save(`record-${i + 1}-${Math.round(u * 100)}`, `P.record(${i},${u})`); for (const u of [-0.5, 0.55, 1]) await save(`record-album-${Math.round(u * 100)}`, `P.album(${u})`); await save('select', 'P.select()'); }
+if (sel('prints')) for (const id of ORDER) for (const ph of ['day', 'dusk', 'night']) { const t = await page.evaluate(`P.tod('${id}','${ph}')`); if (t == null) console.log('no', ph, id); else await save(`r3-${id}-${ph}`, `P.place('${id}',{tod:${t},n:8,sc:1})`); }
+if (sel('awake')) for (const [id, t, tod] of [['corryvreckan', 'bothy', 0.35], ['corryvreckan', 'bothy', 0.88], ['cruachan', 'waterfall', 0.35], ['corryvreckan', 'waterfall', 0.35], ['lyon', 'waterfall', 0.35], ['coe', 'crag', 0.35], ['cairngorm', 'crag', 0.35], ['corryvreckan', 'stone', 0.35], ['rannoch', 'lochan', 0.35]]) await save(`r3-awake-${t}-${id}${tod > .8 ? '-night' : ''}`, `P.place('${id}',{poi:'${t}',dx:7,dy:5,wake:true,tod:${tod}})`);
 if (sel('gesture')) for (const [i, t] of [[0, 'cairn'], [5, 'trig']]) await save('gest-' + t, `P.place(${i},{poi:'${t}',dx:8,dy:6,gest:true})`);
 if (sel('gatef')) for (const [i, gx, gy] of [[0, 16, -14], [5, 20, 8]]) await save('gate-' + i, `P.place(${i},{gate:true,gx:${gx},gy:${gy},n:200})`);
 if (sel('fast')) await save('fast', `P.place(5,{vx:17,vy:6,tod:.35,n:90})`);

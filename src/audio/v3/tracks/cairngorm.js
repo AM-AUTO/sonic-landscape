@@ -1,47 +1,50 @@
-/** V. Cairngorm — 60 bpm, Bb lydian, no kit. A is the MAJOR SEVENTH: the ghost note at the top of the white-out,
- *  almost the tonic and never quite. Wind, sub, slow chords four bars deep; only fragments of the theme survive. */
+/** Cairngorm (side 6) — 60 bpm, Bb lydian and borrowed, no kit. A is the MAJOR SEVENTH, the ghost at the top of the
+ *  white-out. Sixteen bars of chords (5+3+5+3) under an eight-bar tune, so the same C# lands first as a fifth and
+ *  then as a third. A and E sound in every chord. */
 import { chord as c } from './chord.js';
 
 export default {
-  id: 'cairngorm', numeral: 'V', bpm: 60, swing: 0.5, lazy: 0, human: 0.01,
+  id: 'cairngorm', bpm: 60, swing: 0.5, lazy: 0, human: 0.01,
   tonic: 'Bb', scale: [10, 0, 2, 4, 5, 7, 9],
   kit: null, wind: 1,
   chords: {
     main: [
-      c('Bbmaj7#11', 4, 'Bb2 F3 D4 A4 E5', 'Bb1', 'D4 E4 A4'),
-      c('Fmaj9/A', 4, 'A2 F3 C4 E4 G4', 'A1', 'C4 E4 G4'),
-      c('Gm9', 4, 'G2 D3 Bb3 F4 A4', 'G1', 'Bb3 F4 A4'),
-      c('Bbmaj7#11', 4, 'Bb2 F3 A3 D4 E4', 'Bb1', 'A3 D4 E4'),
+      c('Bbmaj7#11', 5, 'Bb2 F3 D4 A4 E5', 'Bb1', 'D4 E4 A4'),
+      c('F#m7', 3, 'F#2 C#3 A3 E4', 'F#1', 'A3 C#4 E4', { scale: [6, 8, 9, 11, 1, 2, 4] }),
+      c('Gm6/9', 5, 'G2 D3 Bb3 E4 A4', 'G1', 'Bb3 E4 A4', { scale: [7, 9, 10, 0, 2, 4, 5] }),
+      c('Aadd9no3', 3, 'A2 E3 B3 E4 A4', 'A1', 'B3 E4 A4', { scale: [9, 11, 1, 2, 4, 6, 8] }),
     ],
   },
   parts: {
     pad: { voice: 'strings', vel: 0.6 },
-    pad2: { voice: 'fm', patch: 'darkPad', vel: 0.36 },
+    pad2: { voice: 'fm', patch: 'darkPad', vel: 0.36, detune: -14 },
     bass: { voice: 'fm', patch: 'subBass', vel: 0.65 },
-    theme: { voice: 'fm', patch: 'choir', vel: 0.55 },
-    counter: { voice: 'fm', patch: 'bell', vel: 0.24 },
+    theme: { voice: 'fm', patch: 'choir', vel: 0.66 },
+    theme2: { voice: 'fm', patch: 'stringsFM', vel: 0.56 },
+    theme3: { voice: 'fm', patch: 'reed', vel: 0.5 },
     comp: { voice: 'fm', patch: 'bell', vel: 0.22 },
+    counter: { voice: 'fm', patch: 'bell', vel: 0.24 },
     arp: { voice: 'fm', patch: 'bell', vel: 0.24 },
   },
   theme: {
     call: [
-      'Bb3 . . . . . . . D4 . . . . . . .',
-      'F4 . . . . . . . . . . . ~ . . .',
-      'C4 . . . . . . . E4 . . . . . . .',
-      '. . . . ~ . . . . . . . . . . .',
+      'E4 . . . . . . . . . . . . . . .',
+      '. . . . . . . . D4 . . . . . . .',
+      'A4 . . . . . . . . . . . . . . .',
+      '~ . . . . . . . F4 . . . . . . .',
     ],
     answer: [
-      'D4 . . . . . . . F4 . . . . . . .',
-      'A4 . . . . . . . . . . . . . . .',
-      'G4 . . . . . . . E4 . . . . . . .',
-      'D4 . . . . . . . . . . . . . . .',
+      'E4 . . . . . . . . . . . ~ . . .',
+      'C#4 . . . . . . . . . . . . . . .',
+      '. . . . . . . . B3 . . . . . . .',
+      'E4 . . . . . . . . . . . . . . .',
     ],
   },
   counter: [
     '~ . . . . . . . . . . . . . . .',
-    '~ . . . . . . . . . . . F3 . . .',
+    '~ . . . . . . . . . . . F4 . . .',
     '~ . . . . . . . . . . . . . . .',
-    '~ . . . E3 . . . D3 . . . . . . .',
+    '~ . . . E4 . . . D4 . . . . . . .',
   ],
   bass: {
     sub: ['1 . . . . . . . . . . . . . . .', '. . . . . . . . . . . . . . . .'],
@@ -52,18 +55,23 @@ export default {
   },
   drums: {},
   sections: {
-    wander: { pad: 0.55, bright: 0.15, bass: ['breathe'], theme: 'fragment', wind: 0.55, fx: { size: 15, delay: '1/2', fb: 0.6, crunch: 0 }, trim: -10 },
-    key1: { pad: 0.7, pad2: 0.6, bright: 0.3, bass: ['breathe'], theme: 'fragment', comp: 'far', wind: 0.7, fx: { size: 15, delay: '1/2', fb: 0.62, crunch: 0 }, trim: -5.5 },
-    key2: { pad: 0.8, pad2: 0.75, bright: 0.45, bass: ['sub'], theme: 'full', comp: 'far', counter: true, wind: 0.8, fx: { size: 15, delay: '1/2', fb: 0.62, crunch: 0 }, trim: -4 },
-    key3: { pad: 0.85, pad2: 0.8, bright: 0.55, bass: ['sub'], theme: 'full', comp: 'far', counter: true, wind: 0.9, fx: { size: 15, delay: '1/2', fb: 0.65, crunch: 0.05 }, trim: -3 },
-    peak: { pad: 1, pad2: 1, bright: 0.85, bass: ['sub'], theme: 'full', double: 12, comp: 'far', counter: true, wind: 1, fx: { size: 15, delay: '1/2', fb: 0.68, crunch: 0.1 }, trim: 0.5 },
-    runout: { pad: 0.6, pad2: 0.5, bright: 0.2, bass: ['sub'], theme: 'fragment', wind: 0.4, fx: { size: 15, delay: '1/2', fb: 0.6, crunch: 0 }, trim: -9 },
+    // no dim intro: the whole white-out is already there, and a choir names the tune across it
+    wander: { pad: 0.8, pad2: 0.5, bright: 0.35, bass: ['sub'], theme: 'full', wind: 0.7, fx: { size: 14, delay: '1/2', fb: 0.6, crunch: 0 }, trim: -5 },
+    // the pads thin to a single bowed line and the sub: nearer, emptier
+    key1: { lead: 'theme2', pad: 0.45, pad2: 0, bright: 0.25, bass: ['breathe'], theme: 'full', comp: 'far', wind: 0.35,
+      swell: { at: 4, bars: 3, every: 16 }, fx: { size: 10, delay: '1/2', fb: 0.55, crunch: 0 }, trim: -8.5 },
+    key2: { lead: 'theme3', pad: 0.85, pad2: 0.8, bright: 0.55, bass: ['sub'], theme: 'full', comp: 'far', counter: false, wind: 0.85,
+      brk: { at: 4, bars: 2, every: 16, keep: ['theme'], after: { double: -12 } }, fx: { size: 14, delay: '1/2', fb: 0.62, crunch: 0.05 }, trim: -3.5 },
+    key3: { pad: 0.85, pad2: 0.8, bright: 0.55, bass: ['sub'], theme: 'full', comp: 'far', wind: 0.9, fx: { size: 14, delay: '1/2', fb: 0.65, crunch: 0.05 }, trim: -3 },
+    peak: { pad: 1, pad2: 1, bright: 0.9, bass: ['sub'], theme: 'full', double: 12, comp: 'far', wind: 1, fx: { size: 14, delay: '1/2', fb: 0.68, crunch: 0.15 }, trim: -0.5 },
+    runout: { pad: 0.6, pad2: 0.5, bright: 0.2, bass: ['sub'], theme: 'fragment', wind: 0.4, fx: { size: 14, delay: '1/2', fb: 0.6, crunch: 0 }, trim: -9 },
   },
+  // surprise: early in the peak everything but the A stops for two bars; it comes back a quarter-tone flat against it
+  surprise: { kind: 'drone', at: 1, bars: 2, flat: 8 },
   a: { midi: 69, voice: 'fm', patch: 'choir', every: 4, step: 32, len: 40, vel: 0.3 },
   layers: {
-    summit: { kind: 'swell', voice: 'strings', vel: 0.4, notes: ['E5', 'C5', 'D5', 'D5'] },
+    summit: { kind: 'swell', voice: 'strings', vel: 0.4, notes: ['E5', 'C#5', 'D5', 'E5'] },
     cairn: { kind: 'gong', vel: 0.4, every: 2 },
     lochan: { kind: 'echo', voice: 'fm', patch: 'bell', vel: 0.3, bars: ['~ . . . . . . . 1 . . . . . . .', '~ . . . . . . . . . . . 3 . . .'] },
   },
-  ghost: 'corryvreckan',
 };

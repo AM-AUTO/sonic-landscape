@@ -4,7 +4,7 @@
  * bars by how hard it was performed, in the chord of the moment and in the track's own orchestration. A miss is the same
  * instrument, dulled.
  */
-import { ladder, fold, sliceBar } from './notation.js';
+import { ladder, fold, sliceBar, pc } from './notation.js';
 
 const fm = (patch, vel = 0.5) => ({ voice: 'fm', patch, vel });
 const KEYS = { voice: 'keys', vel: 0.6 }, PSG = { voice: 'psg', vel: 0.34 }, STR = { voice: 'strings', vel: 0.55 };
@@ -46,6 +46,8 @@ export class Pieces {
   chord() { return (this.seq && this.seq.chord) || this.track.chords.main[0]; }
   notes(from = 52, n = 12) { return ladder(this.chord().pad, from, n); }
   root() { return fold(this.chord().bass, 33, 44); }
+  /** the fifth the sounding chord can bear over its bass (borrowed chords may sharpen or flatten it) */
+  fifth(c = this.chord()) { const sc = c.scale || this.track.scale; return [7, 8, 6].find((d) => sc.includes(pc(c.bass + d))) ?? 0; }
   n(role, part, midi, t, dur, vel, opts) { this.rig.note(role, part, midi, t, dur, vel ?? part.vel, opts); }
   get sd() { return this.seq.sd; }
   grid(t) { return this.seq.nextGrid(t, 1); }
@@ -124,7 +126,7 @@ export class Pieces {
   gong(t, n, impact = 0.7) {
     const depth = Math.min(3, n);
     const root = this.root();
-    const m = root + [12, 7, 0][depth - 1];   // root, the fifth below it, the low root: each hit deeper
+    const m = root + [12, this.fifth(), 0][depth - 1];   // root, the fifth below it, the low root: each hit deeper
     this.rig.note('piece2', fm('gong'), m, t, 3 + depth, Math.min(1, 0.5 + 0.14 * depth + 0.2 * impact));
     this.rig.sub(t, root - (depth > 1 ? 12 : 0), 1.2 + depth * 0.5, 0.45 + 0.12 * depth);
     if (this.kit) this.rig.hit(this.kit, 'rim', t, 0.7);
@@ -176,11 +178,29 @@ export class Pieces {
     else if (type === 'trig') this.n('piece', this.o.mallet, fold(this.notes(64, 1)[0], 60, 76), t + 0.02, this.sd * 4, 0.6);
     else if (type === 'lochan') this.skim({ n: 3 }, t);
 
-    const len = power >= 0.5 ? 8 : 4;
-    const start = this.seq.bar + 1;
-    const at = this.seq.upcomingBar();
+    let len = power >= 0.5 ? 8 : 4;
+    let start = this.seq.bar + 1;
+    let at = this.seq.upcomingBar();
     this.active = this.active.filter((a) => a.type !== type);
+    // two places at once never stack: the one playing keeps at least four bars, then hands over. The drop cannot wait:
+    // it takes the bar, and whatever was about to play follows it
+    const later = [];
+    if (type === 'summit') {
+      for (const a of this.active) if (a.start + a.len > start) { if (a.start < start) a.len = start - a.start; else later.push(a); }
+      this.active = this.active.filter((a) => a.start < start);
+    } else {
+      const last = this.active.reduce((m, a) => (!m || a.start > m.start ? a : m), null);
+      if (last && last.start + last.len > start) {
+        const from = Math.max(start, last.start + 4);
+        last.len = from - last.start;
+        at += (from - start) * this.seq.barDur;
+        start = from;
+        len = 4;
+      }
+    }
     this.active.push({ type, start, len, power, at });
+    let tail = start + len;
+    for (const a of later) { a.at += (tail - a.start) * this.seq.barDur; a.start = tail; a.len = 4; tail += 4; this.active.push(a); }
     this.log({ t: at, kind: 'piece', type, bars: len, power });
     if (type === 'summit') {
       if (this.riser && this.riser.stop) this.riser.stop(at - this.sd * 4);
@@ -191,7 +211,7 @@ export class Pieces {
       this.hush(Math.max(t + 0.02, at - gap), at);
       this.log({ t: at - gap, kind: 'drop-gap', until: at });
     }
-    if (type === 'bothy') this.bothyUntilBar = start + 4;
+    if (type === 'bothy') { this.bothyFromBar = start - 1; this.bothyUntilBar = start + Math.min(4, len); }
     return undefined;
   }
 
@@ -223,7 +243,7 @@ export class Pieces {
 
     // bide: at rest by a bothy the band stops and leaves the tune
     const biding = !!(g && g.type === 'bothy' && (g.progress || 0) > 0.08 && (p.speed || 0) < 0.6);
-    this.seq.bothy = biding || (this.seq.bar < this.bothyUntilBar && (p.speed || 0) < 1.5);
+    this.seq.bothy = biding || (this.seq.bar >= (this.bothyFromBar ?? 0) && this.seq.bar < this.bothyUntilBar && (p.speed || 0) < 1.5);
 
     // falling water: keeps cascading for as long as the stone is in the air
     if (this.cascade) {
@@ -258,7 +278,7 @@ export class Pieces {
     this.active = this.active.filter((a) => info.bar < a.start + a.len);
     for (const a of this.active) {
       const i = info.bar - a.start;
-      if (i >= 0) this.bars[a.type].call(this, i, info, a);
+      if (i >= 0 && i < a.len) this.bars[a.type].call(this, i, info, a);
     }
     if (this.near && info.rel % 2 === 1 && !this.active.length) this.preEcho(info);
   }
@@ -362,8 +382,8 @@ export const SET_PIECES = {
   /** ring: the gong going down through the floor, the motif answering from far below */
   stone(i, info, a) {
     const root = fold(info.chord.bass, 33, 44), O = this.o;
-    if (i % 2 === 0) info.add(0, (t) => { this.rig.note('piece2', fm('gong'), root + (i % 4 ? 7 : 0), t, info.barDur * 1.8, 0.66 + 0.3 * a.power); this.rig.sub(t, root - 12, info.barDur * 0.8, 0.55); });
-    if (i === 0) info.add(0, (t) => this.rig.chord('piece2', O.held, [root + 12, root + 19], t, info.barDur * a.len, 0.3, { attack: info.barDur }));
+    if (i % 2 === 0) info.add(0, (t) => { this.rig.note('piece2', fm('gong'), root + (i % 4 ? this.fifth(info.chord) : 0), t, info.barDur * 1.8, 0.66 + 0.3 * a.power); this.rig.sub(t, root - 12, info.barDur * 0.8, 0.55); });
+    if (i === 0) info.add(0, (t) => this.rig.chord('piece2', O.held, [root + 12, root + 12 + this.fifth(info.chord)], t, info.barDur * a.len, 0.3, { attack: info.barDur }));
     const lad = ladder(info.chord.pad, 45, 8);
     if (i % 2 === 1) [[4, 0], [6, 2], [8, 4], [11, 1], [13, 3]].forEach(([s, d]) => info.add(s, (t) => this.n('piece', O.lead.voice === 'psg' ? O.warm : O.lead, fold(lad[d], 45, 62), t, info.sd * 3, 0.34)));
   },

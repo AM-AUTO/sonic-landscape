@@ -13,6 +13,7 @@ import { GESTURES } from '../game/pois.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const N = S * S;
+export const GATE_INSET = 15;       // cells the gate stands in from the sheet's edge, at least
 
 /**
  * Levels authored on an older, smaller sheet declare `authoredSize` (e.g. 256). They are sculpted at that
@@ -315,12 +316,13 @@ export function buildWorld(levelDef) {
     for (let i = 0; i < N; i++) if (m.river[i] && cover[i] !== COVER.PATH && cover[i] !== COVER.CRAG) cover[i] = COVER.SHALLOW;
   }
 
-  // ---- gate (on the map edge) ---------------------------------------
+  // ---- gate (near a map edge, far enough in to be drawn whole) -------
   const gd = gateDef;
   const dW = gd.x, dE = S - 1 - gd.x, dN = gd.y, dS = S - 1 - gd.y;
   const dm = Math.min(dW, dE, dN, dS);
   const side = gd.side || (dm === dN ? 'N' : dm === dS ? 'S' : dm === dW ? 'W' : 'E');
-  const onEdge = (x, y) => (side === 'N' ? y <= 2 : side === 'S' ? y >= S - 3 : side === 'W' ? x <= 2 : x >= S - 3);
+  const inFrom = (x, y) => (side === 'N' ? y : side === 'S' ? S - 1 - y : side === 'W' ? x : S - 1 - x);
+  const onEdge = (x, y) => { const d = inFrom(x, y); return d >= GATE_INSET && d <= GATE_INSET + 6 && Math.min(x, y, S - 1 - x, S - 1 - y) >= GATE_INSET; };
   const gtx = clamp(Math.round(gd.x), 0, S - 1), gty = clamp(Math.round(gd.y), 0, S - 1);
   let gi = search(gtx, gty, 40, (x, y, i) => onEdge(x, y) && isLand(i) && slope[i] < 0.6, (x, y, i, dd) => -dd + (cover[i] === COVER.PATH ? 3 : 0));
   if (gi < 0) gi = search(gtx, gty, 60, (x, y, i) => onEdge(x, y) && isPass(i));

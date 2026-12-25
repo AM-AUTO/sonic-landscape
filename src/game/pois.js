@@ -16,6 +16,7 @@
  * drains at a quarter of that rate when rolling at 8 cells/s or more.
  */
 import { RESONANCE_SECONDS, COVER } from '../world/codes.js';
+import { SKIM_SPEED } from './player.js';
 
 export const GESTURES = Object.freeze({
   trig: 'orbit', cairn: 'strike', lochan: 'skim', waterfall: 'fall',
@@ -40,6 +41,8 @@ export const SOLIDS = Object.freeze({
   trig: Object.freeze({ r: 0.55, e: 0.5, kick: 0 }),
 });
 
+export const ORBIT_SLOW = 0.5;         // share of the sweep that counts when circling at a crawl
+export const ORBIT_FLING = 5.5;        // cells/s added as the pillar lets go
 export const FULL_COOLDOWN = 20;
 export const PARTIAL_COOLDOWN = 6;
 export const DRAIN_FAST_SPEED = 8;     // cells/s at which resonance drains at DRAIN_MIN
@@ -76,7 +79,11 @@ const DETECT = {
     const { p, d, need } = c, k = s.d;
     if (d <= need.radius && d > 0.8 && (p.speed > 1 || p.airborne)) {
       const a = Math.atan2(p.y - c.y, p.x - c.x);
-      if (k.a !== undefined) { const da = wrap(a - k.a); if (Math.abs(da) < 1.3) k.acc = (k.acc || 0) + da; }
+      if (k.a !== undefined) {
+        const da = wrap(a - k.a);
+        const pace = Math.min(1, Math.max(ORBIT_SLOW, (p.speed - 1.5) / 4.5));   // a slow circle counts for less
+        if (Math.abs(da) < 1.3) k.acc = (k.acc || 0) + da * pace;
+      }
       k.a = a; k.away = 0;
       k.v = (k.v || 0) * 0.98 + p.speed * 0.02;
     } else {
@@ -230,7 +237,7 @@ const DETECT = {
 };
 
 class PoiState {
-  constructor() { this.fullUntil = -1e9; this.partialUntil = -1e9; this.said = 0; this.reset(); }
+  constructor() { this.fullUntil = -1e9; this.partialUntil = -1e9; this.said = 0; this.misses = 0; this.reset(); }
   reset() { this.d = {}; this.progress = 0; this.n = 0; this.primed = false; this.said = 0; }
 }
 
@@ -250,7 +257,7 @@ export class PoiSystem {
     this.resonance = [];          // [{poiId,type,t0,strength,left}]
     this.discovered = [];         // poi ids
     this.ps = this.pois.map(() => new PoiState());
-    this._active = { poiId: '', type: '', kind: '', progress: 0, primed: false };
+    this._active = { poiId: '', type: '', kind: '', progress: 0, primed: false, need: 0, have: 0, unit: '' };
     this._speed = 0;
   }
 
@@ -296,7 +303,7 @@ export class PoiSystem {
     const gesture = gestureOf(poi);
     const ev = { type: 'poi', poi, full, quality, gesture, power, missing: full ? [] : ['gesture'] };
     if (full) {
-      st.fullUntil = t + FULL_COOLDOWN;
+      st.fullUntil = t + FULL_COOLDOWN; st.misses = 0;
       if (!this.discovered.includes(poi.id)) this.discovered.push(poi.id);
     } else st.partialUntil = t + PARTIAL_COOLDOWN;
     if (this.hooks.onFire) this.hooks.onFire(poi, full, ev);
@@ -349,6 +356,7 @@ export class PoiSystem {
       }
       if (out && out.miss !== undefined) {
         st.n = 0; st.progress = 0;
+        st.misses++;
         if (t >= st.partialUntil) this._fire(i, false, out.miss, out.miss, t, events);
         continue;
       }
@@ -373,6 +381,68 @@ export class PoiSystem {
     if (best < 0) return null;
     const a = this._active, poi = this.pois[best], st = this.ps[best];
     a.poiId = poi.id; a.type = poi.type; a.kind = gestureOf(poi); a.progress = st.progress; a.primed = st.primed;
+    this._needHave(a, poi, st, player);
     return a;
+  }
+
+  /** What the move asks for and what the stone has, for the HUD: {need, have, unit}. */
+  _needHave(a, poi, st, p) {
+    const need = poi.need ? needOf(poi) : NEED[a.kind], k = st.d || {};
+    let n = 1, h = st.progress, unit = '';
+    switch (a.kind) {
+      case 'orbit': n = need.deg; h = Math.round(st.progress * need.deg); unit = 'deg'; break;
+      case 'strike': n = need.speed; h = p.speed; unit = 'speed'; break;
+      case 'ricochet': n = need.speed; h = p.speed; unit = 'speed'; break;
+      case 'skim':
+        if (k.count) { n = need.skips; h = k.count; unit = 'skips'; } else { n = this.skimSpeed(poi); h = p.speed; unit = 'speed'; }
+        break;
+      case 'fall': n = need.air; h = k.flying && k.near ? k.air : 0; unit = 'air'; break;
+      case 'bide': n = need.dwell; h = k.t || 0; unit = 'seconds'; break;
+      case 'ring': n = need.hits; h = k.hits ? k.hits.length : 0; unit = 'hits'; break;
+      case 'drop': n = need.dropM; h = st.primed ? Math.max(0, (k.top || p.elevation) - p.elevation) : 0; unit = 'm'; break;
+      default: break;
+    }
+    a.need = n; a.have = Math.round(h * 100) / 100; a.unit = unit;
+  }
+
+  /** Speed that will skip a stone at this lochan, with any help on offer. */
+  skimSpeed(poi) {
+    const h = this.skimHelp().find((q) => q.poiId === poi.id);
+    return h ? h.speed : SKIM_SPEED;
+  }
+
+  /**
+   * Water that forgives: the first track's lochans are generous from the start and, anywhere, two misses in a
+   * row open the hand further. On track I the third try cannot fail: the water throws a slow stone across.
+   */
+  skimHelp() {
+    const out = this._help || (this._help = []);
+    out.length = 0;
+    const first = !!(this.world.level && this.world.level.index === 0);
+    for (let i = 0; i < this.pois.length; i++) {
+      const poi = this.pois[i];
+      if (poi.type !== 'lochan') continue;
+      const misses = this.ps[i].misses;
+      if (!first && misses < 2) continue;
+      const c = this.centres[i];
+      out.push({
+        poiId: poi.id, x: c.x, y: c.y, r: 16,
+        speed: Math.max(2.5, (first ? 4.2 : 4.6) - 0.6 * misses), loss: first ? 0.1 : 0.12,
+        lift: first && misses >= 2 ? 7.5 : 0,
+      });
+    }
+    return out;
+  }
+
+  /** Pillars that will bank and wind a fast stone (not while they are still sounding from the last turn). */
+  tethers(t) {
+    const out = this._tethers || (this._tethers = []);
+    out.length = 0;
+    for (let i = 0; i < this.pois.length; i++) {
+      if (this.pois[i].type !== 'trig' || t < this.ps[i].fullUntil) continue;
+      const c = this.centres[i];
+      out.push({ x: c.x, y: c.y, r: (this.pois[i].need && this.pois[i].need.radius) || NEED.orbit.radius });
+    }
+    return out;
   }
 }

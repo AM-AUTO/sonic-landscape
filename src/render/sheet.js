@@ -25,56 +25,58 @@ export const SCHEMES = Object.freeze({
   // I: a sea chart. Cream land in a deep blue race.
   corryvreckan: {
     day: s('paper paper2 fog rock contour contourIdx blue steel deepblue wood woodDark bog ink snow ink'),
-    dusk: s('paper2 fog rock ash contourIdx blood steel steelD frost woodDark woodDark slate ink paper ink'),
+    dusk: s('contour contourIdx blood contourIdx blood ink steelD deepblue paper woodDark ink contourIdx ink paper ink'),
     night: s('deepblue night night char steel paleblue steelD steel paleblue night woodDark night fog blue char'),
   },
   // II: cold industrial blue-grey with wet greens.
   cruachan: {
     day: s('fog rock ash ash steel deepblue steelD deepblue frost bog woodDark woodDark ink snow char'),
-    dusk: s('rock ash slate slate steelD deepblue deepblue ink paleblue woodDark woodDark slate ink fog ink'),
+    dusk: s('blue steel steelD steel deepblue ink deepblue ink frost woodDark ink steelD ink frost ink'),
     night: s('night deepblue ink char steel blue deepblue steelD paleblue woodDark night night fog steel ink'),
   },
   // III: a rose-grey frozen glen, heather lines on old tan.
   lyon: {
     day: s('paper2 fog rock ash heather blood ice blue deepblue woodDark char rock ink snow char'),
-    dusk: s('fog rock ash slate blood ink paleblue steel deepblue woodDark char ash ink paper ink'),
+    dusk: s('dusk deepblue night steelD bolt paper steelD deepblue ice night ink deepblue ink bolt ink'),
     night: s('night ink ink char heather bolt steelD steel paleblue woodDark night night fog dusk char'),
   },
   // IV: white-blue moor, rust grass.
   rannoch: {
     day: s('frost paleblue blue rock rust blood steel steelD deepblue woodDark slate ember ink snow slate'),
-    dusk: s('paleblue blue steel ash blood ink steelD deepblue frost char ink rust ink frost ink'),
+    dusk: s('heather blood blood blood lamp flame dusk deepblue bolt blood ink rust ink bolt ink'),
     night: s('deepblue night ink char ember flame steelD steel paleblue night ink blood frost blue ink'),
   },
   // V: blue lines on white.
   cairngorm: {
     day: s('snow frost paleblue paleblue blue steelD blue steel deepblue woodDark slate bog ink snow slate'),
-    dusk: s('frost paleblue blue blue steel deepblue steel steelD frost steelD deepblue blue ink frost steelD'),
+    dusk: s('bolt paleblue blue blue heather dusk dusk deepblue frost steelD deepblue blue ink paper dusk'),
     night: s('steelD deepblue night night blue frost deepblue night ice night ink steel snow paleblue night'),
   },
   // VI: the dark glen. Peat-black brown with bone-pale lines, clear and dramatic.
   coe: {
     day: s('slate char char ash fog paper steelD deepblue ice woodDark ink char paper snow ink'),
-    dusk: s('char blood blood slate contour paper2 deepblue night paleblue ink ink blood paper fog ink'),
+    dusk: s('blood ink ink char contour paper2 deepblue night paleblue ink ink char paper fog ink'),
     night: s('char ink ink night ash fog deepblue night blue ink night night fog paleblue ink'),
   },
   // VII: near-black gabbro with bright contours.
   cuillin: {
     day: s('night deepblue ink char blue frost steelD steel paleblue woodDark ink night fog snow ink'),
-    dusk: s('night ink ink char heather bolt deepblue steelD ice woodDark ink night fog frost ink'),
+    dusk: s('ink char char char rust ember heather dusk bolt blood ink char fog lamp ink'),
     night: s('ink ink night char steel ice deepblue steelD blue night ink ink rock paleblue night'),
   },
   // VIII: warm spring light, gold relief and red-brown lines.
   nevis: {
     day: s('paper flame lamp rock rust blood water waterDeep waterInk wood woodDark bog ink snow slate'),
-    dusk: s('flame lamp ember contour blood ink waterDeep waterInk snow woodDark char contourIdx ink paper ink'),
+    dusk: s('flame lamp ember contour rust blood steelD deepblue paper woodDark ink contourIdx ink paper ink'),
     night: s('blood night ink char ember flame deepblue steelD paleblue night ink night paper heather ink'),
   },
 });
 export const schemeOf = (id) => SCHEMES[id] || SCHEMES.corryvreckan;
 
 /** lighter neighbour of each colour: a cloud bank or a squall lifts the palette, it does not speckle it */
-const LIFT = { ink: 'slate', char: 'ash', slate: 'ash', ash: 'rock', rock: 'fog', fog: 'snow', paper2: 'paper', paper: 'snow', night: 'steelD', deepblue: 'steelD', steelD: 'steel', steel: 'blue', blue: 'paleblue', paleblue: 'frost', frost: 'snow', flame: 'paper', lamp: 'flame', blood: 'heather', woodDark: 'wood', wood: 'paper2', dusk: 'blue', heather: 'rock', rust: 'ember' };
+const LIFT = { ink: 'char', char: 'slate', slate: 'ash', ash: 'rock', rock: 'fog', fog: 'snow', paper2: 'paper', paper: 'snow', night: 'steelD', deepblue: 'steelD', steelD: 'steel', steel: 'blue', blue: 'paleblue', paleblue: 'frost', frost: 'snow', flame: 'paper', lamp: 'flame', contour: 'paper2', contourIdx: 'contour', bolt: 'snow', ember: 'lamp', blood: 'heather', woodDark: 'wood', wood: 'paper2', dusk: 'blue', heather: 'rock', rust: 'ember' };
+
+const DARK_GROUND = new Set(['ink', 'char', 'night', 'deepblue', 'steelD', 'slate', 'dusk', 'blood', 'heather']);
 
 /** Uint32 role -> colour table for one variant. night-ish variants also darken the other printed colours. */
 export function lutFor(variant, dark) {
@@ -108,8 +110,7 @@ export function palettesFor(id) {
   const sc = schemeOf(id);
   const out = {};
   for (const k of ['day', 'dusk', 'night']) {
-    const dayDark = id === 'coe' || id === 'cuillin';
-    const lut = lutFor(sc[k], k === 'night' || dayDark);
+    const lut = lutFor(sc[k], DARK_GROUND.has(sc[k].base));
     out[k] = lut;
     out[k + 'Veil'] = liftLut(lut);
   }
@@ -153,7 +154,33 @@ export function buildSheet(baked, world) {
       role[k] = t === c ? r : asRole[idxOf(t)];
     }
   }
-  return { W, role, bare };
+  // where lettering is (with a pixel of air): re-stamped over anything that redraws the ground
+  const label = new Uint8Array(W * W);
+  for (let y = 1; y < W - 1; y++) for (let x = 1; x < W - 1; x++) {
+    const k = y * W + x;
+    if (role[k] === bare[k]) continue;
+    for (let j = -W; j <= W; j += W) { label[k + j - 1] = 1; label[k + j] = 1; label[k + j + 1] = 1; }
+  }
+  return { W, role, bare, label };
+}
+
+/** print the names again on top, except within `hide` px of (hx, hy) where they have faded from the stone */
+export function paintLabels(fb, sheet, camX, camY, lut, hx, hy, hide) {
+  const W = sheet.W, label = sheet.label, role = sheet.role;
+  if (!label) return;
+  const h2 = hide * hide;
+  for (let y = 0; y < SH; y++) {
+    const wy = camY + y;
+    if (wy < 0 || wy >= W) continue;
+    const mo = wy * W + camX, out = y * SW, dy = y - hy;
+    const x0 = camX < 0 ? -camX : 0, x1 = camX + SW > W ? W - camX : SW;
+    for (let x = x0; x < x1; x++) {
+      if (!label[mo + x]) continue;
+      const dx = x - hx;
+      if (dx * dx + dy * dy < h2) continue;
+      fb[out + x] = lut[role[mo + x]];
+    }
+  }
 }
 
 // -------------------------------------------------------------------- weather
@@ -175,7 +202,7 @@ function bankNoise(seed) {
 /** how much of the view a level's weather veils (noise threshold; 256 = none) */
 export function bankThreshold(weather) {
   const m = weather ? Math.max(weather.mist || 0, (weather.rain || 0) * 0.35, (weather.snow || 0) * 0.3) : 0;
-  return m <= 0.02 ? 256 : Math.round(205 - Math.min(1, m) * 55);
+  return m <= 0.02 ? 256 : Math.round(214 - Math.min(1, m) * 40);
 }
 
 /**

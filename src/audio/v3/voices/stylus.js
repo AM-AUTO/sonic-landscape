@@ -52,8 +52,13 @@ export class Stylus extends VoiceBase {
     this._last[name] = v;
     this.node.parameters.get(name).setTargetAtTime(v, t, tc);
   }
-  /** call every update: rate grains/s, pos 0..1, dir ±1, slip 0..1, level 0..2, air 0..1 */
-  drive({ rate, pos, dir, slip, level, air } = {}, t) {
+  /** a rate for a 0..1 amount of motion: 4/s barely moving up to 80/s flat out (pass it to drive as `rate`) */
+  static rateFor(s) { return 4 * Math.pow(20, clamp(s, 0, 1)); }
+  /**
+   * call every update: rate grains/s, pos 0..1, dir ±1, slip 0..1, level 0..2, air 0..1; optional top 0..1 (7..14 kHz,
+   * default 0.35) and scatter 0..1 (-1, the default, follows the rate). Grain length follows the rate by itself.
+   */
+  drive({ rate, pos, dir, slip, level, air, top, scatter } = {}, t) {
     const at = this._t(t);
     this._param('rate', clamp(rate, 0, 400), at, 0.012);
     this._param('pos', clamp(pos, 0, 1), at, 0.02);
@@ -61,6 +66,8 @@ export class Stylus extends VoiceBase {
     this._param('slip', clamp(slip, 0, 1), at, 0.012);
     this._param('level', clamp(level, 0, 2), at, 0.012);
     this._param('air', clamp(air === true ? 1 : +air, 0, 1), at, 0.012);
+    this._param('top', clamp(top, 0, 1), at, 0.05);
+    this._param('scatter', clamp(scatter, -1, 1), at, 0.02);
     return this;
   }
   /** hold a cloud of long grains at the current playhead */

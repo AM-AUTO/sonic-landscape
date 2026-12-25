@@ -5,13 +5,16 @@ import { runGen, stepper } from './bake-util.js';
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
 const baked = new Map();                                       // the last few bakes, by seed / tempo / kit
-const keyOf = ({ seed = 1, bpm = 90, kit = 'dusty' } = {}) => `${seed}:${bpm}:${kit}`;
+const keyOf = ({ seed = 1, bpm = 90, kit = 'dusty', kick = '' } = {}) => `${seed}:${bpm}:${kit}:${kick}`;
 function keep(key, b) {
   baked.set(key, b);
   if (baked.size > 8) baked.delete(baked.keys().next().value);
 }
 
-/** a synthesised two-bar break, sliced; kits 'dusty' | 'electro' | 'drill' | 'gabbro' */
+/**
+ * A synthesised two-bar break, sliced; kits 'dusty' | 'electro' | 'drill' | 'gabbro' | 'broken'. Each kit has its own kick
+ * (sub, clip, thud, thud, bit); `kick` overrides it.
+ */
 export class Breaks extends VoiceBase {
   /**
    * Bake a kit ahead of need, a few milliseconds at a time: returns step(budgetMs = 4) → true when done. A later
@@ -21,19 +24,21 @@ export class Breaks extends VoiceBase {
     const key = keyOf(opts);
     return baked.has(key) ? () => true : stepper(bakeBreakGen(opts), (b) => keep(key, b));
   }
-  constructor(engine, channel, { seed = 1, bpm = 90, kit = 'dusty' } = {}) {
+  constructor(engine, channel, { seed = 1, bpm = 90, kit = 'dusty', kick, air = 0.35 } = {}) {
     super(engine, channel, TRIM.breaks);
-    const key = keyOf({ seed, bpm, kit });
+    const key = keyOf({ seed, bpm, kit, kick });
     let b = baked.get(key);
-    if (!b) { b = runGen(bakeBreakGen({ seed, bpm, kit })); keep(key, b); }
-    this.bpm = b.bpm; this.kit = b.kit; this.loopLen = b.loopLen; this.srcRate = b.srcRate; this.hits = b.hits;
+    if (!b) { b = runGen(bakeBreakGen({ seed, bpm, kit, kick })); keep(key, b); }
+    this.bpm = b.bpm; this.kit = b.kit; this.kick = b.kick; this.loopLen = b.loopLen; this.srcRate = b.srcRate; this.hits = b.hits;
     /** seconds: the whole two-bar loop, and one of its 16 slices (an eighth note) */
     this.loopSec = b.loopLen / b.srcRate;
     this.sliceSec = this.loopSec / 16;
     this.events = b.events;
-    this.node = this._worklet('v3-break', { srcRate: b.srcRate, data: b.data });
+    this.node = this._worklet('v3-break', { srcRate: b.srcRate, data: b.data, side: b.side, topL: b.topL, topR: b.topR, air });
     this.node.connect(this.out);
   }
+  /** the clean 7..14 kHz layer over the 8-bit drums: 0 closed, 0.35 default, 1 wide open */
+  air(level, t) { this._send({ type: 'air', level, t: this._t(t) }); return this; }
   _play(off, srcLen, t, gain, { rate = 1, reverse = false, dur = 0, pan = 0, group = 0, born }) {
     this._send({ type: 'play', off, srcLen, t, gain, rate, rev: reverse, durS: dur > 0 ? dur : 0, pan, group, born });
   }

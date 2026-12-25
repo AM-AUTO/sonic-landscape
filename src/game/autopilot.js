@@ -12,6 +12,7 @@
  * It rolls expressively: it carries speed, lets the descents run, and hops now and then.
  */
 import { COVER, CELL_METERS } from '../world/codes.js';
+import { featuresOf } from './features.js';
 import { normalGradient, gripPace, CARVE } from './player.js';
 import { centre, gestureOf, SOLIDS } from './pois.js';
 
@@ -56,8 +57,16 @@ function mapsFor(world) {
     }
   }
   const solids = (world.pois || []).filter((p) => SOLIDS[p.type]).map(centre);
+  const rail = new Uint8Array(n * n);                     // beside the railway the going is quick
+  for (const s of featuresOf(world).rails) {
+    const k = Math.ceil(Math.hypot(s.bx - s.ax, s.by - s.ay));
+    for (let i = 0; i <= k; i++) {
+      const x = Math.floor(s.ax + (s.bx - s.ax) * i / k), y = Math.floor(s.ay + (s.by - s.ay) * i / k);
+      if (x >= 0 && y >= 0 && x < n && y < n) rail[y * n + x] = 1;
+    }
+  }
   m = {
-    n, pass, pen, solids,
+    n, pass, pen, solids, rail,
     g: new Float32Array(n * n), parent: new Int32Array(n * n), seen: new Int32Array(n * n), closed: new Int32Array(n * n), gen: 0,
   };
   cache.set(world, m);
@@ -107,7 +116,7 @@ function segCost(world, a, b) {
 function climbCost(slope) {
   if (slope > 0) return 1 + 3 * slope + 16 * Math.max(0, slope - 0.28);
   const d = -slope;
-  return d < 0.05 ? 1 : d < 0.6 ? 1 - 0.4 * Math.min(1, (d - 0.05) / 0.2) : 0.6 + (d - 0.6) * 4;
+  return d < 0.05 ? 1 : d < 0.6 ? 1 - 0.55 * Math.min(1, (d - 0.05) / 0.15) : 0.45 + (d - 0.6) * 4;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -179,7 +188,7 @@ export function findPath(world, from, to, opts = {}) {
   const heap = new Heap();
   const hf = (cx, cy) => {
     const dx = Math.abs(cx - t[0]), dy = Math.abs(cy - t[1]);
-    return 0.75 * (Math.max(dx, dy) + (Math.SQRT2 - 1) * Math.min(dx, dy));
+    return 0.5 * (Math.max(dx, dy) + (Math.SQRT2 - 1) * Math.min(dx, dy));
   };
   seen[sIdx] = gen; g[sIdx] = 0; parent[sIdx] = -1;
   heap.push(hf(s[0], s[1]), sIdx);
@@ -200,7 +209,7 @@ export function findPath(world, from, to, opts = {}) {
       if (closed[ni] === gen) continue;
       const d = nb[2];
       const slope = (H[ni] - H[cur]) / (d * CELL_METERS);
-      const cost = d * climbCost(slope) * coverCost(world.cover[ni]) + m.pen[ni];
+      const cost = d * climbCost(slope) * coverCost(world.cover[ni]) * (m.rail[ni] ? 0.42 : 1) + m.pen[ni];
       const ng = gc + cost;
       if (seen[ni] !== gen || ng < g[ni]) {
         seen[ni] = gen; g[ni] = ng; parent[ni] = cur;
@@ -231,6 +240,20 @@ export function findPath(world, from, to, opts = {}) {
     i = j;
   }
   return out;
+}
+
+/** Path length as the clock sees it: the run along the railway goes by twice as fast. */
+function rollLength(world, path) {
+  const m = mapsFor(world);
+  let L = 0;
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1], b = path[i], d = Math.hypot(b.x - a.x, b.y - a.y), k = Math.ceil(d);
+    for (let j = 0; j < k; j++) {
+      const x = Math.floor(a.x + (b.x - a.x) * (j + 0.5) / k), y = Math.floor(a.y + (b.y - a.y) * (j + 0.5) / k);
+      L += (d / k) * (m.rail[y * m.n + x] ? 0.45 : 1);
+    }
+  }
+  return L;
 }
 
 export function pathLength(path) {
@@ -293,6 +316,12 @@ export class Autopilot {
     else {
       if (dist(p, w) <= (w.radius ?? this.opts.arriveRadius ?? 1.5)) { this._next(); return ZERO(); }
       out = this._travel(state, w, { vEnd: 10 });
+    }
+    // climbing to a beat: ease off just before it, lean in on it, and the hill gives way
+    const b = state.beat;
+    if (out.grip && typeof b === 'number' && b > 0.8) {
+      const g = normalGradient(this.world, p.x, p.y, this._b || (this._b = { gx: 0, gy: 0 }));
+      if (g.gx * out.x + g.gy * out.y > 0.1) { out.x *= 0.35; out.y *= 0.35; }
     }
     // a tap of the hop button is one press: hold it for as long as asked, then let go
     if (this._hopT > 0) { this._hopT -= dt; out.hop = true; }
@@ -425,7 +454,7 @@ export class Autopilot {
     const [dx, dy] = unit(tgt.x - p.x, tgt.y - p.y);
     const out = this._drive(state, dx * limit, dy * limit, dt);
     // a hop now and then on a fast, straight run
-    if (mayHop && !p.airborne && p.speed > 8 && limit > 10 && !out.grip && this._hopRest < -1.6) this._hop(p.speed > 13 ? 0.3 : 0.15);
+    if (mayHop && !p.airborne && p.speed > 8 && limit > 10 && !out.grip && this._hopRest < -3) this._hop(p.speed > 13 ? 0.3 : 0.15);
     return out;
   }
 
@@ -758,7 +787,7 @@ export function planChainRoute(world, level, opts = {}) {
     let v = lenCache.get(k);
     if (v === undefined) {
       const path = findPath(world, a, b);
-      v = path ? pathLength(path) : Math.hypot(b.x - a.x, b.y - a.y) * 3;
+      v = path ? rollLength(world, path) : Math.hypot(b.x - a.x, b.y - a.y) * 3;
       lenCache.set(k, v);
     }
     return v;

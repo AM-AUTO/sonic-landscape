@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Renders every v3 voice / patch through the real engine in headless Chromium.
 //   node tools/v3-voices.mjs [filter ...] [--engine]     (substring match on job names; --engine = real engine for all)
-// Jobs render through a dry rig with the master's gain staging; mix_levels / full / baseline use the real engine. The
+// Jobs render through a dry rig with the master's gain staging; mix_levels / full / baseline / cloud use the real v3 engine. The
 // DSP cores' own CPU share is measured in Node (v3-voices.cpu.mjs).
 // Writes out/v3/voices/<job>.wav + <job>.png (spectrogram 40 Hz–16 kHz log, gridlines 100 / 1k / 5k; waveform below)
 // and stats.json; prints peak, RMS (of the sounding part), crest, centroid, DC, NaN and render time / real time.

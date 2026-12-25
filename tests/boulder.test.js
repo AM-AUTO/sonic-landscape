@@ -4,7 +4,7 @@ import { rasterBoulder, rotateMatrix, lightVector, TILE, BASE_R } from '../src/r
 import { renderPoiTile } from '../src/render/poiart.js';
 import { createGroove, G } from '../src/render/groove.js';
 import { createTravel } from '../src/render/seen.js';
-import { gestureLabel, promptBox, activeGesture, GESTURE_BY_TYPE } from '../src/render/hud.js';
+import { gestureLabel, promptBox, needle, keyBoxLayout, activeGesture, GESTURE_BY_TYPE } from '../src/render/hud.js';
 import { PAL_U32, PAL_U32_LIST } from '../src/render/palette.js';
 import { SCREEN_W, SCREEN_H, COVER } from '../src/world/codes.js';
 
@@ -86,15 +86,17 @@ test('a crossed contour carries light along its own line', () => {
   assert.equal(t.start(999, 40, 60, 1), 0);
 });
 
-test('gesture prompt: a label for every kind, never over the stone', () => {
+test('gesture prompt: a label for every kind, boxed in the bottom margin clear of the key bar, with a need needle', () => {
   for (const kind of Object.values(GESTURE_BY_TYPE)) assert.ok(gestureLabel(kind).length > 1);
-  const stone = { x: 192, y: 114, r: 8 };
-  for (const [x, y] of [[192, 114], [192, 150], [180, 130], [10, 20], [380, 200], [192, 40]]) {
-    const B = promptBox(x, y, 60, stone);
-    assert.ok(B.x >= 0 && B.x + B.w <= SCREEN_W && B.y >= 13 && B.y + B.h <= SCREEN_H);
-    const overlap = B.x < stone.x + stone.r && B.x + B.w > stone.x - stone.r && B.y < stone.y + stone.r && B.y + B.h > stone.y - stone.r;
-    assert.ok(!overlap, `covers the stone for ${x},${y}`);
+  for (const chain of [0, 2, 3, 4, 5]) {
+    const B = promptBox(70, chain);
+    assert.ok(B.x >= 0 && B.x + B.w <= SCREEN_W && B.y > SCREEN_H * 0.6 && B.y + B.h <= SCREEN_H);
+    if (chain) { const k = keyBoxLayout(chain); assert.ok(B.x >= k.x + k.w || B.y + B.h <= k.y, 'clear of the key bar at ' + chain); }
   }
+  const n = needle({ need: 7, have: 3.5 });
+  assert.ok(n.have < n.need && !n.met);
+  assert.ok(needle({ need: 7, have: 8 }).met);
+  assert.ok(needle({ progress: 0.5 }).have > 0);
   const world = { pois: [{ id: 'a', type: 'trig', x: 10, y: 10 }] };
   assert.equal(activeGesture({ world, player: { x: 12, y: 10 } }).kind, 'orbit');
   assert.equal(activeGesture({ world, player: { x: 40, y: 10 } }), null);

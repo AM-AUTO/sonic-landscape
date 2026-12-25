@@ -7,6 +7,9 @@
  *   pos   0..1 playhead (elevation): picks the place in the tone table, the impact in the material and the chord note.
  *   dir   -1 reads every grain backwards.
  *   slip  scrape noise coloured by the ground.   air  mutes the ground and leaves wind and long tones.
+ *   Grains shorten as they quicken (250 ms at 4/s, 15 ms at 80/s) and scatter further in pitch and across the stereo
+ *   field; `scatter` 0..1 overrides that (-1 = follow the rate).   top 0..1 opens the ground to the full band and adds a
+ *   7..14 kHz sizzle that follows each grain.
  *   freeze holds a cloud of long grains at the frozen playhead.
  */
 import { mtof, clamp, fin, smooth, EventQueue, runBlock, TAU, xorshift, SINE, SINE_N } from './util.js';
@@ -19,6 +22,11 @@ for (let i = 0; i <= HANN_N; i++) HANN[i] = 0.5 - 0.5 * Math.cos((TAU * i) / HAN
 
 /** slip colour per material id (cover code): [centre Hz, Q] */
 const SCRAPE = [[3300, 0.8], [2300, 0.9], [520, 0.8], [1900, 1.0], [2800, 1.6], [1300, 0.6], [1100, 2.2], [850, 0.9], [4200, 3.5], [2500, 1.3], [4200, 3.5]];
+
+/** grain length in seconds for a rate: 250 ms at 4/s falling to 15 ms at 80/s */
+export function grainSeconds(rate) { return 0.25 * Math.pow(0.06, clamp(Math.log(rate / 4) / Math.log(20), 0, 1)); }
+/** how far grains scatter at a rate, 0..1 */
+export const autoScatter = (rate) => clamp(Math.log(rate / 4) / Math.log(20), 0, 1);
 
 function grain() {
   return { on: false, src: null, pos: 0, inc: 1, age: 0, len: 1, gl: 0, gr: 0, layer: 0, hann: true, delay: 0, rel: 1 };
@@ -38,7 +46,7 @@ export function createStylus(sr, { seed = 3 } = {}) {
     nz: new Float64Array(8), scAmp: 0, scT: 0, airPh: 0,
     dc: new Float64Array(8), dcA: Math.exp((-TAU * 45) / sr),
     harm: [0, 0], w: 0,
-    lpG: new Float64Array(4), lpA: 1 - Math.exp((-TAU * 5200) / sr),
+    lpG: new Float64Array(4), top: 0.35, scatter: 0, sz: new Float64Array(8), sideHp: [0, 0, 0, 0], sideA: Math.exp((-TAU * 220) / sr),
   };
 }
 
@@ -108,8 +116,8 @@ function place(st, layer, src, start, inc, len, amp, pan, hann, delay, frac) {
   if (p < 0) p = 0; else if (p > max) p = max;
   const room = inc > 0 ? (max - p) / inc : p / -inc;
   g.on = true; g.src = src; g.pos = p; g.inc = inc; g.age = 0; g.len = Math.max(8, Math.min(len | 0, room | 0));
-  const th = ((clamp(pan, -1, 1) + 1) * Math.PI) / 4;
-  g.gl = amp * Math.cos(th) * 1.414; g.gr = amp * Math.sin(th) * 1.414;
+  const pn = clamp(pan, -1, 1);                                   // linear pan: gl + gr is constant, so is the mono train
+  g.gl = amp * (1 - pn); g.gr = amp * (1 + pn);
   g.layer = layer; g.hann = hann; g.delay = delay;
   g.rel = Math.max(1, hann ? 1 : Math.min(g.len * 0.3, st.sr * 0.012));
 }
@@ -123,15 +131,18 @@ function noteIndex(st, w) {
 function spawnPair(st, rEff, w, delay, frac) {
   const sr = st.sr, period = sr / rEff, rand = st.rand, rev = st.dir < 0;
   st.emitted++; st.lastPeriod = period;
-  const loose = 1 - w;
+  const loose = 1 - w, sc = st.scatter, len = grainSeconds(rEff) * sr;
   // harmonic layer
   const t = st.tones;
   if (t) {
-    const f = st.freq[noteIndex(st, w)];
+    // loose grains jump an octave or borrow a neighbouring chord note; a locked train keeps every pulse alike
+    const stray = sc * 0.8 * loose;
+    let f = st.freq[rand() < stray * 0.6 ? (rand() * st.n) | 0 : noteIndex(st, w)];
+    if (rand() < stray) f *= f > 500 || (f > 120 && rand() < 0.4) ? 0.5 : 2;
     const hi = f >= 280;
     const src = hi ? t.hi : t.lo, ref = hi ? t.refHi : t.refLo;
     const inc = (f / ref) * (t.rate || 1);
-    let dur = clamp(0.95 / rEff, 0.055, 0.3) * sr;
+    let dur = len;
     if (st.air > 0.05) dur += st.air * 0.28 * sr;
     const sync = Math.min(dur, period * 0.96);
     dur += (sync - dur) * w;
@@ -141,7 +152,7 @@ function spawnPair(st, rEff, w, delay, frac) {
     start = Math.floor(start / rp) * rp;
     const overlap = (rEff * dur) / sr;
     const amp = (0.5 * loose + 0.78 * w) / Math.sqrt(Math.max(1, overlap));
-    place(st, 0, src, rev ? start + span : start, rev ? -inc : inc, dur, amp, (rand() - 0.5) * 0.9 * loose, true, delay, frac);
+    place(st, 0, src, rev ? start + span : start, rev ? -inc : inc, dur, amp, (rand() * 2 - 1) * (0.3 + 0.5 * sc), true, delay, frac);
   }
   // ground layer
   const mats = st.mats;
@@ -149,15 +160,30 @@ function spawnPair(st, rEff, w, delay, frac) {
     const mt = mats[st.mat] || mats[0];
     const base = w > 0.5 ? Math.floor(st.pos * 7) : Math.floor(st.pos * 61) + ((rand() * 3) | 0);
     const slot = ((base % mt.slots) + mt.slots) % mt.slots;
-    const inc = (0.86 + 0.3 * st.pos) * (1 + (rand() - 0.5) * 0.14 * loose) * (mt.rate || 1);
-    let dur = Math.min((mt.slotLen - 2) / inc, Math.max(0.03 * sr, period * 2.6));
+    const inc = (0.86 + 0.3 * st.pos) * Math.pow(2, (rand() - 0.5) * sc * 1.15 * loose) * (1 + (rand() - 0.5) * 0.14 * loose) * (mt.rate || 1);
+    let dur = Math.min((mt.slotLen - 2) / inc, Math.max(0.015 * sr, len));
     const sync = Math.min(dur, period * 0.96);
     dur += (sync - dur) * w;
     const start = slot * mt.slotLen, span = dur * inc;
     const norm = Math.sqrt(clamp(36 / rEff, 0.2, 1));
     const amp = (0.72 * loose + 0.6 * w * norm) * (0.8 + 0.4 * rand() * loose + 0.2 * w);
-    place(st, 1, mt.data, rev ? start + span : start, rev ? -inc : inc, dur, amp, (rand() - 0.5) * 0.6 * loose, false, delay, frac);
+    place(st, 1, mt.data, rev ? start + span : start, rev ? -inc : inc, dur, amp, (rand() * 2 - 1) * (0.35 + 0.5 * sc), false, delay, frac);
   }
+}
+
+/** off-train grains around a fast roll: octaves and chord notes thrown wide, which is where the scatter goes once locked */
+function spawnSpray(st, delay) {
+  const t = st.tones;
+  if (!t) return;
+  const sr = st.sr, rand = st.rand, sc = st.scatter;
+  let f = st.freq[(rand() * st.n) | 0] * (rand() < sc * 0.55 ? 4 : 2);
+  while (f > 1900) f /= 2;
+  const hi = f >= 280;
+  const src = hi ? t.hi : t.lo, inc = (f / (hi ? t.refHi : t.refLo)) * (t.rate || 1);
+  const dur = (0.018 + 0.05 * rand()) * sr, span = dur * inc;
+  const start = rand() * 0.15 * sr + st.pos * Math.max(0, src.length - span - 0.15 * sr - 4);
+  const rev = st.dir < 0;
+  place(st, 0, src, rev ? start + span : start, rev ? -inc : inc, dur, 0.2 + 0.14 * sc, (rand() * 2 - 1) * (0.5 + 0.45 * sc), true, delay, 0);
 }
 
 function spawnCloud(st, delay) {
@@ -219,6 +245,7 @@ export function stylusProcess(st, out, frame0, p) {
   st.slip += (clamp(fin(p.slip, 0), 0, 1) - st.slip) * k(0.03);
   st.level += (clamp(fin(p.level, 0), 0, 2) - st.level) * k(0.025);
   st.air += (clamp(fin(p.air, 0), 0, 1) - st.air) * k(0.03);
+  st.top += (clamp(fin(p.top, 0.35), 0, 1) - st.top) * k(0.08);
   const frz = clamp(fin(p.freeze, 0), 0, 1);
   if (frz > 0.5 && st.freeze < 0.02) st.frozenPos = st.pos;
   st.freeze += (frz - st.freeze) * k(0.12);
@@ -238,6 +265,7 @@ export function stylusProcess(st, out, frame0, p) {
       rEff = Math.exp(Math.log(r) + (Math.log(st.fqS) - Math.log(r)) * w);
     } else { st.fqS = st.fq = r; }
     st.w = w;
+    st.scatter = fin(p.scatter, -1) >= 0 ? clamp(p.scatter, 0, 1) : autoScatter(rEff);
     const period = sr / rEff;
     if (st.next > period * 1.6) st.next = period * rand();        // the stone sped up: do not wait out a long gap
     const jit = 1.1 * (1 - w) + st.slip * 0.35;
@@ -248,6 +276,8 @@ export function stylusProcess(st, out, frame0, p) {
       st.next += period * Math.max(0.15, 1 + (rand() - 0.5) * jit);
     }
     st.next -= N;
+    const spray = 26 * st.scatter * st.scatter * w;                // grains per second
+    if (spray > 0.5 && rand() < (spray * N) / sr) spawnSpray(st, (rand() * (N - 1)) | 0);
   } else { st.next = 0; st.w = 0; }
   if (st.freeze > 0.01 && st.level > 1e-4) {
     while (st.cloudNext < N) { spawnCloud(st, Math.max(0, Math.min(N - 1, st.cloudNext | 0))); st.cloudNext += (0.05 + 0.02 * rand()) * sr; }
@@ -271,23 +301,51 @@ export function stylusProcess(st, out, frame0, p) {
       st.scAmp += ((st.scTarget || 0) - st.scAmp) * 0.02;
       const w = rand() * 2 - 1;
       z[0] += f1 * z[1]; const hp = w - z[0] - q1 * z[1]; z[1] += f1 * hp;
-      const s = z[1] * st.scAmp * slipG * 0.3;
-      gndL[i] += s; gndR[i] += s;
+      z[6] += f1 * 1.06 * z[7]; const hpR = (rand() * 2 - 1) - z[6] - q1 * z[7]; z[7] += f1 * 1.06 * hpR;
+      const s = st.scAmp * slipG * 0.3;
+      gndL[i] += z[1] * s; gndR[i] += z[7] * s;
       const w2 = rand() * 2 - 1;
       z[2] += f2 * z[3]; const hp2 = w2 - z[2] - 0.75 * z[3]; z[3] += f2 * hp2;
       z[4] += f2 * 1.07 * z[5]; const hp3 = (rand() * 2 - 1) - z[4] - 0.75 * z[5]; z[5] += f2 * 1.07 * hp3;
       harmL[i] += z[3] * airG * 0.075; harmR[i] += z[5] * airG * 0.075;
     }
   }
-  for (let j = 0; j < 6; j++) if (Math.abs(z[j]) < 1e-18) z[j] = 0;
+  for (let j = 0; j < 8; j++) if (Math.abs(z[j]) < 1e-18) z[j] = 0;
 
-  // keep the ground's clicks out of the glass register: two poles near 5 kHz
-  const lz = st.lpG, la = st.lpA;
+  // the ground is soft-topped by default and opens with `top`, which also lays a sizzle along every grain
+  const top = st.top, lz = st.lpG, la = 1 - Math.exp((-TAU * (5200 + 9800 * top)) / sr), sz = st.sz;
+  const follow = 1 - Math.exp(-1 / (0.0004 * sr)), decay = Math.exp(-1 / (0.012 * sr));
   for (let c = 0; c < 2; c++) {
     const buf = c ? gndR : gndL;
-    let y1 = lz[c * 2], y2 = lz[c * 2 + 1];
-    for (let i = 0; i < N; i++) { y1 += la * (buf[i] - y1); y2 += la * (y1 - y2); buf[i] = y2; }
+    let y1 = lz[c * 2], y2 = lz[c * 2 + 1], env = sz[c * 4], x1 = sz[c * 4 + 1], h1 = sz[c * 4 + 2], h2 = sz[c * 4 + 3];
+    for (let i = 0; i < N; i++) {
+      const x = buf[i], mag = x < 0 ? -x : x;
+      env = mag > env ? env + (mag - env) * follow : env * decay;
+      y1 += la * (x - y1); y2 += la * (y1 - y2);
+      let y = y2;
+      if (top > 0.01 && env > 1e-6) {
+        // two first-order high-passes near 7 kHz over fresh noise, one stream per side
+        const n = rand() * 2 - 1, a1 = 0.42 * (h1 + n - x1);
+        h2 = 0.42 * (h2 + a1 - h1); h1 = a1; x1 = n;
+        y += h2 * env * top * 2.1;
+      }
+      buf[i] = y;
+    }
     lz[c * 2] = Math.abs(y1) < 1e-18 ? 0 : y1; lz[c * 2 + 1] = Math.abs(y2) < 1e-18 ? 0 : y2;
+    sz[c * 4] = env < 1e-12 ? 0 : env; sz[c * 4 + 1] = x1; sz[c * 4 + 2] = Math.abs(h1) < 1e-18 ? 0 : h1; sz[c * 4 + 3] = Math.abs(h2) < 1e-18 ? 0 : h2;
+  }
+  // bass stays in the middle: high-pass each layer's side signal
+  for (let c = 0; c < 2; c++) {
+    const L = c ? gndL : harmL, R = c ? gndR : harmR, a0 = st.sideA;
+    let h1 = st.sideHp[c * 2], h2 = st.sideHp[c * 2 + 1];
+    for (let i = 0; i < N; i++) {
+      const m = 0.5 * (L[i] + R[i]);
+      let s = 0.5 * (L[i] - R[i]);
+      h1 = a0 * h1 + (1 - a0) * s; s -= h1;
+      h2 = a0 * h2 + (1 - a0) * s; s -= h2;
+      L[i] = m + s; R[i] = m - s;
+    }
+    st.sideHp[c * 2] = Math.abs(h1) < 1e-18 ? 0 : h1; st.sideHp[c * 2 + 1] = Math.abs(h2) < 1e-18 ? 0 : h2;
   }
 
   // levels (ramped across the block: no zipper) and DC blockers

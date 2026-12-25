@@ -1,9 +1,12 @@
 /**
  * Progress object + gate chain logic. Pure JS (no localStorage — main.js persists).
  * Progress: { unlocked:[levelIds], completed:[levelIds], fragments:[levelIds], notes:[strings],
- *              knowledge?: { [levelId]: { [poiId]: { heard:int, woken:bool, learned:string[] } } } }
+ *              knowledge?: { [levelId]: { [poiId]: { heard:int, woken:bool, learned:string[] } } },
+ *              routes?: { [levelId]: { dur, pts:[[x,y,elev]], marks } } }        the record of each track (record.js)
  * `knowledge` is optional on disk and in memory (old saves lack it); Game creates it lazily.
  */
+
+import { cleanRoute } from './record.js';
 
 export const GATE_RADIUS = 2; // cells: level completes within this of the open gate
 /** What `learned` may hold (old saves carry pre-gesture condition keys, which are dropped). */
@@ -22,7 +25,24 @@ export function normalizeProgress(p, levels) {
     const k = cleanKnowledge(p.knowledge, levels);
     if (Object.keys(k).length) p.knowledge = k; else delete p.knowledge;
   }
+  if (p.routes !== undefined) {
+    const r = cleanRoutes(p.routes, levels);
+    if (Object.keys(r).length) p.routes = r; else delete p.routes;
+  }
   return p;
+}
+
+/** Sanitise the routes map: known levels, sound polylines. Never throws. */
+export function cleanRoutes(r, levels) {
+  const out = {};
+  if (!r || typeof r !== 'object' || Array.isArray(r)) return out;
+  const ids = levels && levels.length ? new Set(levels.map((l) => l.id)) : null;
+  for (const lid of Object.keys(r)) {
+    if (ids && !ids.has(lid)) continue;
+    const route = cleanRoute(r[lid]);
+    if (route) out[lid] = route;
+  }
+  return out;
 }
 
 /** Sanitise a knowledge map: drop unknown levels, bad entries and bad fields. Never throws. */
@@ -60,6 +80,7 @@ export function serialize(progress) {
     v: 1,
     unlocked: progress.unlocked, completed: progress.completed, fragments: progress.fragments, notes: progress.notes,
     knowledge: progress.knowledge || {},
+    routes: progress.routes || {},
   });
 }
 
@@ -74,6 +95,7 @@ export function deserialize(str, levels) {
     fragments: clean(o && o.fragments, true), notes: clean(o && o.notes, false),
   };
   if (o && o.knowledge !== undefined) p.knowledge = o.knowledge;
+  if (o && o.routes !== undefined) p.routes = o.routes;
   return normalizeProgress(p, levels);
 }
 

@@ -4,11 +4,12 @@ import { Autopilot, planChainRoute } from '../../src/game/autopilot.js';
 import { CELL_METERS } from '../../src/world/codes.js';
 
 const DT = 1 / 60;
+export const BPM = [80, 120, 60, 90, 60, 160, 120, 80];   // the album's tempi: the autopilot leans to them
 const FELT = new Set(['cross', 'land', 'hit', 'skim', 'zone', 'gesture', 'poi']);
 export const felt = (e) => FELT.has(e.type) || (e.type === 'contour' && e.major);
 
 /** Run the autopilot over level `index` (world prebuilt or not) and return its telemetry. */
-export function telemetry({ levels, buildWorld, index, world, maxSeconds = 600 }) {
+export function telemetry({ levels, buildWorld, index, world, maxSeconds = 600, beat = true }) {
   const w = world || buildWorld(levels[index]);
   const game = new Game({ levels, buildWorld: () => w });
   game.loadLevel(index);
@@ -19,7 +20,9 @@ export function telemetry({ levels, buildWorld, index, world, maxSeconds = 600 }
   const counts = {};
   let t = 0, air = 0, over10 = 0, max = 0, crawl = 0, crawlMax = 0, crawlAt = '', last = 0, gap = 0, gapAt = 0, over20 = 0;
   while (t < maxSeconds && !game.state.levelComplete && !ap.done) {
-    game.step(ap.input(game.state), DT); t += DT;
+    const inp = ap.input(game.state);
+    if (beat) inp.beat = ((t * BPM[index % BPM.length]) / 60) % 1;
+    game.step(inp, DT); t += DT;
     const v = p.speed;
     speeds.push(v);
     if (v > max) max = v;

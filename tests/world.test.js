@@ -189,7 +189,8 @@ for (const lv of LEVELS) {
     const v2 = lv.designVersion === 2;
     const toEdge = { N: g.y, S: S - 1 - g.y, W: g.x, E: S - 1 - g.x };
     assert.ok(['N', 'E', 'S', 'W'].includes(g.side));
-    assert.ok(toEdge[g.side] <= 3, `gate within 3 cells of side ${g.side}`);
+    // near the sheet's edge, but far enough in to be drawn whole
+    assert.ok(toEdge[g.side] >= 14 && toEdge[g.side] <= 24, `gate 14–24 cells inside side ${g.side}, got ${toEdge[g.side]}`);
     assert.equal(toEdge[g.side], Math.min(...Object.values(toEdge)), 'side is the nearest edge');
     assert.ok(typeof g.name === 'string' && /Bealach|Lairig|Làirig|Pass|Bàgh|Caolas|Màm|Ford|Sound|Kyle/.test(g.name), 'gate name');
     assert.deepEqual(g.chain, lv.gate.chain);

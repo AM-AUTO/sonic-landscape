@@ -19,8 +19,11 @@
  */
 import { COVER, CELL_PX, GRID_CELLS, SCREEN_W, SCREEN_H, seasonOf } from '../world/codes.js';
 import { PAL, PAL_U32 as U, tintAt, BAYER8, PAL_NAMES } from './palette.js';
-import { buildSheet, palettesFor, createBlitter, bankThreshold, paintCollar, ROLE } from './sheet.js';
+import { buildSheet, palettesFor, createBlitter, bankThreshold, paintCollar, paintLabels, ROLE } from './sheet.js';
 import { createLasting } from './lasting.js';
+import { paintLamp, lampTables } from './lamp.js';
+import { albumPos } from './album.js';
+import { LEVELS } from '../world/levels/index.js';
 import { createRecordScreen } from './recordscreen.js';
 import { LVL_OFF, bakeMap, bakeOverview, gatePlacement } from './mapbake.js';
 import { iconSprite, gateSprite, blit, symbolArt } from './sprites.js';
@@ -43,7 +46,7 @@ const LOOK_AHEAD = 0.34;          // seconds of travel the view leads by
 const LOOK_MAX_X = 68, LOOK_MAX_Y = 34;
 const MARGIN = 72;                // how far past the neatline the view may look (the printed collar)
 const SWEEP_S = 2.6;              // a change of light crosses the sheet like a shadow
-const ACCENTS = ['lamp', 'magenta', 'ice', 'bolt', 'ice', 'ember', 'flame', 'magenta'];
+const ACCENTS = { corryvreckan: 'lamp', cruachan: 'magenta', lyon: 'ice', rannoch: 'bolt', cairngorm: 'ice', coe: 'ember', cuillin: 'flame', nevis: 'magenta' };
 const COVER_CHIPS = {
   [COVER.MOOR]: [U.woodDark, U.contourIdx, U.wood, U.heather], [COVER.PATH]: [U.contour, U.contourIdx, U.paper2],
   [COVER.BOG]: [U.woodDark, U.ink, U.bog], [COVER.SCREE]: [U.rock, U.ash, U.slate, U.ink], [COVER.CRAG]: [U.rock, U.ash, U.char],
@@ -92,6 +95,7 @@ export function createRenderer(canvas) {
     R.fx.noVeil = true;
     R.sheet = buildSheet(R.baked, world);
     R.pal = palettesFor(world.level && world.level.id);
+    lampCache.clear();
     R.lasting.clear(); R.light.phase = null;
     R.groove.reset(R.baked.W);
     R.travel.reset(R.baked);
@@ -373,22 +377,44 @@ export function createRenderer(canvas) {
     }
   }
 
+  /** which side to come from: chevrons marching from the stone's side in toward the place, clear of the contact point */
+  function paintApproach(state, camX, camY) {
+    const g = state.gesture, p = state.player;
+    if (!g || isAwake(state, g.poiId)) return;
+    const q = findPoi(g.poiId);
+    if (!q) return;
+    const x = q.x * CELL_PX + 2 - camX, y = q.y * CELL_PX + 2 - camY;
+    let dx = p.x * CELL_PX - camX - x, dy = p.y * CELL_PX - camY - y;
+    const d = Math.hypot(dx, dy);
+    if (d < 38 || d > 150) return;
+    dx /= d; dy /= d;
+    const ph = Math.floor(R.clock * 7) % 3;
+    for (let k = 0; k < 3; k++) {
+      const r = 19 + k * 6, cx = x + dx * r, cy = y - 4 + dy * r;
+      for (let pass = 0; pass < 2; pass++) for (let s = -2; s <= 2; s++) {
+        const a = Math.abs(s);
+        const X = Math.round(cx - dy * s + dx * a * 0.9), Y = Math.round(cy + dx * s + dy * a * 0.9);
+        if (pass === 0) { put(fb, X, Y + 1, U.ink); put(fb, X + 1, Y, U.ink); } else put(fb, X, Y, 2 - k === ph ? U.snow : U.magenta);
+      }
+    }
+  }
+
   /** at a lick the contour lines smear out behind the eye */
   function paintStreaks(camX, camY, p, lut) {
     const sp = Math.hypot(p.vx || 0, p.vy || 0);
-    if (sp < 11 || reducedMotion()) return;
-    const L = Math.min(16, Math.round((sp - 10) * 2)), ux = -(p.vx || 0) / sp, uy = -(p.vy || 0) / sp;
-    const lvl = R.baked.lvl, W = R.baked.W, col = lut[ROLE.IDX];
+    if (sp < 12 || reducedMotion()) return;
+    const L = Math.min(9, Math.round(sp - 10)), ux = -(p.vx || 0) / sp, uy = -(p.vy || 0) / sp;
+    const lvl = R.baked.lvl, kind = R.baked.lvlKind, W = R.baked.W, col = lut[ROLE.LINE];
     const scroll = Math.floor(R.clock * 9);
     for (let y = STRIP_H; y < SH; y += 2) {
       const wy = camY + y;
       if (wy < 0 || wy >= W) continue;
       for (let x = (y >> 1) & 1; x < SW; x += 2) {
         const wx = camX + x;
-        if (wx < 0 || wx >= W || !lvl[wy * W + wx]) continue;
-        if ((((wx >> 2) * 7 + (wy >> 2) * 13 + scroll) % 11) !== 0) continue;
+        if (wx < 0 || wx >= W || !lvl[wy * W + wx] || kind[wy * W + wx] !== 2) continue;
+        if ((((wx >> 2) * 7 + (wy >> 2) * 13 + scroll) % 23) !== 0) continue;
         const d = Math.hypot(x - SW / 2, y - SH / 2);
-        if (d < 46) continue;                      // never smear what the stone is about to meet
+        if (d < 70) continue;                      // never smear what the stone is about to meet
         for (let s = 1; s <= L; s++) put(fb, Math.round(x + ux * s), Math.round(y + uy * s), col);
       }
     }
@@ -506,7 +532,7 @@ export function createRenderer(canvas) {
       poiOpts.gauge = !!(mine && g.progress > 0 && (g.kind === 'orbit' || g.kind === 'ring' || g.kind === 'bide' || g.kind === 'skim' || g.kind === 'drop' || poi.type === 'trig'));
       poiOpts.hitAge = f ? R.clock - f.hit : -1;
       if (poiOpts.hitAge > 10) poiOpts.hitAge = -1;
-      poiOpts.accent = ACCENTS[lv.index] || 'magenta';
+      poiOpts.accent = ACCENTS[lv.id] || 'magenta';
       poiOpts.snow = snow; poiOpts.moss = moss; poiOpts.halo = halo; poiOpts.variant = i;
       drawPoiObject(fb, poi.type, x, y, poiOpts);
     }
@@ -578,13 +604,22 @@ export function createRenderer(canvas) {
   const blitOpts = { lut: null, lutB: null, veil: null, veilB: null, sweep: -1, bankT: 256, drift: 0, pool: null, bareR: 0 };
   const pool = { x: 0, y: 0, r: 0, lut: null };
 
+  const lamp = { world: null, camX: 0, camY: 0, x: 0, y: 0, r: 33, t: 0, tables: null };
+  const lampCache = new Map();
+  function lampsFor(lut, phase) {
+    let l = lampCache.get(lut);
+    if (!l) lampCache.set(lut, (l = { night: lampTables(lut, true), day: lampTables(lut, false) }));
+    l.dark = phase === 'night';
+    return l;
+  }
+
   /** day / dusk / night, and the wipe between them */
   function lightPhase(state, dim) {
     const lv = state.world && state.world.level;
     const tod = state.timeOfDay != null ? state.timeOfDay : 0.3;
     const season = state.season ? seasonOf(state.season) : seasonOf(lv);
     const tint = tintAt(tod, lv && lv.palette && lv.palette.tint, season);
-    const phase = dim ? 'night' : tint.night > 0.42 ? 'night' : tint.night > 0.12 || tint.warm > 0.25 ? 'dusk' : 'day';
+    const phase = dim ? 'night' : tint.night > 0.75 ? 'night' : tint.night > 0.06 || tint.warm >= 0.25 ? 'dusk' : 'day';
     const L = R.light;
     if (dim) return { phase, prev: phase, k: 1 };
     if (L.phase == null) { L.phase = L.prev = phase; L.t0 = -1e9; }
@@ -630,21 +665,22 @@ export function createRenderer(canvas) {
     o.lutB = pal[ph.phase]; o.veilB = pal[ph.phase + 'Veil'];
     o.sweep = sweeping ? Math.round(ph.k * (SW + 200)) : -1;
     let bankT = dim ? 256 : bankThreshold(weather);
-    if (!dim && bankT < 256 && FX.effects && (FX.effects.has('whiteout') || FX.effects.has('squalls'))) bankT -= Math.round(60 * Math.pow(Math.max(0, Math.sin(R.clock / 7)), 4));
+    if (!dim && bankT < 256 && FX.effects && (FX.effects.has('whiteout') || FX.effects.has('squalls'))) bankT -= Math.round(32 * Math.pow(Math.max(0, Math.sin(R.clock / 7)), 4));
     o.bankT = bankT;
     o.drift = Math.floor(R.clock * 9 * (weather && weather.wind ? weather.wind[0] : 1));
     pool.x = ppx; pool.y = ppy;
     // a clean ring of ground round the stone: unveiled, and after dark lit a stop brighter
-    pool.r = dim ? 0 : ph.phase === 'night' ? 46 : bankT < 256 ? 50 : 0;
-    pool.lut = pal[ph.phase === 'night' ? 'dusk' : ph.phase];
+    pool.r = dim || bankT >= 256 || ph.phase === 'night' ? 0 : 50;
+    const near = sweeping && ph.k < 0.5 ? ph.prev : ph.phase;          // the pool turns with the shadow
+    pool.lut = pal[near];
     o.pool = pool;
-    o.bareR = dim ? 0 : 30;
+    o.bareR = 0;
     fb.fill(U.night);
     R.blit(fb, R.sheet, camX, camY, o);
     const lut = pal[ph.phase];
 
     // ---- what the woken places have done to the map
-    if (state.player) R.lasting.paint(fb, { world: R.world, sheet: R.sheet, baked: R.baked, awake: awakeOf(state), camX, camY, clock: R.clock, night, lut, still: !!dim });
+    if (state.player) R.lasting.paint(fb, { world: R.world, sheet: R.sheet, baked: R.baked, awake: awakeOf(state), camX, camY, clock: R.clock, night, lut, still: !!dim, lamps: lampsFor(lut, near) });
     // ---- sound made visible
     if (!dim) {
       FX.paintSignature(fb, camX, camY, R.clock);
@@ -655,6 +691,11 @@ export function createRenderer(canvas) {
       if (ui.clock) paintBeat(fb, camX, camY, R.baked, beat, ppx, ppy, night);
       if (state.player) paintStreaks(camX, camY, state.player, lut);
     }
+    paintLabels(fb, R.sheet, camX, camY, lut, ppx, ppy, 0);                // names stay whole over rings and light; the stone is drawn above them
+    if (!dim && near === 'night' && state.player) {                                   // the stone's own lamp
+      lamp.world = R.world; lamp.camX = camX; lamp.camY = camY; lamp.x = ppx; lamp.y = ppy; lamp.r = 33; lamp.t = R.clock; lamp.tables = lampsFor(lut, near).night;
+      paintLamp(fb, lamp);
+    }
     R.groove.paint(fb, camX, camY, night);
     if (!dim) {
       R.groove.paintHot(fb, camX, camY, R.clock);
@@ -663,6 +704,7 @@ export function createRenderer(canvas) {
     applyRipples(camX, camY);
     paintCollar(fb, R.sheet, camX, camY, lut, GRID_CELLS * CELL_PX);
     if (state.player) paintPois(state, camX, camY, night, beat);
+    if (!dim && state.player) paintApproach(state, camX, camY);
     if (!dim) {
       if (state.player) { paintShadow(fb, ppx, ppy, state.player, light, night); paintSlope(ppx, ppy, state.player); }
       R.parts.paint(fb, camX, camY, R.clock, dt);
@@ -684,7 +726,7 @@ export function createRenderer(canvas) {
     if (camX >= -14 && camY >= -14 - STRIP_H && camX + SW <= W + 14 && camY + SH <= W + 14) return;
     const lv = R.world.level || {}, day = R.pal[R.light.phase || 'day'];
     const ink = '#' + [0, 8, 16].map((b) => ((day[PAL_NAMES.indexOf('ink')] >>> b) & 255).toString(16).padStart(2, '0')).join('');
-    const name = String(lv.name || '').toUpperCase() + '  ·  SHEET ' + ((lv.index | 0) + 1) + ' OF 8';
+    const name = String(lv.name || '').toUpperCase() + '  ·  SHEET ' + (albumPos(lv) + 1) + ' OF ' + LEVELS.length;
     if (camY + SH > W + 14) drawText(ctx, name, clamp(W / 2 - camX, 90, SW - 90), W - camY + 13, ink, { font: 'small', align: 'center', spacing: 2 });
     if (camY < -14 - STRIP_H) drawText(ctx, name, clamp(W / 2 - camX, 90, SW - 90), -camY - 17, ink, { font: 'small', align: 'center', spacing: 2 });
   }

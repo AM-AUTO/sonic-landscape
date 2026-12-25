@@ -67,7 +67,7 @@ export const GESTURE_TAG = Object.freeze({
 
 /** Plain instructions (the second line of a STILL SLEEPIN banner, bothy guidance). Say what to DO. */
 export const HINT = Object.freeze({
-  orbit: 'Row aw the wey roond it, ae fou turn.',
+  orbit: 'Swing fast roond it, ae fou turn.',
   strike: 'Tak a rin an dunt intae it hard.',
   skim: 'Hit the watter at a lick an skite ower it.',
   fall: 'Come ower the lip fast: SPACE, an get air.',
@@ -160,12 +160,12 @@ export const MAP = Object.freeze({
 
 // ------------------------------------------------------------------ track I introduction
 export const INTRO = Object.freeze([
-  'THE MAP IS A RECORD AN YE ARE THE NEEDLE. LEAN, AN ROW OWER IT.',
-  'SPACE HAPS. SHIFT GRIPS: IT BRAKES, AN CRAWLS UP ONY BRAE.',
-  "THE SIGNS AT THE FIT O THE SHEET ARE THE BEALACH'S KEY. WAUKEN THEM A' THEGITHER.",
-  'ILKA SIGN WANTS ITS AIN MOVE: DUNT IT, SKITE IT, ROW ROON IT. A MISS WILL TELL YE.',
-  'BOTHIES ARE THE BLACK HUTS. BIDE BY ONE FOR A NOTE. THE ARROWS POINT TAE ILKA KEY.',
-  'KEEP ROWIN AN THE SOOND LASTS LANGER.   M: THE SHEET.   L: FIELD NOTES.',
+  'LEAN TAE ROW. THE BRAE DAES THE REST.',
+  'PRESS SPACE TAE HAP.',
+  'HOLD SHIFT TAE BRAKE OR CLIMB.',
+  'CLIMBING? HAP ON THE BEAT.',
+  'WAUKEN THE THREE SIGNS, SYNE ROW THROUGH.',
+  'M: THE SHEET.   L: NOTES.',
 ]);
 
 // ------------------------------------------------------------------ event banners

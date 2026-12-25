@@ -23,7 +23,7 @@ function channel() {
 
 export function createPSG(sr) {
   const st = {
-    sr, q: new EventQueue(), ch: [channel(), channel(), channel()], noise: channel(), lfsr: 0x8000, nAcc: 0, nRate: 6000,
+    sr, q: new EventQueue(), ch: [channel(), channel(), channel()], noise: channel(), lfsr: 0x8000, lfsr2: 0x5a3c, nAcc: 0, nRate: 6000,
     nMode: 0, nOut: 1, frameLen: Math.round(sr / 60), fc: 0, lpL: 0, lpR: 0, dcL: 0, dcR: 0, xL: 0, xR: 0,
     lpA: 1 - Math.exp((-TAU * 6500) / sr), dcA: Math.exp((-TAU * 45) / sr), smooth: 1 - Math.exp(-1 / (0.0012 * sr)),
   };
@@ -98,7 +98,7 @@ function render(st, outL, outR, i0, i1) {
       tick(st, st.noise, st.frame);
     }
     st.fc--; st.frame++;
-    let l = 0, r = 0;
+    let l = 0, r = 0, nl = 0, nr = 0;
     for (let k = 0; k < 3; k++) {
       const c = st.ch[k];
       if (!c.on) continue;
@@ -123,13 +123,17 @@ function render(st, outL, outR, i0, i1) {
         const fb = st.nMode ? st.lfsr & 1 : (st.lfsr & 1) ^ ((st.lfsr >> 3) & 1);
         st.lfsr = (st.lfsr >> 1) | (fb << 15);
         st.nOut = st.lfsr & 1 ? 1 : -1;
+        const fb2 = (st.lfsr2 & 1) ^ ((st.lfsr2 >> 3) & 1);
+        st.lfsr2 = (st.lfsr2 >> 1) | (fb2 << 15);
       }
+      // white noise has a register per side and keeps its full band; the pitched (periodic) kind stays centred
       const y = (st.nMode ? (st.nOut > 0 ? 1 : -0.066) : st.nOut) * n.amp * 0.18;
-      l += y * 0.707; r += y * 0.707;
+      nl = y * 0.707; nr = st.nMode ? nl : (st.lfsr2 & 1 ? 1 : -1) * n.amp * 0.127;
     }
     st.lpL += st.lpA * (l - st.lpL); st.lpR += st.lpA * (r - st.lpR);
-    st.dcL = st.lpL - st.xL + st.dcA * st.dcL; st.xL = st.lpL;
-    st.dcR = st.lpR - st.xR + st.dcA * st.dcR; st.xR = st.lpR;
+    const sl = st.lpL + nl, sr = st.lpR + nr;
+    st.dcL = sl - st.xL + st.dcA * st.dcL; st.xL = sl;
+    st.dcR = sr - st.xR + st.dcA * st.dcR; st.xR = sr;
     outL[i] = st.dcL; outR[i] = st.dcR;
   }
 }

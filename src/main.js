@@ -18,6 +18,7 @@ import { Game } from './game/sim.js';
 import { serialize, deserialize, revealNote } from './game/progression.js';
 import { Autopilot, planChainRoute } from './game/autopilot.js';
 import { createInput } from './game/input.js';
+import { Recorder, RecordShow, compactRoute } from './game/record.js';
 import { createRenderer } from './render/renderer.js';
 import { setProfileFromWorld, warmProfile, hasProfile } from './render/panels.js';
 
@@ -103,6 +104,14 @@ function idleWarm(dt) {
 }
 
 let autopilot = null;
+let recorder = null;           // the run being cut
+let show_ = null;              // the record being played back
+let playbackNow = null;        // what the audio hears of it this frame
+let recordTimer = 0;           // the gate has been crossed: seconds until the record plays
+let hopWas = false;
+const RECORD_DELAY = 2.2;
+let tips = [];
+const TIP_FIRST = 9, TIP_EVERY = 11, NOTE_AT = 20;      // seconds into the track
 let pendingEvents = [];
 let accumulator = 0;
 let lastFrame = null;
@@ -135,6 +144,8 @@ function enterLevel(index) {
 
 function startLevel(index) {
   game.loadLevel(index);
+  recorder = new Recorder();
+  show_ = null; playbackNow = null; recordTimer = 0; ui.record = null;
   renderer.setWorld(game.world);
   setProfileFromWorld(index, game.world);
   pendingEvents = [];
@@ -144,19 +155,27 @@ function startLevel(index) {
   const lvl = game.level;
   clearMessages();
   say(fmt(BANNER.levelStart.title, { name: lvl.name.toUpperCase() }), { kind: 'artefact', sub: fmt(BANNER.levelStart.sub, { subtitle: lvl.subtitle || '' }), dur: 5, now: true });
-  if (index === 0 && !game.progress.completed.includes(lvl.id)) for (const line of INTRO) say(line, { dur: 5.5 });
-  // every sheet arrives with one field note already in the stone's keeping
-  const hasNote = (lvl.fieldNotes || []).some((n) => game.progress.notes.includes(n));
-  if (!hasNote) {
-    const n = revealNote(game.progress, lvl);
-    if (n) { say(fmt(BANNER.fieldNote, { note: n }), { dur: 7 }); saveProgress(); }
-  }
+  // one box at the start; the rest comes a line at a time, once the stone is moving
+  tips = [];
+  const first = index === 0 && !game.progress.completed.includes(lvl.id);
+  if (first) INTRO.forEach((line, i) => tips.push({ at: TIP_FIRST + i * TIP_EVERY, text: line, dur: 4.5 }));
+  // every sheet arrives with one field note in the stone's keeping
+  if (!(lvl.fieldNotes || []).some((n) => game.progress.notes.includes(n))) tips.push({ at: first ? TIP_FIRST + INTRO.length * TIP_EVERY : NOTE_AT, note: true, dur: 6 });
   if (audio) audio.setLevel(lvl);
   autopilot = null;
   if (params.has('autopilot')) {
     const route = planChainRoute(game.world, lvl);
     autopilot = new Autopilot(game.world, route);
   }
+}
+
+/** The next line due, if nothing else is being said. */
+function sayTip() {
+  if (!tips.length || ui.screen !== 'play' || ui.messageT > 0 || messageQueue.length || game.state.t < tips[0].at) return;
+  const tip = tips.shift();
+  if (!tip.note) { say(tip.text, { dur: tip.dur }); return; }
+  const n = revealNote(game.progress, game.level);
+  if (n) { say(fmt(BANNER.fieldNote, { note: n }), { dur: tip.dur }); saveProgress(); }
 }
 
 // ---------------------------------------------------------------- events → feedback
@@ -229,8 +248,8 @@ function handleEvents(events) {
         const idx = game.levelIndex;
         ui.next = LEVELS[idx + 1] ? { name: LEVELS[idx + 1].name, subtitle: LEVELS[idx + 1].subtitle } : null;
         ui.fragmentCount = game.progress.fragments.length;
-        // let the cadence ring before the card appears
-        setTimeout(() => { if (ui.screen === 'play') ui.screen = 'complete'; }, 2500);
+        // let the cadence ring, then play the record
+        recordTimer = RECORD_DELAY;
         break;
       }
       default: break;
@@ -276,6 +295,9 @@ function handleActions(actions) {
         else if (a === 'down') ui.scroll = Math.min(ui.scroll + 1, Math.max(0, ui.notes.length - 1));
         else if (a === 'notes' || a === 'back' || a === 'pause' || a === 'confirm') ui.screen = 'play';
         break;
+      case 'record':
+        if (a === 'confirm' || a === 'back' || a === 'pause') endRecord();
+        break;
       case 'complete':
         if (a === 'confirm') {
           const nxt = game.levelIndex + 1;
@@ -286,6 +308,27 @@ function handleActions(actions) {
       default: break;
     }
   }
+}
+
+/** The record of the run just finished; after the last track, every sheet in turn. */
+function startRecord() {
+  if (game.levelIndex === LEVELS.length - 1) {
+    const routes = game.progress.routes || {};
+    show_ = new RecordShow({ album: LEVELS.map((l) => ({ levelId: l.id, route: routes[l.id] || null })) });
+  } else show_ = new RecordShow({ rec: recorder });
+  ui.screen = 'record';
+  clearMessages();
+  stepRecord(0, false);
+}
+function stepRecord(dt, skip) {
+  const r = show_.update(dt, skip);
+  ui.record = r.ui;
+  playbackNow = r.playback;
+  if (r.done) endRecord();
+}
+function endRecord() {
+  show_ = null; playbackNow = null;
+  ui.screen = 'complete';
 }
 
 function openNotes() {
@@ -328,6 +371,10 @@ function frame(now) {
       let inp = ui.screen === 'complete' ? null : held;
       if (inp && ui.clock) inp = { ...inp, beat: beatAt(ui.clock, accumulator - STEP) };
       game.step(inp, STEP);
+      if (recorder && !recorder.closed) {
+        recorder.push(game.state);
+        if (recorder.closed) { (game.progress.routes || (game.progress.routes = {}))[game.level.id] = compactRoute(recorder); saveProgress(); }
+      }
       if (game.state.events.length) {
         handleEvents(game.state.events);
         for (const e of game.state.events) pendingEvents.push(e);
@@ -338,15 +385,27 @@ function frame(now) {
     if (steps >= maxSteps) accumulator = 0;
   }
 
+  if (recordTimer > 0 && ui.screen === 'play') {
+    recordTimer -= dtReal * SPEED;
+    if (recordTimer <= 0) startRecord();
+  }
+  // a fresh press of hop skips the record, as ENTER does
+  const hopIs = ui.screen === 'record' && input.state().hop;
+  if (show_ && ui.screen === 'record') stepRecord(dtReal, hopIs && !hopWas && show_.t > 0.6);
+  hopWas = hopIs;
+
   if (ui.screen === 'title' || ui.screen === 'select') idleWarm(dtReal);
 
   if (ui.messageT > 0) ui.messageT = Math.max(0, ui.messageT - dtReal);
   if (ui.messageT <= 0 && messageQueue.length && ui.screen === 'play') show(messageQueue.shift());
+  if (game.state) sayTip();
 
   if (audio && game.state && ui.screen !== 'title' && ui.screen !== 'select') {
     const evs = pendingEvents;
     pendingEvents = [];
-    try { audio.update(Object.assign({}, game.state, { events: evs })); }
+    const heard = Object.assign({}, game.state, { events: playbackNow ? [] : evs });
+    if (playbackNow) heard.playback = playbackNow;
+    try { audio.update(heard); }
     catch (err) { console.error('audio.update', err); }
   } else {
     pendingEvents.length = 0;
@@ -357,6 +416,7 @@ function frame(now) {
   ui.touchVisible = touchSeen;
   ui.unlocked = game.progress.unlocked;
   ui.completed = game.progress.completed;
+  ui.progress = game.progress;
   renderer.draw(ui.screen === 'title' || ui.screen === 'select' ? null : game.state, ui);
 }
 

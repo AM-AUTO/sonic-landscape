@@ -50,7 +50,7 @@ export function normaliseRoute(src) {
  */
 export function thumbSheet(world, n, sheet = null) {
   const N = world.size, h = world.height, role = new Uint8Array(n * n), line_ = new Uint8Array(n * n);
-  const step = N / n, interval = (world.contourInterval || 10) * (n < 120 ? 10 : 5);
+  const step = N / n, small = n < 120, interval = (world.contourInterval || 10) * (small ? 16 : 5);
   const lv = new Int16Array(n * n), hs = new Float32Array(n * n), water = new Uint8Array(n * n);
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
     const fx = Math.min(N - 1.001, (x + 0.5) * step), fy = Math.min(N - 1.001, (y + 0.5) * step);
@@ -58,7 +58,12 @@ export function thumbSheet(world, n, sheet = null) {
     const v = (h[k] * (1 - ax) + h[k + 1] * ax) * (1 - ay) + (h[k + N] * (1 - ax) + h[k + N + 1] * ax) * ay;
     const o = y * n + x;
     hs[o] = v; lv[o] = Math.floor(v / interval);
-    const cover = world.cover[Math.round(fy) * N + Math.round(fx)];
+    let cover = world.cover[Math.round(fy) * N + Math.round(fx)];
+    if (small && (cover === COVER.WOOD || cover === COVER.SNOW || cover === COVER.CRAG)) {     // no confetti: only solid patches
+      let same = 0;
+      for (let j = -3; j <= 3; j += 3) for (let i = -3; i <= 3; i += 3) if (world.cover[Math.max(0, Math.min(N - 1, Math.round(fy) + j)) * N + Math.max(0, Math.min(N - 1, Math.round(fx) + i))] === cover) same++;
+      if (same < 7) cover = COVER.MOOR;
+    }
     let r = ROLE.BASE;
     if (cover === COVER.SHALLOW || cover === COVER.DEEP) { r = I.water; water[o] = 1; }
     else if (sheet) {
@@ -72,7 +77,7 @@ export function thumbSheet(world, n, sheet = null) {
     const o = y * n + x;
     const shore = water[o] !== water[o + 1] || water[o] !== water[o + n];
     if (!shore && (water[o] || (lv[o] === lv[o + 1] && lv[o] === lv[o + n]))) continue;
-    if (!shore && Math.max(Math.abs(hs[o + 1] - hs[o]), Math.abs(hs[o + n] - hs[o])) > interval * 0.55) continue;   // too steep to rule apart
+    if (!shore && Math.max(Math.abs(hs[o + 1] - hs[o]), Math.abs(hs[o + n] - hs[o])) > interval * (small ? 0.3 : 0.55)) continue;   // too steep to rule apart
     role[o] = ROLE.IDX; line_[o] = 1;
   }
   return { n, role, line: line_ };
@@ -130,7 +135,9 @@ export function createPlayback() {
       for (let x = 0; x < n; x++) {
         const k = y * n + x, r = thumb.role[k], age = f - ign[k];
         let c;
-        if (age < 0) c = thumb.line[k] ? U.deepblue : r === I.water ? U.night : U.ink;          // the unpressed side
+        // the unpressed side: black for one sleeve, lifted enough to tell the sheets apart when all eight lie out
+        if (age < 0) c = !o.lift ? (thumb.line[k] ? U.deepblue : r === I.water ? U.night : U.ink)
+          : thumb.line[k] ? U.ash : r === I.water ? U.steelD : r === I.wood || r === ROLE.ROCK || r === I.snow ? U.slate : U.char;
         else if (thumb.line[k]) {
           c = age < 0.007 ? U.snow : age < 0.018 ? U.flame : age < 0.032 ? U.ember : age < 0.05 ? U.magenta : day[ROLE.IDX];
           if (done >= 1 && ((((x + y) >> 3) - Math.floor(t * 6)) & 15) === 0) c = U.magenta;      // the finished disc keeps turning
@@ -161,9 +168,13 @@ export function createPlayback() {
         ring(fb, x, y, R, R, a < 0.35 ? U.snow : U.flame, 1 - a * 0.6);
         if (big) { ring(fb, x, y, R * 0.62, R * 0.62, U.magenta, 1 - a); for (let s = 3; s < Math.min(room, 3 + (1 - a) * 9); s++) { put(fb, x + s, y, U.snow); put(fb, x - s, y, U.snow); put(fb, x, y + s, U.snow); put(fb, x, y - s, U.snow); } }
       }
-      const c = big ? U.flame : U.snow;
-      put(fb, x, y, c); put(fb, x - 1, y, U.ink); put(fb, x + 1, y, U.ink); put(fb, x, y - 1, U.ink); put(fb, x, y + 1, U.ink);
-      if (big) { for (const [i, j] of [[-2, 0], [2, 0], [0, -2], [0, 2]]) put(fb, x + i, y + j, c); put(fb, x, y, U.magenta); }
+      // the settled sign: a little inked diamond, for the places and the gate only (bumps and skips just flare)
+      if (!big) continue;
+      const s = n >= 120 ? 3 : 2;
+      for (let j = -s; j <= s; j++) for (let i = -s; i <= s; i++) {
+        const d = Math.abs(i) + Math.abs(j);
+        if (d <= s) put(fb, x + i, y + j, d === s ? U.ink : big && d === 0 ? U.magenta : U.flame);
+      }
     }
     // the stone
     const xs = route.x, ys = route.y;

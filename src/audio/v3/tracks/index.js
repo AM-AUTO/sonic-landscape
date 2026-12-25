@@ -7,5 +7,6 @@ import coe from './coe.js';
 import cuillin from './cuillin.js';
 import nevis from './nevis.js';
 
-export const ALBUM = [corryvreckan, cruachan, lyon, rannoch, cairngorm, coe, cuillin, nevis];
+/** the written records; playing order comes from the levels (score.js), not from this list */
+export const ALBUM = [corryvreckan, cruachan, lyon, cuillin, rannoch, cairngorm, coe, nevis];
 export const TRACKS = Object.fromEntries(ALBUM.map((t) => [t.id, t]));

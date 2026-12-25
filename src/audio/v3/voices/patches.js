@@ -25,8 +25,8 @@ export const PATCHES = Object.freeze({
   // struck sheet metal, short
   metalPluck: P({ gain: 2.0, alg: 4, fb: 3, detune: 4, lp: 3600, lpKey: 0.5, lpEnv: 1, lpTime: 0.12,
     ops: [op(3.5, 0, 30, 31, 16, 9, 6, 7, 1), op(1, 0, 6, 31, 13, 8, 8, 6, 1), op(5.19, 7, 38, 31, 18, 12, 0, 7, 1), op(2, -5, 18, 31, 15, 9, 9, 6, 1)] }),
-  brass: P({ gain: 1.76, alg: 2, fb: 5, detune: 3, drift: 3, lp: 3000, lpKey: 0.6, lpEnv: -0.9, lpTime: 0.09, lfo: { rate: 5.2, pm: 9, delay: 0.35 }, velMod: 20,
-    ops: [op(1, 0, 34, 18, 9, 3, 0, 7), op(1, 5, 42, 16, 8, 4, 0, 7), op(1, -4, 30, 17, 7, 2, 0, 7), op(1, 2, 6, 20, 6, 1, 0, 8)] }),
+  brass: P({ gain: 1.76, alg: 2, fb: 4, detune: 6, drift: 5, lp: 2300, lpKey: 0.55, lpEnv: -0.9, lpTime: 0.09, lfo: { rate: 5.2, pm: 19, delay: 0.22 }, velMod: 20,
+    ops: [op(1, 0, 39, 18, 9, 3, 0, 7), op(1, 9, 47, 16, 8, 4, 0, 7), op(1, -8, 36, 17, 7, 2, 0, 7), op(1, 2, 6, 20, 6, 1, 0, 8)] }),
   // a dark bell: inharmonic, low index, no sparkle
   bell: P({ gain: 1.16, alg: 4, fb: 1, detune: 3, lp: 2200, lpKey: 0.35,
     ops: [op(3.5, 0, 36, 31, 9, 7, 5, 4), op(1, 0, 6, 31, 7, 5, 6, 4), op(1.41, 4, 34, 31, 8, 6, 4, 4), op(0.5, -3, 12, 31, 6, 4, 6, 4)] }),

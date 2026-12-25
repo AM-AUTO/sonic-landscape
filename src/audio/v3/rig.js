@@ -15,12 +15,20 @@ export const CHANNELS = Object.freeze({
   piece2: { gain: 0.7, reverb: 0.5,  delay: 0.4,  grain: 0.15, duck: false },
   kitp:   { gain: 0.6, reverb: 0.2,  delay: 0.1,  grain: 0.03, duck: false },
   tex:    { gain: 0.8,  reverb: 0.4,  delay: 0.05, grain: 0.05, duck: true },
+  drone:  { gain: 0.8,  reverb: 0.45, delay: 0.06, grain: 0.06, duck: true },   // the common tone, so a cut can leave it
+  grain:  { gain: 0.8,  reverb: 0.35, delay: 0.12, grain: 0.0,  duck: false },  // the granular cloud's return
   harm:   { gain: 0.4,  reverb: 0.22, delay: 0.1,  grain: 0.04, duck: false },
   ground: { gain: 0.38,  reverb: 0.14, delay: 0.04, grain: 0.02, duck: false },
 });
 
 /** which channel each musical role sings through */
-const ROLE_CH = { pad: 'pad', pad2: 'pad', bass: 'bass', lead: 'lead', theme: 'lead', counter: 'comp', comp: 'comp', arp: 'comp', layer: 'comp', piece: 'piece', piece2: 'piece2', a: 'pad', ghost: 'lead' };
+const ROLE_CH = { pad: 'pad', pad2: 'pad', bass: 'bass', lead: 'lead', theme: 'lead', counter: 'comp', comp: 'comp', arp: 'comp', layer: 'comp', piece: 'piece', piece2: 'piece2', a: 'drone', ghost: 'lead' };
+
+/** channels whose sustained voices are kept out of the floor and thinned in the low middle: high-pass Hz, dip dB at 310 Hz */
+const CLEAR = { pad: [165, -3.5], drone: [90, -3], comp: [150, -3] };
+/** the bass gets out of the kick's way: down 7.5 dB in 2 ms, back over about 120 ms */
+const DUCKED = ['bass', 'acid'];
+const KICK_DUCK = 0.42, KICK_HOLD = 0.035, KICK_RELEASE = 0.04;
 
 export class Rig {
   constructor(engine, voices, { seed = 1 } = {}) {
@@ -29,12 +37,57 @@ export class Rig {
     this.trace = null;               // set to [] to record every note and hit (tests, harness)
     this.ch = {};
     for (const [name, o] of Object.entries(CHANNELS)) this.ch[name] = engine.channel('v3-' + name, { ...o });
+    // every channel is fed through a gate (written cuts), and some through filters or the kick's side-chain
+    this.inp = {};
+    for (const name of Object.keys(CHANNELS)) this.inp[name] = this.safe(() => this.chain(name)) || this.ch[name];
+    this.tune = 0;                   // semitones added to every pitched note but the common tone
     this.inst = new Map();
     this.kits = new Map();
     this.psgSlot = new Map();
     this.gains = {}; this.cuts = {};
-    this.stylus = this.safe(() => new voices.Stylus(engine, { harm: this.ch.harm, ground: this.ch.ground }));
+    this.stylus = this.safe(() => new voices.Stylus(engine, { harm: this.inp.harm, ground: this.inp.ground }));
     this.tape = this.safe(() => new voices.Tape(engine));
+  }
+
+  chain(name) {
+    const ctx = this.ctx;
+    const gate = new GainNode(ctx, { gain: 1 });
+    let tail = gate, side = null;
+    const then = (node) => { tail.connect(node); tail = node; };
+    if (CLEAR[name] && typeof BiquadFilterNode === 'function') {
+      const [hp, dip] = CLEAR[name];
+      then(new BiquadFilterNode(ctx, { type: 'highpass', frequency: hp, Q: -3 }));
+      then(new BiquadFilterNode(ctx, { type: 'peaking', frequency: 310, Q: 0.9, gain: dip }));
+    }
+    if (DUCKED.includes(name)) { side = new GainNode(ctx, { gain: 1 }); then(side); }
+    tail.connect(this.ch[name].input);
+    return { input: gate, side };
+  }
+
+  /** a written cut: shut (0) or open (1) a whole channel at time t */
+  gate(name, value, t) {
+    const g = this.inp[name] && this.inp[name].input && this.inp[name].input.gain;
+    if (this.trace) this.trace.push({ t, gate: name, value });
+    if (!g || !g.setTargetAtTime) return;
+    this.safe(() => { const at = Math.max(t, this.ctx.currentTime); g.cancelScheduledValues(at); g.setTargetAtTime(value, at, 0.006); });
+  }
+
+  /** side-chain from a kick at time t: the bass drops, and the grains dip a little */
+  kickDuck(t) {
+    for (const name of DUCKED) {
+      const g = this.inp[name] && this.inp[name].side && this.inp[name].side.gain;
+      if (!g || !g.setTargetAtTime) continue;
+      this.safe(() => { g.setTargetAtTime(KICK_DUCK, t, 0.0007); g.setTargetAtTime(1, t + KICK_HOLD, KICK_RELEASE); });
+    }
+    const gr = this.cloudNode && this.inp.grain.input.gain;
+    if (gr) this.safe(() => { gr.setTargetAtTime(0.62, t, 0.002); gr.setTargetAtTime(1, t + 0.05, 0.05); });
+  }
+
+  /** the live grain cloud (VOICES), made the first time it is wanted; null where there is none */
+  cloud() {
+    if (this.cloudNode !== undefined) return this.cloudNode;
+    this.cloudNode = this.V.Cloud ? this.safe(() => { const c = new this.V.Cloud(this.engine, this.inp.grain, { seed: this.seed }); c.listen('music'); return c; }) : null;
+    return this.cloudNode;
   }
 
   safe(fn) {
@@ -49,7 +102,7 @@ export class Rig {
     const key = kind + '@' + chName;
     let v = this.inst.get(key);
     if (v !== undefined) return v;
-    const ch = this.ch[chName];
+    const ch = this.inp[chName];
     v = this.safe(() => {
       const V = this.V, e = this.engine;
       if (kind === 'fm') return new V.FM(e, ch, { voices: chName === 'bass' ? 3 : chName === 'pad' ? 10 : 8 });
@@ -74,8 +127,10 @@ export class Rig {
     const chName = ROLE_CH[role] || 'comp';
     const kind = part.voice || 'fm';
     const v = this.voice(kind, kind === 'acid' ? 'acid' : chName);
-    if (this.trace) this.trace.push({ t, role, voice: kind, patch: part.patch, midi, dur, vel });
+    const tune = role === 'a' ? 0 : this.tune;
+    if (this.trace) this.trace.push({ t, role, voice: kind, patch: part.patch, midi, dur, vel, tune });
     if (!v) return;
+    midi += tune;
     this.safe(() => {
       if (kind === 'fm') v.note(this.patch(part.patch), midi, t, dur, vel, opts);
       else if (kind === 'strings') v.chord([midi], t, dur, vel, { bright: opts.bright ?? 0.5, attack: opts.attack ?? (dur > 1.2 ? 0.35 : 0.08) });
@@ -93,8 +148,8 @@ export class Rig {
     vel = Math.min(1, vel); t = Math.max(t, this.ctx.currentTime);
     if ((part.voice || 'fm') === 'strings') {
       const v = this.voice('strings', ROLE_CH[role] || 'pad');
-      if (this.trace) for (const m of midis) this.trace.push({ t, role, voice: 'strings', midi: m, dur, vel });
-      if (v) this.safe(() => v.chord(midis, t, dur, vel, { bright: opts.bright ?? 0.5, attack: opts.attack ?? 0.5 }));
+      if (this.trace) for (const m of midis) this.trace.push({ t, role, voice: 'strings', midi: m, dur, vel, tune: this.tune });
+      if (v) this.safe(() => v.chord(this.tune ? midis.map((m) => m + this.tune) : midis, t, dur, vel, { bright: opts.bright ?? 0.5, attack: opts.attack ?? 0.5 }));
       return;
     }
     midis.forEach((m, i) => this.note(role, part, m, t, dur, vel * (i === 0 ? 0.9 : 1), { ...opts, pan: midis.length > 1 ? (i / (midis.length - 1) - 0.5) * 0.9 : 0 }));
@@ -111,7 +166,7 @@ export class Rig {
     const key = name + '@' + Math.round(bpm) + '@' + chName;
     let k = this.kits.get(key);
     if (k === undefined) {
-      const v = this.safe(() => new this.V.Breaks(this.engine, this.ch[chName], this.bakeOpts(name, bpm)));
+      const v = this.safe(() => new this.V.Breaks(this.engine, this.inp[chName], this.bakeOpts(name, bpm)));
       k = { name, v };
       this.kits.set(key, k);
     }
@@ -133,6 +188,7 @@ export class Rig {
       return;
     }
     if (this.trace) this.trace.push({ t, drum: name, vel, kit: kit && kit.name });
+    if (name === 'kick' && vel > 0.4 && kit) this.kickDuck(t);
     if (kit && kit.v) this.safe(() => kit.v.hit(name, t, Math.min(1, vel), opts));
   }
 
@@ -140,7 +196,15 @@ export class Rig {
     if (!Number.isFinite(t) || !(vel > 0.004)) return;
     t = Math.max(t, this.ctx.currentTime);
     if (this.trace) this.trace.push({ t, slice: i, vel, opts, kit: kit && kit.name });
-    if (kit && kit.v) this.safe(() => kit.v.slice(i, t, Math.min(1, vel), opts));
+    if (kit && kit.v) this.safe(() => {
+      // a slice that carries a kick ducks the bass on it
+      const k = kit.v;
+      if (k.events && k.loopLen && !(opts && opts.reverse)) {
+        const len = k.loopLen / k.srcRate / 16, from = i * len, rate = (opts && opts.rate) || 1;
+        for (const e of k.events) if (e.kind === 'kick' && e.v > 0.5 && e.t >= from - 0.005 && e.t < from + len) this.kickDuck(t + Math.max(0, e.t - from) / rate);
+      }
+      k.slice(i, t, Math.min(1, vel), opts);
+    });
   }
 
   duck(amount, t) { this.safe(() => this.engine.fx.master.duck(amount, 0.006, 0.02, 0.22, Math.max(t, this.ctx.currentTime))); }
@@ -176,7 +240,7 @@ export class Rig {
       const src = new AudioBufferSourceNode(ctx, { buffer: this.noise('white'), loop: true });
       const bp = new BiquadFilterNode(ctx, { type: 'bandpass', frequency: f0, Q: q });
       const g = new GainNode(ctx, { gain: 0 });
-      src.connect(bp); bp.connect(g); g.connect(this.ch[ch].input);
+      src.connect(bp); bp.connect(g); g.connect(this.inp[ch].input);
       bp.frequency.setValueAtTime(f0, t); bp.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t + dur);
       g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.001, gain), t + dur);
       g.gain.setTargetAtTime(0, t + dur, fall);
@@ -191,6 +255,33 @@ export class Rig {
     });
   }
 
+  /**
+   * The written noise gesture: a band climbing from f0 to f1 while it rises 16 dB, then gone in 60 ms. Stereo (two
+   * reads of the noise, far apart).
+   */
+  swell(t, dur, { peak = 0.3, f0 = 600, f1 = 9000 } = {}) {
+    if (!Number.isFinite(t) || !Number.isFinite(dur) || dur <= 0.1) return;
+    t = Math.max(t, this.ctx.currentTime);
+    if (this.trace) this.trace.push({ t, fx: 'swell', dur, gain: peak });
+    this.safe(() => {
+      const ctx = this.ctx, end = t + dur;
+      for (const [side, off, detune] of [[-0.8, 0, 1], [0.8, 1.9, 1.07]]) {
+        const src = new AudioBufferSourceNode(ctx, { buffer: this.noise('white'), loop: true });
+        const bp = new BiquadFilterNode(ctx, { type: 'bandpass', frequency: f0, Q: 1.1 });
+        const g = new GainNode(ctx, { gain: 0 });
+        src.connect(bp); bp.connect(g);
+        let tail = g;
+        if (typeof StereoPannerNode === 'function') { const p = new StereoPannerNode(ctx, { pan: side }); g.connect(p); tail = p; }
+        tail.connect(this.inp.tex.input);
+        bp.frequency.setValueAtTime(f0 * detune, t); bp.frequency.exponentialRampToValueAtTime(f1 * detune, end);
+        g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak * 0.16, t + 0.08);
+        g.gain.exponentialRampToValueAtTime(peak, end - 0.01); g.gain.linearRampToValueAtTime(0, end + 0.05);
+        src.start(t, off); src.stop(end + 0.08);
+        src.onended = () => { try { tail.disconnect(); } catch (e) { /* gone */ } };
+      }
+    });
+  }
+
   /** a sine thump: pitch drops from 2.5x onto the note */
   sub(t, midi, dur, vel, { ch = 'piece', drop = 2.5 } = {}) {
     if (!Number.isFinite(t) || !Number.isFinite(midi) || !(vel > 0.004)) return;
@@ -200,7 +291,7 @@ export class Rig {
       const ctx = this.ctx, f = 440 * Math.pow(2, (midi - 69) / 12);
       const o = new OscillatorNode(ctx, { type: 'sine', frequency: f * drop });
       const g = new GainNode(ctx, { gain: 0 });
-      o.connect(g); g.connect(this.ch[ch].input);
+      o.connect(g); g.connect(this.inp[ch].input);
       o.frequency.setValueAtTime(f * drop, t); o.frequency.exponentialRampToValueAtTime(f, t + 0.06);
       g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel * 0.55, t + 0.004);
       g.gain.setTargetAtTime(0, t + 0.06, dur / 3.5);
@@ -217,7 +308,7 @@ export class Rig {
       this.windNodes = this.safe(() => {
         const ctx = this.ctx;
         const out = new GainNode(ctx, { gain: 0 });
-        out.connect(this.ch.tex.input);
+        out.connect(this.inp.tex.input);
         const bands = [[420, 1.4, 0.113, 0.6], [1500, 2.6, 0.071, 0.25]].map(([f, q, rate, amp], i) => {
           const src = new AudioBufferSourceNode(ctx, { buffer: this.noise('pink'), loop: true });
           const bp = new BiquadFilterNode(ctx, { type: 'bandpass', frequency: f, Q: q });
@@ -243,6 +334,7 @@ export class Rig {
 
   allOff(t) {
     for (const [key, v] of this.inst) if (v && v.allOff) this.safe(() => v.allOff(t));
+    if (this.cloudNode) this.safe(() => this.cloudNode.allOff(t));
   }
 
   dispose() {
@@ -250,6 +342,6 @@ export class Rig {
     if (this.windNodes) for (const b of this.windNodes.bands) this.safe(() => { b.src.stop(); b.lfo.stop(); });
     for (const v of this.inst.values()) if (v && v.dispose) this.safe(() => v.dispose());
     for (const k of this.kits.values()) if (k.v && k.v.dispose) this.safe(() => k.v.dispose());
-    for (const v of [this.stylus, this.tape]) if (v && v.dispose) this.safe(() => v.dispose());
+    for (const v of [this.stylus, this.tape, this.cloudNode]) if (v && v.dispose) this.safe(() => v.dispose());
   }
 }

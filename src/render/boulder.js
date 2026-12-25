@@ -44,6 +44,7 @@ const RAMPS = {
 };
 // mark colours per shade band (0 shadow, 1 mid, 2 lit)
 const CUT = [U.blue, U.paleblue, U.frost];
+const CARVE = [U.ash, U.fog, U.snow];                  // freshly pecked stone
 const VEINC = [U.steel, U.ash, U.fog];
 const LICH = [U.blood, U.rust, U.ember];
 const LICH2 = [U.rust, U.ember, U.lamp];
@@ -146,13 +147,9 @@ export function rasterBoulder(tile, o = {}) {
         if (lich > 0.86 - 0.05 * (((f * 7) % 3))) col = (((x * 3 + y * 5) & 3) === 0 ? LICH2 : LICH)[band];
         const gut = GUTTER[0] * bx + GUTTER[1] * by + GUTTER[2] * bz;
         // cup-and-ring: a shallow cup, two concentric pecked rings, and the gutter cut from the cup out through both
-        if (cup > 0.62) {
-          if (cup > 0.982) col = CUT[band];                                       // the cup, pale where it was pecked
-          else if (cup > 0.952) col = band === 0 ? U.ink : U.char;                // its shadowed wall
-          else if (cup > 0.898 && cup < 0.94) col = CUT[band];                    // first ring
-          else if (cup > 0.855 && cup <= 0.898) col = band === 0 ? U.ink : U.char;
-          else if (cup > 0.68 && cup < 0.775) col = CUT[band];                    // second ring
-          else if (cup > 0.62 && cup <= 0.68) col = band === 0 ? U.ink : U.char;
+        if (cup > 0.64) {
+          if (cup > 0.972 || (cup > 0.872 && cup < 0.93) || (cup > 0.665 && cup < 0.755)) col = CARVE[band];
+          else col = ramp[step > 0 ? step - 1 : 0];                                // the dished stone between the cuts
         }
         if (cup > 0.5 && cup <= 0.982 && gut > 0.2) {
           const gx = CUP[1] * GUTTER[2] - CUP[2] * GUTTER[1], gy = CUP[2] * GUTTER[0] - CUP[0] * GUTTER[2], gz = CUP[0] * GUTTER[1] - CUP[1] * GUTTER[0];

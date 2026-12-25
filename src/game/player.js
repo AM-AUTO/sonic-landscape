@@ -24,7 +24,7 @@ import { COVER, CELL_METERS } from '../world/codes.js';
 export const BALL_RADIUS = 0.55;      // visual / rolling radius, cells
 export const WALL_RADIUS = 0.42;      // collision radius against rock (so one-cell gaps stay open)
 export const PLAYER_RADIUS = WALL_RADIUS;
-export const GRAVITY = 44;            // cells/s² (level physics.gravity multiplies it)
+export const GRAVITY = 50;            // cells/s² (level physics.gravity multiplies it)
 export const VEX = 1;                 // vertical exaggeration of the heightfield
 export const MAX_SPEED = 30;
 export const MAX_SUBSTEP = 0.18;      // cells moved per substep, at most
@@ -33,9 +33,13 @@ export const VZ_TAU = 0.3;            // s, smoothing of the ground's vertical v
 
 export const DRIVE = 8.5;             // cells/s² of lean at rest
 export const DRIVE_VREF = 8.5;        // forward authority reaches zero at this speed: the flat is not where speed is
+export const TUCK_VREF = 28;          // downhill the lean keeps pushing to this speed: lean into a descent and it flies
 export const CARVE = 16;              // cells/s² of lean across the line at speed (turns, never brakes or pumps)
 export const AIR_CONTROL = 1.6;       // cells/s² of lean in the air
-export const DRAG = 0.0032;           // quadratic drag
+export const RAIL_CATCH = 6;          // the railway takes hold of a stone running along it
+export const RAIL_ACCEL = 9;
+export const RAIL_SPEED = 22;
+export const DRAG = 0.0035;           // quadratic drag
 export const RUN_EASE = 0.75;         // share of rolling resistance a stone at a run has shed
 
 export const GRIP_SPEED = 4;          // low gear on gentle ground, cells/s
@@ -48,7 +52,7 @@ export const HOP_SPEED = 8.5;         // take-off speed of a hop, cells/s
 export const HOP_HOLD = 0.35;         // s the button keeps lifting
 export const HOP_LIFT = 0.45;         // share of gravity cancelled while held
 export const BEAT_WINDOW = 0.12;      // phase either side of the beat that counts
-export const BEAT_KICK = 1.5;         // cells/s
+export const BEAT_KICK = 2;         // cells/s
 
 export const SKIM_SPEED = 5.5;        // over deep water
 export const SKIM_SPEED_SHALLOW = 6.5;
@@ -59,7 +63,7 @@ export const SINK_SECONDS = 1.6;      // sink -> spat out ashore
 export const SPIT_SPEED = 5;          // cells/s it comes out with, the way it was going
 
 const LAUNCH_LOOKAHEAD = 0.12;        // s
-const LAUNCH_MARGIN = 0.06;           // cells the ground must fall below the ballistic path
+const LAUNCH_MARGIN = 0.12;           // cells the ground must fall below the ballistic path
 const LAUNCH_GRACE = 0.1;             // s a launched stone may still ride the lip before it counts as landed
 const DEG = 180 / Math.PI;
 
@@ -373,6 +377,34 @@ function tether(p, input, o, h) {
   else if (sp > 13) { const k = 1 - (6 * h) / sp; p.vx *= k; p.vy *= k; p._sx *= k; p._sy *= k; }
 }
 
+/**
+ * A line of rail catches a stone that is running along it: it is held to the line and carried faster, the one
+ * long run on the flat. Lean across the line to jump off.
+ */
+function rail(p, input, segs, h) {
+  const sp = Math.hypot(p.vx, p.vy);
+  if (sp < RAIL_CATCH) return;
+  for (let i = 0; i < segs.length; i++) {
+    const s = segs[i];
+    const dx = s.bx - s.ax, dy = s.by - s.ay, L2 = dx * dx + dy * dy;
+    const t = ((p.x - s.ax) * dx + (p.y - s.ay) * dy) / L2;
+    if (t < 0 || t > 1) continue;
+    const ox = s.ax + dx * t - p.x, oy = s.ay + dy * t - p.y, off = Math.hypot(ox, oy);
+    if (off > 1.3) continue;
+    const L = Math.sqrt(L2);
+    let tx = dx / L, ty = dy / L;
+    const along = (p.vx * tx + p.vy * ty) / sp;
+    if (Math.abs(along) < 0.8) continue;
+    if (along < 0) { tx = -tx; ty = -ty; }
+    if (Math.abs(input.iy * tx - input.ix * ty) > 0.7) return;          // leaning off it
+    let turn = Math.atan2(ty + oy * 0.35, tx + ox * 0.35) - Math.atan2(p.vy, p.vx);
+    if (turn > Math.PI) turn -= 2 * Math.PI; else if (turn < -Math.PI) turn += 2 * Math.PI;
+    turnBy(p, clamp(turn, -5 * h, 5 * h));
+    if (sp < RAIL_SPEED) { const k = 1 + (RAIL_ACCEL * h) / sp; p.vx *= k; p.vy *= k; p._sx *= k; p._sy *= k; }
+    return;
+  }
+}
+
 function turnBy(p, a) {
   const c = Math.cos(a), s = Math.sin(a);
   const vx = p.vx * c - p.vy * s, vy = p.vx * s + p.vy * c;
@@ -461,7 +493,10 @@ function substep(p, world, input, h, env, events) {
           const ux = p.vx / speed, uy = p.vy / speed;
           let along = ix * ux + iy * uy;
           const across = iy * ux - ix * uy;
-          if (along > 0) along *= Math.max(0, 1 - speed / DRIVE_VREF);
+          if (along > 0) {
+            const tuck = clamp((-(gx * ux + gy * uy) - 0.04) / 0.14, 0, 1);
+            along *= Math.max(0, 1 - speed / (DRIVE_VREF + (TUCK_VREF - DRIVE_VREF) * tuck));
+          }
           dx = DRIVE * along * ux; dy = DRIVE * along * uy;
           const bite = Math.min(1, surface.mu / 0.75);
           turnBy(p, ((CARVE * bite * across) / Math.max(5, speed)) * h);
@@ -494,7 +529,9 @@ function substep(p, world, input, h, env, events) {
       // rolling resistance and drag, on translation and spin alike
       const sp = Math.hypot(p.vx, p.vy);
       if (sp > 1e-9) {
-        const ease = 1 - RUN_EASE * clamp((sp - 4.5) / 5, 0, 1);   // a stone at a run barely feels the ground
+        const fall = sp > 0.5 ? clamp((-(gx * p.vx + gy * p.vy) / sp - 0.02) / 0.12, 0, 1) : 0;
+        // a stone running downhill barely feels the ground; on the level it soon does
+        const ease = 1 - RUN_EASE * fall * clamp((sp - 4.5) / 5, 0, 1);
         const dec = (surface.crr * crrScale * ease + surface.visc * crrScale * sp + DRAG * sp * sp) * h;
         const k = Math.max(0, sp - dec) / sp;
         p.vx *= k; p.vy *= k; p._sx *= k; p._sy *= k;
@@ -508,6 +545,8 @@ function substep(p, world, input, h, env, events) {
     p.vx += (ix * AIR_CONTROL + ax) * h; p.vy += (iy * AIR_CONTROL + ay) * h;
     p._sx += ix * 2 * AIR_CONTROL * h; p._sy += iy * 2 * AIR_CONTROL * h;
   }
+
+  if (env.rails && !p.airborne && !p.grip) rail(p, input, env.rails, h);
 
   if (env.tethers && !p.airborne && !p.grip) for (let i = 0; i < env.tethers.length; i++) tether(p, input, env.tethers[i], h);
 
@@ -624,7 +663,7 @@ function substep(p, world, input, h, env, events) {
 }
 
 /** R <- exp(angle·[axis]×)·R, in place (Rodrigues, column by column). */
-function rotate(R, ax, ay, az, angle) {
+export function rotate(R, ax, ay, az, angle) {
   const c = Math.cos(angle), s = Math.sin(angle), t = 1 - c;
   for (let j = 0; j < 3; j++) {
     const x = R[j], y = R[3 + j], z = R[6 + j], d = (ax * x + ay * y + az * z) * t;
@@ -649,8 +688,7 @@ function orthonormalise(R) {
 /** Low-gear pace for a gradient (rise per cell, + uphill): brisk on gentle ground, slow up the steepest. */
 export function gripPace(grade) {
   if (grade < -0.05) return 3;
-  const u = clamp((grade - 0.06) / 0.84, 0, 1);
-  return GRIP_SPEED - (GRIP_SPEED - GRIP_STEEP) * Math.sqrt(u) * (0.4 + 0.6 * Math.sqrt(u));
+  return GRIP_SPEED - (GRIP_SPEED - GRIP_STEEP) * clamp((grade - 0.1) / 0.9, 0, 1);
 }
 
 /** Something underfoot (a dyke, a sharp crest) throws the stone up. */
@@ -694,7 +732,7 @@ export function stepPlayer(p, world, input, dt, pass, events, env = {}) {
   };
   const stepEnv = {
     physics: env.physics || null, solids: env.solids || null, solid: solidFn, t: env.t || 0,
-    tethers: env.tethers || null, skimHelp: env.skimHelp || null,
+    tethers: env.tethers || null, skimHelp: env.skimHelp || null, rails: env.rails || null,
   };
 
   // hop: on the press, with a short buffer before landing and a short grace after leaving the ground
@@ -711,7 +749,7 @@ export function stepPlayer(p, world, input, dt, pass, events, env = {}) {
   }
 
   // rhythm on a climb: a lean surge (or grip, or hop) that lands on the beat shoves the stone up the hill
-  const surged = (mag > 0.7 && p._magPrev < 0.35) || press || (p.grip && !p._gripPrev && mag > 0.5);
+  const surged = (mag > 0.7 && p._magPrev < 0.45) || press || (p.grip && !p._gripPrev && mag > 0.5);
   p._magPrev = mag; p._gripPrev = p.grip;
   p._surgeT = Math.max(0, p._surgeT - dt);
   p._push = p._push > 0.05 ? p._push * Math.exp(-1.6 * dt) : 0;

@@ -3,8 +3,9 @@
  * See docs/CONTRACTS.md section 2 and docs/CONTRACTS-V3.md for GameState / Event shapes; deviations are noted inline.
  */
 import { COVER, GRID_CELLS, DAY_SECONDS, RESONANCE_SECONDS, dayPhase, seasonOf, startTimeOf } from '../world/codes.js';
-import { createPlayer, stepPlayer, settlePlayer } from './player.js';
-import { PoiSystem, centre, gestureOf, solidsOf } from './pois.js';
+import { createPlayer, stepPlayer, settlePlayer, popStone, MAX_SPEED } from './player.js';
+import { Ground } from './features.js';
+import { PoiSystem, centre, gestureOf, solidsOf, ORBIT_FLING } from './pois.js';
 import {
   normalizeProgress, revealNote, completeLevel, chainProgress, chainSatisfied, gateCentre, GATE_RADIUS, knowledgeFor,
 } from './progression.js';
@@ -162,6 +163,7 @@ export class Game {
     this._bothyNear = new Set();
     this._gateArmed = true; this._gateNearT = -1e9;
     this._stepN = 0;
+    this.ground = new Ground(world, p);
     this._gx = Math.floor(p.x / GRID_CELLS);
     this._gy = Math.floor(p.y / GRID_CELLS);
     const tod = startTimeOf(level);
@@ -179,6 +181,8 @@ export class Game {
       resonance: this.pois.resonance,
       gesture: null,                        // nearest gesture under way (or near): {poiId,type,kind,progress,primed}
       form: 0,                              // chain types woken so far this level (monotonic)
+      awake: [],                            // [{poiId,type,t}] every POI woken this level: the map keeps its mark
+      beat: null,                           // beat phase handed in with the input, if any
       gateOpen: false,
       chainProgress: chainProgress(g, (type) => this.pois.isResonating(type)),
       knowledge: this._knowledge,
@@ -236,6 +240,12 @@ export class Game {
     this.state.proximity = out;
   }
 
+  /** The pillar lets go: a shove along the way the stone is going. */
+  _fling(p, boost) {
+    const sp = Math.hypot(p.vx, p.vy), k = Math.min(MAX_SPEED, sp + boost) / sp;
+    p.vx *= k; p.vy *= k; p._sx *= k; p._sy *= k; p.speed = sp * k;
+  }
+
   step(input, dt = 1 / 60) {
     const s = this.state;
     if (!s) throw new Error('loadLevel() first');
@@ -248,7 +258,14 @@ export class Game {
     // --- the stone
     const prevCover = p.cover;
     this._env.t = s.t;
+    this._env.tethers = this.pois.tethers(s.t);
+    this._env.skimHelp = this.pois.skimHelp();
+    this._env.rails = this.ground.f.rails.length ? this.ground.f.rails : null;
+    s.beat = typeof input.beat === 'number' ? input.beat : null;
     stepPlayer(p, world, input, dt, this._pass, events, this._env);
+    // the ground's own instruments
+    const pop = this.ground.update(s.t, p, events);
+    if (pop) popStone(p, pop, events);
     p.resting = p.grip && !p.moving && !p.airborne && Math.hypot(+input.x || 0, +input.y || 0) < 0.05;
     if (p.cover !== prevCover) events.push({ type: 'cover', from: prevCover, to: p.cover });
 
@@ -299,6 +316,12 @@ export class Game {
 
     // --- artefacts
     this.pois.update(s.t, dt, p, events);
+    for (let i = 0; i < events.length; i++) {
+      const e = events[i];
+      if (e.type !== 'poi' || !e.full) continue;
+      if (!s.awake.some((a) => a.poiId === e.poi.id)) s.awake.push({ poiId: e.poi.id, type: e.poi.type, t: s.t });
+      if (e.gesture === 'orbit' && p.speed > 1) this._fling(p, ORBIT_FLING);
+    }
     s.gesture = this.pois.active(p, s.t);
 
     // --- gate chain
