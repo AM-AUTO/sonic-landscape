@@ -19,6 +19,7 @@
  * Effects come from WEATHER[id].effects plus any atmosphere names in level.look.signature; parameters from the
  * weather entry's params, overridden by look[name] (e.g. look.seaFret = { from: 'W' }).
  */
+import { drain } from './slice.js';
 import { PAL_U32 as U, PAL_INDEX as I, PAL_RGB, PAL_NAMES, PAL_COUNT, BAYER8, paletteIndexOf } from './palette.js';
 import { mulberry32, hash2 } from '../core/rng.js';
 import { COVER, CELL_PX, SCREEN_W, SCREEN_H, phaseBounds } from '../world/codes.js';
@@ -99,7 +100,8 @@ export const DEER_ART = Object.freeze([
  * Build the atmosphere state for a world. effects: Set of names; params: { [name]: {...} }.
  * Returns A, the object every paint function takes.
  */
-export function createAtmos(world, effects, params, seed, look) {
+export function createAtmos(world, effects, params, seed, look) { return drain(createAtmosSteps(world, effects, params, seed, look)); }
+export function* createAtmosSteps(world, effects, params, seed, look) {
   const A = {
     world, effects, params, seed, look, N: 0, alt: null, fret: null, thaw: null, high: null,
     texA: makeTex(seed * 7 + 11, 90, 30), texB: makeTex(seed * 13 + 29, 40, 22), texC: makeTex(seed * 5 + 3, 140, 60),
@@ -117,11 +119,13 @@ export function createAtmos(world, effects, params, seed, look) {
   A.alt = new Float32Array(NN);
   for (let i = 0; i < NN; i++) A.alt[i] = (world.height[i] - world.minH) / range;
   const isW = (c) => c === COVER.SHALLOW || c === COVER.DEEP;
+  yield;
   if (effects.has('seaFret')) {
     const f = new Float32Array(NN);
     for (let i = 0; i < NN; i++) f[i] = isW(world.cover[i]) ? 1 : 1 - smooth(0.02, 0.2, A.alt[i]);
     A.fret = boxBlur(f, N, 4);
   }
+  yield;
   if (effects.has('thawMist')) {
     const f = new Float32Array(NN);
     for (let i = 0; i < NN; i++) f[i] = (world.stream && world.stream[i]) || isW(world.cover[i]) ? 1 : 0;
@@ -129,6 +133,7 @@ export function createAtmos(world, effects, params, seed, look) {
     for (let i = 0; i < NN; i++) b[i] = Math.min(1, b[i] * 5.5) * (1 - smooth(0.55, 0.85, A.alt[i]));
     A.thaw = b;
   }
+  yield;
   if (effects.has('deer')) {
     // grazing ground: high and open (A.high), with the lower slopes as a fallback (A.mid)
     const hi = [], mid = [];

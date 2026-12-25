@@ -77,7 +77,7 @@ export default {
   sections: {
     // glass piano states the tune at once over a quiet tide; the break is a long way off
     wander: { pad: 0.8, pad2: 0.5, bright: 0.2, bass: ['pedal'], drums: ['tide', 'tide2'], fills: ['tide2'], theme: 'full', swell: { at: 20, bars: 4, every: 32 },
-      brk: { at: 28, bars: 4, every: 32, keep: ['theme'], after: { seq: 0.5, drums: ['tide', 'lurch2'] } },
+      brk: { at: 28, bars: 4, every: 32, keep: ['theme'], after: { seq: 0.5, drums: ['tide', 'lurch2'], trim: -6 } },
       fx: { size: 10, delay: '3/16', fb: 0.55, crunch: 0.14, damp: 2600, tone: 1900 }, trim: -9 },
     // the organ takes it, the break arrives and lurches, the answer falls onto the bridge
     key1: { chords: ['main', 'bridge'], lead: 'theme2', pad: 0.6, pad2: 0.6, bright: 0.35, bass: ['walk', 'pedal'], drums: ['lurch1', 'lurch2'], fills: ['fill1'], comp: 'off', theme: 'full',

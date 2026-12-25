@@ -160,8 +160,7 @@ function select(env) {
   // a finished side shows its sheet with the groove cut into it
   const routes = ui.progress && ui.progress.routes, def = LEVELS.find((l) => l.id === lv.id);
   if (unlocked && routes && routes[lv.id] && def && env.R.records) {
-    rect(ctx, tx, ty, THUMB.w, THUMB.h, PAL.ink);
-    env.R.records.sleeve(def, routes[lv.id], tx + Math.round((THUMB.w - THUMB.h) / 2), ty, THUMB.h, t);
+    env.R.records.sleeve(def, routes[lv.id], tx + Math.round((THUMB.w - THUMB.h) / 2), ty, THUMB.h, [tx, ty, THUMB.w, THUMB.h]);
   }
   frame(ctx, tx - 1, ty - 1, THUMB.w + 2, THUMB.h + 2, unlocked ? accent : PAL.rock);
   rect(ctx, tx, ty, 14, 9, PAL.ink);

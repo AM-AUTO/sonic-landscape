@@ -70,3 +70,10 @@ The route you roll is cut into the sheet for good. On level-complete the game do
 {type:'zone', id, name}  on entering a level zone.
 ## Lasting consequence of each woken POI (state.awake:[{poiId,type,t}])
 RENDER gives each type its own lasting change to the map around it (no more universal ring + tick): trig: sight-lines to the other trigs/summits; cairn: scattered stones stay; lochan: mirror-calm with the sky's colours; waterfall: its burn runs bright all the way down; bothy: a lit window and warm paper around it; stone: contours within ~30 cells straighten into rings around it; crag: a torn, misregistered strip of sheet; summit: the whole hill's contours glow by height.
+
+# Round 3 additions: hearing the climax
+Problem: the gate opened with the last chain POI, so the last key section was skipped and peaks ran 3-30 s.
+- GATE OPENING (PHYSICS): waking the last chain POI starts the opening; it does not finish it. state.gate = {phase:'shut'|'opening'|'open', p:0..1, opensAt}. Opening lasts the smallest whole number of 4-bar phrases at the level's bpm that is >= 14 s (cap 20 s; at 60 bpm use one 16 s phrase). Event 'gate-opening' at the start, the existing gate-open event at the end. The gate cell stays a wall until open. Consequence for play: this is the run toward the gate, never a wait standing still, so the autopilot and level layout should rarely arrive before it opens.
+- FORM (SCORE): 'opening' plays the last key section, rising, with the noise riser timed to opensAt. Open = the peak, on the downbeat.
+- THE RECORD (SCORE + PHYSICS): crossing the gate no longer starts the run-out. The record plays over the PEAK. Playback seconds = max(14, whatever completes 8 bars of peak heard in total), cap 28, in whole bars; PHYSICS asks audio for it via audio.recordSeconds(state) with 14 as fallback. The run-out comes in its last 4 bars or the next screen. Skipping still works at any time.
+- RENDER: 'opening' shows contours igniting outward from the last POI toward the gate, arriving when p = 1.

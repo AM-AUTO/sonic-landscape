@@ -65,7 +65,7 @@ function installWatch() {
   const step = g.step.bind(g);
   g.step = (...a) => { const s = step(...a); for (const e of s.events) window.__ev.push(e); return s; };
   const W = window.__watch = { frame: 0, taken: {}, pending: [], best: 6, periodic: 0 };
-  const LIMIT = { air: 2, speed: 2, wake: 3, partial: 1, 'gate-open': 1, complete: 1, map: 1, start: 1, hud: 1, skim: 1, land: 1 };
+  const LIMIT = { air: 2, speed: 2, wake: 3, partial: 1, 'gate-open': 1, complete: 1, record: 1, map: 1, start: 1, hud: 1, skim: 1, land: 1 };
   const last = {};
   const want = (name, delay, gap = 6) => {
     const base = name.split(':')[0];
@@ -91,9 +91,16 @@ function installWatch() {
         else if (e.type === 'gesture') want(gname(e.poi?.type, e.kind), 6, 0);
         else if (e.type === 'skim') want('skim', 2);
         else if (e.type === 'gate-open') want('gate-open', 45);
-        else if (e.type === 'level-complete') want('complete', 200);
+        
       }
       if (W.frame === 25 * 60) want('map', 0);
+      const ui = window.__contours.ui;
+      if (ui.screen === 'record' && ui.record) {
+        W.sawRecord = true;
+        if (ui.record.u > 0.15) want('record:early', 0, 0);
+        if (ui.record.u > 0.75) want('record:late', 0, 0);
+      }
+      if (ui.screen === 'complete' && W.sawRecord) want('complete', 60);
       const due = W.pending.findIndex((x) => x.at <= W.frame);
       if (due >= 0) return { name: W.pending.splice(due, 1)[0].name, frame: W.frame, speed: +p.speed.toFixed(2), air: !!p.airborne };
     }
@@ -106,7 +113,7 @@ async function capture(n) {
   fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
   const { context, page, errors } = await open(`level=${n}&autopilot=1&mute=1&fresh=1`, PUMP);
   await page.evaluate(installWatch);
-  const maxFrames = Number(val('--max', 150)) * 60;
+  let maxFrames = Number(val('--max', 200)) * 60;
   const shots = [];
   let k = 0;
   const shoot = async (moment, info = {}) => {
@@ -115,11 +122,14 @@ async function capture(n) {
     shots.push({ file, moment, t: info.frame !== undefined ? +(info.frame / 60).toFixed(1) : null, speed: info.speed, air: info.air });
   };
   let frame = 0;
+  let extended = false;
   const filler = [8, 15, 40, 60, 90, 120].map((s) => s * 60);
   while (frame < maxFrames) {
     const next = filler.length ? filler[0] : maxFrames;
     const r = await page.evaluate((m) => window.__run(m), Math.max(1, Math.min(600, next - frame, maxFrames - frame)));
     frame = r.frame;
+    // the record starts 2.2 s after the finish and runs up to 32 s: never cut it off
+    if (!extended && await page.evaluate(() => window.__contours.game.state.levelComplete)) { extended = true; maxFrames = Math.max(maxFrames, frame + 45 * 60); }
     if (r.name === 'map') {
       await page.keyboard.press('m');
       await page.evaluate(() => { for (let i = 0; i < 40; i++) window.__frame(); });
@@ -134,12 +144,13 @@ async function capture(n) {
   }
   if (!shots.some((s) => s.moment === 'map')) { await page.keyboard.press('m'); await page.evaluate(() => { for (let i = 0; i < 40; i++) window.__frame(); }); await shoot('map', { frame }); await page.keyboard.press('m'); await page.evaluate(() => window.__frame()); }
   while (shots.length < 10) { await page.evaluate(() => window.__run(120)); frame += 120; await shoot('extra', { frame }); }
-  const info = await page.evaluate(() => ({ costs: window.__costs.slice(5), complete: window.__contours.game.state.levelComplete, gate: window.__contours.game.state.gateOpen, screen: window.__contours.ui.screen, taken: window.__watch.taken }));
+  const info = await page.evaluate(() => ({ costs: window.__costs.slice(5), record: !!window.__watch.sawRecord, complete: window.__contours.game.state.levelComplete, gate: window.__contours.game.state.gateOpen, screen: window.__contours.ui.screen, taken: window.__watch.taken }));
   await context.close();
-  const res = { id, simSeconds: +(frame / 60).toFixed(1), complete: info.complete, gateOpen: info.gate, frameMs: stat(info.costs), framesOver16ms: info.costs.filter((c) => c > 16.7).length, momentsSeen: info.taken, shots, errors: [...new Set(errors)] };
+  const res = { id, simSeconds: +(frame / 60).toFixed(1), complete: info.complete, record: info.record, gateOpen: info.gate, frameMs: stat(info.costs), framesOver16ms: info.costs.filter((c) => c > 16.7).length, momentsSeen: info.taken, shots, errors: [...new Set(errors)] };
   fs.writeFileSync(path.join(dir, 'shots.json'), JSON.stringify(res, null, 1));
   await contactSheet(browser, shots.map((s) => ({ file: path.join(dir, s.file), label: `${s.moment}  ${s.t ?? ''}s` })), path.join(dir, 'sheet.png'), `${id}  (${res.simSeconds}s, ${res.complete ? 'complete' : res.gateOpen ? 'gate open' : 'gate shut'})`);
   console.log(`${id.padEnd(13)} ${String(shots.length).padStart(2)} shots  frame ms p50 ${res.frameMs.p50} p95 ${res.frameMs.p95} max ${res.frameMs.max}  ${res.complete ? 'complete' : res.gateOpen ? 'gate open' : 'gate shut'}  moments: ${Object.keys(info.taken).join(' ')}`);
+  if (!res.record) console.log(`  ${id}: record screen NOT captured (${res.complete ? 'run too short' : 'level not finished within ' + Math.round(maxFrames / 60) + ' s of sim'})`);
   for (const e of res.errors) failures.push(`${id}: ${e.split('\n')[0]}`);
 }
 

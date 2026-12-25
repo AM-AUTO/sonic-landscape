@@ -21,12 +21,13 @@
  * Flicker and drift are driven only by the clock passed in (the renderer clock), so a given
  * (level, clock) always renders the same frame.
  */
+import { drain } from './slice.js';
 import { PAL, PAL_U32 as U, PAL_INDEX as I, PAL_NAMES, PAL_COUNT, BAYER8, paletteIndexOf, phaseBlend, WARM_MAP, LIGHT_GROUND } from './palette.js';
 import { mulberry32, hash2 } from '../core/rng.js';
 import { COVER, CELL_PX, SCREEN_W, SCREEN_H, seasonOf } from '../world/codes.js';
 import { lookOf, ATMOSPHERES } from './look.js';
 import {
-  createAtmos, atmosSetSheet, atmosUpdate, firstSnowAmount, bankDensity, buildProtect, protGroupText, paintBanks, paintGlint, paintWhirlpool, paintDeer,
+  createAtmosSteps, atmosSetSheet, atmosUpdate, firstSnowAmount, bankDensity, buildProtect, protGroupText, paintBanks, paintGlint, paintWhirlpool, paintDeer,
   squallMask, clearingMask, paintSquallVeil, paintSpindrift, paintWhiteout, paintAurora, paintRainbow,
 } from './atmos.js';
 
@@ -630,6 +631,26 @@ export function createFx() {
   let effSnow = null;                                // reused weather copy while the first snow falls
 
   // ------------------------------------------------------------------ setup
+  const warmed = new WeakMap();
+  /** the slow, side-effect-free part of setWorld; touches nothing live */
+  function* warmSteps(world) {
+    const level = (world && world.level) || {}, id = level.id || null, seed = (level.seed != null ? level.seed : 1) | 0;
+    let weather = weatherFor(id);
+    const lk = lookOf(level), effects = effectsFor(level, weather);
+    const params = {};
+    for (const [k, v] of Object.entries(weather.params || {})) params[k] = { ...v };
+    for (const n of ATMOSPHERES) if (lk.raw[n] && typeof lk.raw[n] === 'object') params[n] = { ...(params[n] || {}), ...lk.raw[n] };
+    const atmos = yield* createAtmosSteps(world, effects, params, seed, lk);
+    if (effects.has('storm') && !weather.lightning) weather = { ...weather, rain: Math.max(weather.rain, 0.7), dark: Math.max(weather.dark, 0.07) };
+    let field = null, fieldSize = 0;
+    if (world && world.height && world.cover) { fieldSize = world.size; yield; field = buildMistField(world, weather); }
+    const texBands = [];
+    for (let i = 0; i < BANDS.length; i++) { yield; texBands.push(makeNoiseTex(seed * 31 + i * 977 + 5, TW, TH, BANDS[i].cx, BANDS[i].cy)); }
+    yield;
+    return { atmos, field, fieldSize, texBands, texShadow: makeNoiseTex(seed * 17 + 4001, TW, TH, 120, 56) };
+  }
+  fx.prepareWorldSteps = function* prepareWorldSteps(world) { warmed.set(world, yield* warmSteps(world)); };
+
   fx.setWorld = function setWorld(world) {
     fx.world = world || null;
     const level = (world && world.level) || {};
@@ -639,10 +660,9 @@ export function createFx() {
     fx.season = seasonOf(level);
     const lk = lookOf(level);
     fx.effects = effectsFor(level, fx.weather);
-    const params = {};
-    for (const [k, v] of Object.entries(fx.weather.params || {})) params[k] = { ...v };
-    for (const n of ATMOSPHERES) if (lk.raw[n] && typeof lk.raw[n] === 'object') params[n] = { ...(params[n] || {}), ...lk.raw[n] };
-    fx.atmos = createAtmos(world, fx.effects, params, fx.seed, lk);
+    const made = (world && warmed.get(world)) || drain(warmSteps(world));   // built ahead by prepareWorld, or now
+    if (world) warmed.delete(world);
+    fx.atmos = made.atmos;
     MIST_DAY = MIST_DAY_BY_PRINT[lk.present ? lk.paper : 'paper'] || MIST_DAY_BY_PRINT.paper;
     MIST_NIGHT = lk.present && (lk.paper === 'snow' || lk.paper === 'frost' || lk.paper === 'fog') ? MIST_NIGHT_COLD : MIST_NIGHT_LEGACY;
     if (fx.effects.has('storm') && !fx.weather.lightning) fx.weather = { ...fx.weather, lightning: { min: 8, max: 25 }, rain: Math.max(fx.weather.rain, 0.7), rainStyle: 'heavy', dark: Math.max(fx.weather.dark, 0.07) };
@@ -650,14 +670,10 @@ export function createFx() {
     fx.lastIndex = -1; fx.lastClock = null; fx.strike = null; boltIndex = -1;
     fx.shake.x = 0; fx.shake.y = 0;
     sched = fx.weather.lightning ? new LightningSchedule(fx.seed, fx.weather.lightning) : null;
-    field = null; fieldSize = 0; bothies = [];
-    if (world && world.height && world.cover) {
-      fieldSize = world.size;
-      field = buildMistField(world, fx.weather);
-    }
+    field = made.field; fieldSize = made.fieldSize; bothies = [];
     const s = fx.seed;
-    texBands = BANDS.map((b, i) => makeNoiseTex(s * 31 + i * 977 + 5, TW, TH, b.cx, b.cy));
-    texShadow = makeNoiseTex(s * 17 + 4001, TW, TH, 120, 56);
+    texBands = made.texBands;
+    texShadow = made.texShadow;
     parts = makeParticles(s);
     // stars: fixed screen positions
     const rnd = mulberry32((s ^ 0xa5a5a5) >>> 0);

@@ -130,13 +130,14 @@ export class Game {
     }
   }
 
-  loadLevel(index) {
-    if (!this._build) {
+  /** @param {object} [built] a World already made for this level (the page builds them off the main thread) */
+  loadLevel(index, built = null) {
+    if (!built && !this._build) {
       throw new Error('buildWorld unavailable' + (defaultBuildError ? ': ' + defaultBuildError.message : ''));
     }
     const level = this.levels[index];
     if (!level) throw new Error('no such level ' + index);
-    const world = this._build(level);
+    const world = built || this._build(level);
     this.levelIndex = index; this.level = level; this.world = world;
     this._gateLatched = false;
     const g = world.gate;

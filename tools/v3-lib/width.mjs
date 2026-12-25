@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Stereo width by band (side/mid dB) and mono fold-down loss by band, of the synthetic peak section (bench-page) or of WAV files.
-//   node tools/v3-lib/width.mjs [--level id,..] [--diag name,..] [--seconds 12]     diag: full, noreverb, nodelay, dry, width1, ch:<channel>
+//   node tools/v3-lib/width.mjs [--level id,..] [--diag name,..] [--seconds 12]     diag: full, ungoverned (the old static 1.35), width1, noreverb, nodelay, dry, stubbed, ch:<channel>
 //   node tools/v3-lib/width.mjs --wav file.wav ..
 import fs from 'node:fs';
 import path from 'node:path';
@@ -35,7 +35,7 @@ for (const level of levels) for (const d of diags) {
   page.on('pageerror', (e) => console.log('[pageerror]', e.message));
   await page.goto(url + '/tools/v3-lib/bench-page.html');
   await page.waitForFunction('window.__ready === true');
-  const diag = d === 'noreverb' ? { rwet: 0 } : d === 'nodelay' ? { dwet: 0 } : d === 'dry' ? { rwet: 0, dwet: 0 } : d === 'width1' ? { width: 1 } : d.startsWith('ch:') ? { only: d.slice(3).split('+').map((c) => 'v3-' + c).concat(d.includes('tape') ? ['v3tape'] : []) } : null;
+  const diag = d === 'noreverb' ? { rwet: 0 } : d === 'nodelay' ? { dwet: 0 } : d === 'dry' ? { rwet: 0, dwet: 0 } : d === 'width1' ? { width: 1, govern: false } : d === 'ungoverned' ? { width: 1.35, govern: false } : d.startsWith('ch:') ? { only: d.slice(3).split('+').map((c) => 'v3-' + c).concat(d.includes('tape') ? ['v3tape'] : []) } : null;
   const r = await page.evaluate((o) => window.bench(o), { engine: 'new', level, seconds, upload: 'w', diag, stub: d === 'stubbed' ? STUB : [] });
   await page.close();
   const b = uploads.get('w'), f = new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)), n = f.length / 2, L = new Float32Array(n), R = new Float32Array(n);

@@ -7,8 +7,9 @@
  */
 import { COVER, MAP_SIZE as S, CELL_METERS } from './codes.js';
 import { createSculptKit, densify } from './sculpt.js';
-import { resolveWater, computeFlow, buildStreams, findWaterfalls, dropAt, meanderStreams, Heap, WATER_DEEP } from './hydro.js';
-import { computeSlope, assignCover } from './landcover.js';
+import { resolveWater, computeFlowSteps, buildStreams, findWaterfalls, dropAt, meanderStreams, Heap, WATER_DEEP } from './hydro.js';
+import { computeSlope, assignCoverSteps } from './landcover.js';
+import { runSync } from './slices.js';
 import { GESTURES } from '../game/pois.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -29,10 +30,23 @@ export function levelScale(levelDef) {
 export function buildWorld(levelDef) {
   const ready = primed.get(levelDef.id);
   if (ready) { primed.delete(levelDef.id); return withAccessors({ ...ready, level: levelDef }); }
+  return runSync(buildWorldSteps(levelDef));
+}
+
+/**
+ * The same build a slice at a time: yields (a progress figure 0..1, or nothing) wherever the caller may stop for
+ * a frame, and returns the World. buildWorld runs it straight through.
+ */
+export function* buildWorldSteps(levelDef) {
   const k = levelScale(levelDef);
   const A = k === 1 ? S : levelDef.authoredSize;
   const { T, state } = createSculptKit(levelDef, A);
-  levelDef.sculpt(T);
+  const sculpt = levelDef.sculpt;
+  if (sculpt.steps) {
+    let n = 0;
+    for (const _ of sculpt.steps(T)) yield Math.min(0.6, 0.003 * ++n);
+  } else sculpt(T);
+  yield 0.62;
   let { h, bodyMask } = state;
   const { bodies, noise } = state;
   let pathDefs = state.paths, labelDefs = state.labels;
@@ -62,10 +76,14 @@ export function buildWorld(levelDef) {
     if (adj) P.adjust = (x, y, hh, sl, c) => adj(x / k, y / k, hh, sl, c);
   }
   const { water, bodyOf } = resolveWater(h, bodyMask, bodies);
-  const { flowTo, acc } = computeFlow(h, water, bodyOf, bodies, noise);
+  yield 0.65;
+  const { flowTo, acc } = yield* computeFlowSteps(h, water, bodyOf, bodies, noise);
+  yield 0.72;
   let stream = buildStreams(acc, water, P.streamThreshold ?? 900);
   const slope = computeSlope(h, k);
-  const cover = assignCover({ h, slope, water, acc, noise, params: P, season: levelDef.season });
+  yield 0.73;
+  const cover = yield* assignCoverSteps({ h, slope, water, acc, noise, params: P, season: levelDef.season });
+  yield 0.84;
 
   // ---- paths ---------------------------------------------------------
   const pathCells = [];
@@ -113,6 +131,7 @@ export function buildWorld(levelDef) {
     }
   }
 
+  yield 0.86;
   // ---- helpers for placement ---------------------------------------
   const isPass = (i) => { const c = cover[i]; return c !== COVER.CRAG && c !== COVER.DEEP; };
   const isLand = (i) => { const c = cover[i]; return c !== COVER.CRAG && c !== COVER.DEEP && c !== COVER.SHALLOW; };
@@ -153,6 +172,7 @@ export function buildWorld(levelDef) {
     return best;
   }
 
+  yield 0.87;
   // ---- waterfalls ----------------------------------------------------
   const falls = findWaterfalls(h, stream, flowTo, water, acc, { minDrop: P.fallDrop ?? 24, spacing: 10, max: 10, minAcc: P.streamThreshold ?? 900 })
     .filter((f) => cover[f.y * S + f.x] !== COVER.CRAG);
@@ -245,6 +265,7 @@ export function buildWorld(levelDef) {
 
   const pois = [];
   for (const def of poiDefs) {
+    yield 0.9;
     const tx = clamp(Math.round(def.x), 0, S - 1), ty = clamp(Math.round(def.y), 0, S - 1);
     let idx = -1;
     const base = (x, y, i, sep) => isLand(i) && slope[i] < 0.8 && sepOk(x, y, sep);
@@ -311,6 +332,7 @@ export function buildWorld(levelDef) {
     pois.push({ ...def, gesture: def.gesture || GESTURES[def.type], x, y, elevation: +h[idx].toFixed(1) });
   }
 
+  yield 0.93;
   // ---- give burns a natural, meandering course; wide rivers become wadeable ----
   {
     const m = meanderStreams({ stream, flowTo, acc, water, cover, slope, falls, noise, riverThreshold: P.riverThreshold ?? 2400, crag: COVER.CRAG });
@@ -318,6 +340,7 @@ export function buildWorld(levelDef) {
     for (let i = 0; i < N; i++) if (m.river[i] && cover[i] !== COVER.PATH && cover[i] !== COVER.CRAG) cover[i] = COVER.SHALLOW;
   }
 
+  yield 0.95;
   // ---- gate (near a map edge, far enough in to be drawn whole) -------
   const gd = gateDef;
   const dW = gd.x, dE = S - 1 - gd.x, dN = gd.y, dS = S - 1 - gd.y;
@@ -331,9 +354,11 @@ export function buildWorld(levelDef) {
   if (gi < 0) throw new Error(`world ${levelDef.id}: cannot place gate`);
   const gate = { x: gi % S, y: (gi / S) | 0, chain: gd.chain.slice(), name: gd.name, side };
 
+  yield 0.97;
   // ---- connectivity guarantee ----------------------------------------
   const repairs = ensureConnected(cover, spawn, [...pois, gate], water);
 
+  yield 0.98;
   // ---- features --------------------------------------------------------
   let minH = Infinity, maxH = -Infinity;
   for (let i = 0; i < N; i++) { if (h[i] < minH) minH = h[i]; if (h[i] > maxH) maxH = h[i]; }
@@ -370,6 +395,9 @@ export function buildWorld(levelDef) {
  */
 const primed = new Map();
 export function primeWorld(levelDef, data) { primed.set(levelDef.id, data); }
+
+/** The World for plain data that came from a worker: the level definition and the accessors put back. */
+export function worldFromData(levelDef, data) { return withAccessors({ ...data, level: levelDef }); }
 
 function withAccessors(world) {
   const h = world.height, cover = world.cover;

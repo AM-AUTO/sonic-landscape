@@ -66,10 +66,10 @@ export default {
   },
   sections: {
     // the piano alone, close and dry, says the whole tune
-    wander: { pad: 0, bright: 0.3, theme: 'full', fx: { size: 3, delay: '3/8', fb: 0.3, crunch: 0 }, trim: -7.5 },
+    wander: { pad: 0, bright: 0.3, theme: 'full', fx: { size: 3, delay: '3/8', fb: 0.3, crunch: 0 }, trim: -5 },
     // bowed voices take the tune; the piano turns to figures; frost underfoot
     key1: { lead: 'theme2', pad: 0.55, bright: 0.3, bass: ['step'], drums: ['ticks'], fills: ['ticks'], comp: 'rip1', theme: 'full',
-      brk: { at: 6, bars: 2, every: 16, keep: ['theme'], after: { comp: 'rip2' } }, fx: { size: 9, delay: '3/8', fb: 0.42, crunch: 0.05 }, trim: -6 },
+      brk: { at: 4, bars: 4, every: 16, keep: ['theme'], after: { comp: 'rip2' } }, fx: { size: 9, delay: '3/8', fb: 0.42, crunch: 0.05 }, trim: -7.5 },
     // the thaw: glass piano, a broken beat, walking bass: the loudest this record gets
     key2: { lead: 'theme3', pad: 0.85, bright: 0.55, bass: ['walk'], drums: ['ice2', 'broke', 'ice2', 'broke2'], fills: ['fill1', 'fill2'], comp: 'rip2', counter: true, theme: 'full',
       swell: { at: 2, bars: 3, every: 16 }, fx: { size: 6, delay: '3/8', fb: 0.4, crunch: 0.15 }, trim: -3.5 },

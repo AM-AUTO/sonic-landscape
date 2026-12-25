@@ -1,11 +1,11 @@
 /**
  * screen 'record': the run played back over the whole sheet (see playback.js), and after VIII all eight sheets.
  */
-import { PAL, PAL_U32 as U } from './palette.js';
+import { PAL, PAL_U32 as U, PAL_RGB, PAL_NAMES } from './palette.js';
 import { SCREEN_W as SW, SCREEN_H as SH } from '../world/codes.js';
 import { drawText, measureText } from './font.js';
 import { put } from './pix.js';
-import { palettesFor } from './sheet.js';
+import { palettesFor, ROLE } from './sheet.js';
 import { numeralOf } from './album.js';
 import { createPlayback, normaliseRoute, thumbSheet, SIDE } from './playback.js';
 import { buildWorld } from '../world/terrain.js';
@@ -14,18 +14,65 @@ import { LEVELS } from '../world/levels/index.js';
 const NO_ROUTE = Object.freeze({ x: [], y: [], f: [], marks: [], cells: 0 });
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
+const LUMA = PAL_NAMES.map((name) => { const [r, g, b] = PAL_RGB[name]; return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255; });
+/** the darkest-enough palette colour nearest to `rgb`, no brighter than cap */
+function dimTo(rgb, cap) {
+  let best = 0, bd = Infinity;
+  for (let i = 0; i < PAL_NAMES.length; i++) {
+    if (LUMA[i] > cap) continue;
+    const c = PAL_RGB[PAL_NAMES[i]], d = (c[0] - rgb[0]) ** 2 + (c[1] - rgb[1]) ** 2 + (c[2] - rgb[2]) ** 2;
+    if (d < bd) { bd = d; best = i; }
+  }
+  return U[PAL_NAMES[best]];
+}
+const rgbOf = (u) => [u & 255, (u >>> 8) & 255, (u >>> 16) & 255];
+/** the glen's night print, held down: grounds dim, contours a faint tone over them, so the groove is the brightest line */
+export function quietOf(pal) {
+  const night = pal.night, q = Uint32Array.from(night);
+  const base = rgbOf(night[ROLE.BASE]);
+  for (let i = 0; i < q.length; i++) q[i] = dimTo(rgbOf(night[i]), 0.3);
+  for (const r of [ROLE.LINE, ROLE.IDX]) {
+    const c = rgbOf(night[r]);
+    q[r] = dimTo(base.map((v, k) => v + (c[k] - v) * 0.6), 0.45);
+  }
+  return q;
+}
+
 export function createRecordScreen({ R, ctx, fb, fbImg }) {
   const play = createPlayback();
   let single = null;            // { rec, key, route, thumb, pre, pal, f }
   const sheets = new Map();     // levelId -> { thumb, pal, look, world size }
-  let album = null, lastBuild = -1e9;
+  let album = null;
 
-  /** a small sheet of a level not currently loaded (world only, printed through its own palette) */
+  let worker = null;
+  const asked = new Set();
+  function startWorker() {
+    if (worker !== null) return worker;
+    try {
+      worker = new Worker(new URL('./thumbworker.js', import.meta.url), { type: 'module' });
+      worker.onmessage = (e) => {
+        const { key, thumb, size } = e.data, level = LEVELS.find((l) => l.id === key.split(':')[0]);
+        sheets.set(key, { thumb, pal: palettesFor(level.id), size, level });
+      };
+      worker.onerror = () => { worker = false; asked.clear(); };
+    } catch { worker = false; }
+    return worker;
+  }
+
+  /**
+   * A small sheet of a level, printed through its own palette. The loaded level is made here and now (cheap);
+   * any other is built in a worker so the screen never stalls, and null comes back until it arrives.
+   */
   function sheetOf(level, n) {
     const key = level.id + ':' + n;
     let s = sheets.get(key);
     if (s) return s;
-    const world = R.world && R.world.level && R.world.level.id === level.id ? R.world : buildWorld(level);
+    const here = R.world && R.world.level && R.world.level.id === level.id;
+    if (!here && startWorker()) {
+      if (!asked.has(key)) { asked.add(key); worker.postMessage({ key, id: level.id, n }); }
+      return null;
+    }
+    const world = here ? R.world : buildWorld(level);
     s = { thumb: thumbSheet(world, n), pal: palettesFor(level.id), size: world.size, level };
     sheets.set(key, s);
     return s;
@@ -34,8 +81,8 @@ export function createRecordScreen({ R, ctx, fb, fbImg }) {
   function prepareSingle(rec) {
     const route = normaliseRoute(rec);
     if (!route || !R.sheet) return null;
-    const thumb = thumbSheet(R.world, SIDE, R.sheet);
-    return { rec, key: R.world, n: route.x.length, route, thumb, pre: play.prepare(route, thumb, R.world.size, SIDE), pal: R.pal, f: 0 };
+    const thumb = R.thumb || thumbSheet(R.world, SIDE);
+    return { rec, key: R.world, n: route.x.length, route, thumb, pre: play.prepare(route, thumb, R.world.size, SIDE), pal: R.pal, f: 0, quiet: quietOf(R.pal) };
   }
 
   function blackout() {
@@ -59,7 +106,7 @@ export function createRecordScreen({ R, ctx, fb, fbImg }) {
     single.f = f;
     const done = u >= 0.999 ? 1 : 0;
     const ox = 2, oy = 2;
-    const [sx, sy] = play.drawSheet(fb, { thumb: single.thumb, pal: single.pal, pre: single.pre, route: single.route, f, ox, oy, t, done });
+    const [sx, sy] = play.drawSheet(fb, { thumb: single.thumb, pal: single.pal, quiet: single.quiet, pre: single.pre, route: single.route, f, ox, oy, t, done });
     if (!done) {
       const rot = r.sample && r.sample.rot && r.sample.rot.length >= 9 ? r.sample.rot : [1, 0, 0, 0, Math.cos(u * 90), -Math.sin(u * 90), 0, Math.sin(u * 90), Math.cos(u * 90)];
       play.stone(fb, sx, sy, rot, t);
@@ -104,13 +151,14 @@ export function createRecordScreen({ R, ctx, fb, fbImg }) {
     const n = 88, u = clamp01((ui.record && ui.record.u) || 0);
     if (!album || album.list !== list.map((e) => e.level.id).join()) album = { list: list.map((e) => e.level.id).join(), items: list.map((e) => ({ level: e.level, route: normaliseRoute(e.src), sheet: null, pre: null })) };
     const pos = u * list.length, now = Math.min(list.length - 1, pos | 0);
-    // one sheet is prepared per frame, the one about to play first
-    let want = album.items[now].sheet ? null : album.items[now];
-    if (!want && t - lastBuild > 0.25) want = album.items.find((it) => !it.sheet) || null;
-    if (want) {
-      lastBuild = t;
-      want.sheet = sheetOf(want.level, n);
-      if (want.route) want.pre = play.prepare(want.route, want.sheet.thumb, want.sheet.size, n);
+    // ask for every sheet at once; take at most one new one per frame, the one about to play first
+    for (const it of [album.items[now], ...album.items]) {
+      if (it.sheet) continue;
+      const sheet = sheetOf(it.level, n);
+      if (!sheet) continue;
+      it.sheet = sheet;
+      if (it.route) it.pre = play.prepare(it.route, sheet.thumb, sheet.size, n);
+      break;
     }
     blackout();
     const where = [];
@@ -136,10 +184,11 @@ export function createRecordScreen({ R, ctx, fb, fbImg }) {
   }
 
   /** a finished sheet at n px with its groove, for the select screen; returns false if there is nothing to show */
-  function sleeve(level, src, ox, oy, n, t) {
+  function sleeve(level, src, ox, oy, n, back) {
     const route = normaliseRoute(src);
     if (!route) return false;
     const s = sheetOf(level, n);
+    if (!s) return false;
     let pre = s.pre;
     if (!pre || s.src !== src) { pre = s.pre = play.prepare(route, s.thumb, s.size, n); s.src = src; s.img = null; }
     if (!s.img) {
@@ -150,7 +199,7 @@ export function createRecordScreen({ R, ctx, fb, fbImg }) {
       for (let y = 0; y < n; y++) u32.set(buf.subarray(y * SW, y * SW + n), y * n);
       g.putImageData(id, 0, 0);
     }
-    void t;
+    if (back) { ctx.fillStyle = PAL.ink; ctx.fillRect(...back); }      // only once there is a sheet to lay on it
     ctx.drawImage(s.img, ox, oy);
     return true;
   }

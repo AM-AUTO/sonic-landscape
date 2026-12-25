@@ -8,6 +8,7 @@
  *
  * Names marked * are invented descriptive Gaelic, to be checked.
  */
+import { slicedSculpt } from '../slices.js';
 const S0 = 384;
 // distance (cells) from the sea for every cell, filled during sculpt and read by cover.adjust (same build)
 let seaDist = null, islandNoise = null;
@@ -30,9 +31,10 @@ export default {
   elevation: { min: 0, max: 785 },
   season: { night: 0.55, dawn: 0.08, dusk: 0.09, startTime: 0.03, snowline: 610 },
 
-  sculpt(T) {
+  sculpt: slicedSculpt(function* (T) {
     const S = T.size, h = T.height, ss = T.util.smoothstep;
     const lin = (a, b, v) => ss((v - a) / (b - a));
+    yield;
     T.fill(60);
 
     // ---- the sea: open water west and north, the ring round Scarba, the Gulf, the Sound of Jura, Loch Tarbert.
@@ -40,35 +42,56 @@ export default {
     const sea = (o) => T.loch({ level: 0, depth: 4, sea: true, shallow: 0, ...o });
     // a ring round Scarba makes it an island; open water beyond it to the west and north
     const ring = [];
+    yield;
     for (let k = 0; k <= 48; k++) {
       const a = (k / 48) * Math.PI * 2;
       const r = 70 + 7 * Math.sin(2 * a + 0.7) + 5 * Math.sin(3 * a + 2.1) + 3.5 * Math.sin(5 * a + 1.3);   // an uneven coast, points and bays
       ring.push([80 + Math.cos(a) * r, 64 + Math.sin(a) * r * 0.94]);
     }
+    yield;
     sea({ points: ring, width: 26, wobble: 0.22 });
+    yield;
     sea({ x: 40, y: 78, rx: 8, ry: 5, angle: 0.4, wobble: 0.3 });     // Scarba's bays: west, north-east, south-east
+    yield;
     sea({ x: 104, y: 30, rx: 7, ry: 5, angle: -0.6, wobble: 0.3 });
+    yield;
     sea({ x: 114, y: 84, rx: 6, ry: 4, angle: 0.8, wobble: 0.3 });
+    yield;
     sea({ points: [[-36, 470], [-36, 200], [-36, -60]], width: 62, wobble: 0.05 });                          // far west
+    yield;
     sea({ points: [[-60, -42], [90, -46], [168, -26], [192, -34], [212, -48], [236, -36], [256, -10]], width: 56, wobble: 0.08 }); // north, the tip
+    yield;
     sea({ points: [[80, 156], [56, 210], [56, 262], [54, 312], [60, 380], [64, 460]], width: 60, wobble: 0.1 }); // west, off Jura
+    yield;
     sea({ points: [[152, -20], [156, 30], [150, 78], [132, 112], [100, 134]], width: 21, wobble: 0.16 });      // the Gulf
+    yield;
     sea({ points: [[268, -70], [326, 4], [372, 62], [420, 110], [470, 150]], width: 72, wobble: 0.08 });       // Sound of Jura
+    yield;
     sea({ points: [[405, 120], [430, 190], [440, 214]], width: 56, wobble: 0.08 });                             // Sound, down the east edge
     // bays: Bàgh Gleann nam Muc by the Gulf, Glengarrisdale, Shian Bay; and Loch Tarbert nearly cutting the island
+    yield;
     sea({ x: 176, y: 74, rx: 12, ry: 8, angle: 0.8, wobble: 0.3 });
+    yield;
     sea({ x: 136, y: 152, rx: 10, ry: 7, angle: 0.3, wobble: 0.3 });
+    yield;
     sea({ x: 122, y: 284, rx: 9, ry: 12, angle: 0.2, wobble: 0.3 });
+    yield;
     sea({ x: 296, y: 92, rx: 11, ry: 7, angle: 0.75, wobble: 0.3 });
+    yield;
     sea({ points: [[92, 262], [118, 256], [140, 244], [160, 252], [182, 250], [200, 238]], width: 8, wobble: 0.4 });                 // outer Loch Tarbert
+    yield;
     sea({ points: [[200, 238], [220, 244], [240, 232], [262, 242], [286, 228], [306, 240], [328, 230], [346, 240]], width: 4, wobble: 0.45 }); // the narrows
+    yield;
     sea({ x: 262, y: 238, rx: 10, ry: 6, angle: 0.3, wobble: 0.35 });   // the inner pools
+    yield;
     sea({ x: 318, y: 236, rx: 7, ry: 4.5, angle: -0.3, wobble: 0.35 });
 
     // ---- distance from the sea (chamfer), the frame for every coastal form
     const N = S * S, D = new Float32Array(N);
+    yield;
     for (let i = 0; i < N; i++) D[i] = h[i] < 0 ? 0 : 1e6;
     const R2 = Math.SQRT2;
+    yield;
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
       const i = y * S + x; let v = D[i];
       if (v === 0) continue;
@@ -76,6 +99,7 @@ export default {
       if (y > 0) { v = Math.min(v, D[i - S] + 1); if (x > 0) v = Math.min(v, D[i - S - 1] + R2); if (x < S - 1) v = Math.min(v, D[i - S + 1] + R2); }
       D[i] = v;
     }
+    yield;
     for (let y = S - 1; y >= 0; y--) for (let x = S - 1; x >= 0; x--) {
       const i = y * S + x; let v = D[i];
       if (v === 0) continue;
@@ -87,6 +111,7 @@ export default {
 
     // ---- land: shingle, two raised beaches (an old sea cliff behind the upper one on the west), then the island
     const nz = T.noise;
+    yield;
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
       const i = y * S + x;
       if (h[i] < 0) continue;
@@ -103,67 +128,114 @@ export default {
     }
     // the island's grain: low rough ridges running NE-SW, damped on the beaches
     const rough = (x, y) => lin(9, 30, D[y * S + x]);
-    T.addNoise({ scale: 70, amp: 40, octaves: 3, offset: 1, mask: rough });
-    T.addNoise({ scale: 26, amp: 16, octaves: 3, ridged: true, warp: 10, offset: 2, mask: rough });
+    yield;
+    yield* T.steps.addNoise({ scale: 70, amp: 40, octaves: 3, offset: 1, mask: rough });
+    yield;
+    yield* T.steps.addNoise({ scale: 26, amp: 16, octaves: 3, ridged: true, warp: 10, offset: 2, mask: rough });
 
     // north Jura: a spine of rough hills down the middle of the island
+    yield;
     T.ridge({ points: [[206, 54, 120], [224, 96, 210], [228, 140, 170], [214, 176, 90]], width: 26, sharpness: 0.6, jagged: 0.25, height: 160, meander: 6 });
-    T.dome({ x: 186, y: 110, rx: 30, ry: 22, angle: 0.9, height: 170, steep: 0.2, warp: 0.3 });          // Garrisdale's hill
-    T.dome({ x: 262, y: 186, rx: 30, ry: 26, angle: 0.7, height: 130, steep: 0.2, warp: 0.3 });          // east of the moss
+    yield;
+    yield* T.steps.dome({ x: 186, y: 110, rx: 30, ry: 22, angle: 0.9, height: 170, steep: 0.2, warp: 0.3 });          // Garrisdale's hill
+    yield;
+    yield* T.steps.dome({ x: 262, y: 186, rx: 30, ry: 26, angle: 0.7, height: 130, steep: 0.2, warp: 0.3 });          // east of the moss
     // Scarba: a lumpy dome with its top off to the north-west, and a steep cliffed face to the Gulf in the south
-    T.dome({ x: 80, y: 62, rx: 50, ry: 44, angle: 0.5, height: 250, steep: 0.15, warp: 0.4 });
-    T.dome({ x: 68, y: 48, rx: 24, ry: 18, angle: 0.7, height: 200, steep: 0.2, warp: 0.3 });
-    T.dome({ x: 86, y: 80, rx: 30, ry: 15, angle: 0.25, height: 150, steep: 1.4, warp: 0.25 });
-    T.addNoise({ scale: 16, amp: 22, octaves: 3, ridged: true, offset: 7, mask: (x, y) => Math.max(0, 1 - Math.hypot(x - 80, y - 62) / 48) });
+    yield;
+    yield* T.steps.dome({ x: 80, y: 62, rx: 50, ry: 44, angle: 0.5, height: 250, steep: 0.15, warp: 0.4 });
+    yield;
+    yield* T.steps.dome({ x: 68, y: 48, rx: 24, ry: 18, angle: 0.7, height: 200, steep: 0.2, warp: 0.3 });
+    yield;
+    yield* T.steps.dome({ x: 86, y: 80, rx: 30, ry: 15, angle: 0.25, height: 150, steep: 1.4, warp: 0.25 });
+    yield;
+    yield* T.steps.addNoise({ scale: 16, amp: 22, octaves: 3, ridged: true, offset: 7, mask: (x, y) => Math.max(0, 1 - Math.hypot(x - 80, y - 62) / 48) });
     // the moss: a broad wet hollow inland, held level
-    T.plateau({ x: 164, y: 192, rx: 46, ry: 34, angle: 0.4, height: 118, edge: 22, rough: 0.25, keepHigher: false });
+    yield;
+    yield* T.steps.plateau({ x: 164, y: 192, rx: 46, ry: 34, angle: 0.4, height: 118, edge: 22, rough: 0.25, keepHigher: false });
     // the Paps: three cones under scree, and Corra Bheinn to the north-east
-    T.dome({ x: 300, y: 300, rx: 62, ry: 54, angle: 0.75, height: 180, steep: 0.1, warp: 0.25 });        // their shared footing
-    T.dome({ x: 300, y: 292, radius: 30, height: 560, steep: 0.05, warp: 0.12 });                       // Beinn an Òir
-    T.dome({ x: 337, y: 262, radius: 28, height: 520, steep: 0.05, warp: 0.12 });                       // Beinn Shiantaidh
-    T.dome({ x: 266, y: 324, radius: 27, height: 500, steep: 0.05, warp: 0.12 });                       // Beinn a' Chaolais
-    T.dome({ x: 322, y: 176, radius: 20, height: 300, steep: 0.1, warp: 0.2 });                         // Corra Bheinn
+    yield;
+    yield* T.steps.dome({ x: 300, y: 300, rx: 62, ry: 54, angle: 0.75, height: 180, steep: 0.1, warp: 0.25 });        // their shared footing
+    yield;
+    yield* T.steps.dome({ x: 300, y: 292, radius: 30, height: 560, steep: 0.05, warp: 0.12 });                       // Beinn an Òir
+    yield;
+    yield* T.steps.dome({ x: 337, y: 262, radius: 28, height: 520, steep: 0.05, warp: 0.12 });                       // Beinn Shiantaidh
+    yield;
+    yield* T.steps.dome({ x: 266, y: 324, radius: 27, height: 500, steep: 0.05, warp: 0.12 });                       // Beinn a' Chaolais
+    yield;
+    yield* T.steps.dome({ x: 322, y: 176, radius: 20, height: 300, steep: 0.1, warp: 0.2 });                         // Corra Bheinn
     // Sgrìob na Caillich: her slide, boulder ridges running west off Beinn an Òir
+    yield;
     for (const off of [-4, 0, 4]) T.ridge({ points: [[272, 286 + off], [244, 280 + off * 1.3], [212, 278 + off * 1.6], [186, 282 + off * 2]], width: 2.2, height: 7, sharpness: 1.2, jagged: 0.5 });
     // a burn falling off the island's east side through the woods
+    yield;
     T.carveGlen({ points: [[262, 128], [286, 130], [304, 140]], width: 6, depth: 34, profile: 'V', wobble: 0.3 });
+    yield;
     T.smooth(1);
+    yield;
     T.fitMax(785, 520);
+    yield;
     T.peak({ x: 300, y: 292, height: 785, radius: 12, search: 8 });   // Beinn an Òir
+    yield;
     T.peak({ x: 337, y: 262, height: 757, radius: 12, search: 8 });   // Beinn Shiantaidh
+    yield;
     T.peak({ x: 266, y: 324, height: 734, radius: 12, search: 8 });   // Beinn a' Chaolais
+    yield;
     T.peak({ x: 68, y: 48, height: 449, radius: 12, search: 8 });    // Cruach Scarba
     // Uamh nan Calman: an old sea cliff with its cave, a headland behind the raised beach south of Shian Bay
-    T.dome({ x: 142, y: 302, rx: 14, ry: 20, angle: 0.15, height: 120, steep: 1.6, warp: 0.15 });
+    yield;
+    yield* T.steps.dome({ x: 142, y: 302, rx: 14, ry: 20, angle: 0.15, height: 120, steep: 1.6, warp: 0.15 });
 
     // lochs and the moss lochans
+    yield;
     T.loch({ x: 143, y: 186, rx: 6.5, ry: 4, angle: 0.5, level: 117.6, depth: 3, kind: 'lochan' });     // Loch Righ Mòr
+    yield;
     T.loch({ x: 318, y: 287, rx: 5, ry: 3.2, angle: 0.9, depth: 3, kind: 'lochan' });                   // Loch an t-Siob
     const keep = [...T.avoidAlong(track, 6), { x: 143, y: 186, r: 12 }, { x: 200, y: 230, r: 12 }];
-    T.lochans({ count: 46, area: { x0: 112, y0: 160, x1: 226, y1: 228 }, rmin: 1.4, rmax: 4.2, avoid: keep, depth: 1.5, prefer: 'low', tries: 8, aspect: 2 });
-    T.lochans({ count: 12, area: { x0: 180, y0: 90, x1: 250, y1: 150 }, rmin: 1.3, rmax: 3, avoid: keep, depth: 1.3, prefer: 'flat', tries: 6 });
+    yield;
+    yield* T.steps.lochans({ count: 46, area: { x0: 112, y0: 160, x1: 226, y1: 228 }, rmin: 1.4, rmax: 4.2, avoid: keep, depth: 1.5, prefer: 'low', tries: 8, aspect: 2 });
+    yield;
+    yield* T.steps.lochans({ count: 12, area: { x0: 180, y0: 90, x1: 250, y1: 150 }, rmin: 1.3, rmax: 3, avoid: keep, depth: 1.3, prefer: 'flat', tries: 6 });
+    yield;
     T.clampTo(0, 785);
 
+    yield;
     T.path(track);
+    yield;
     T.path([[236, 104], [210, 116], [184, 130], [160, 146], [150, 158]]);              // west over to Glengarrisdale
+    yield;
     T.path([[268, 160], [246, 196], [224, 220], [202, 230]]);                           // down to Cruib on Loch Tarbert
+    yield;
     T.path([[338, 338], [300, 340], [262, 344], [232, 330], [214, 300], [212, 282]]);   // under Beinn a' Chaolais to her slide
+    yield;
     T.path([[250, 132], [272, 130], [292, 136]]);                                       // to the east woods
 
+    yield;
     T.label(68, 48, 'Scarba', 'peak');
+    yield;
     T.label(150, 60, 'Coire Bhreacain', 'water');
+    yield;
     T.label(300, 292, 'Beinn an Òir', 'peak');
+    yield;
     T.label(337, 262, 'Beinn Shiantaidh', 'peak');
+    yield;
     T.label(266, 324, "Beinn a' Chaolais", 'peak');
+    yield;
     T.label(322, 176, 'Corra Bheinn', 'peak');
+    yield;
     T.label(364, 238, 'An Tairbeart', 'feature');
+    yield;
     T.label(250, 246, 'Loch Tarbert', 'water');
+    yield;
     T.label(143, 186, 'Loch Righ Mòr', 'water');
+    yield;
     T.label(170, 210, 'A\' Mhòinteach', 'feature');     // * the moss
+    yield;
     T.label(228, 276, 'Sgrìob na Caillich', 'feature');
+    yield;
     T.label(330, 70, 'Linne Dhiùra', 'water');
+    yield;
     T.label(312, 130, 'Coille an Ear', 'feature');        // * the east wood
-  },
+  }),
 
   cover: {
     treeline: 140, woodDensity: 0, woodSlope: 0.5, bogFlatness: 0.075, bogMax: 230, bogAmount: 0.62,

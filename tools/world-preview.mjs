@@ -157,5 +157,5 @@ for (const lv of LEVELS) {
   }
   legs.push(`gate:${walkLen(world, prev, world.gate)}`);
   console.log(`   legs ${legs.join('  ')}`);
-  for (const p of world.pois) console.log(`   - ${p.id.padEnd(14)} ${p.type.padEnd(9)} ${String(p.x).padStart(3)},${String(p.y).padStart(3)} ${String(p.elevation).padStart(6)}m  ${JSON.stringify(p.condition)}`);
+  for (const p of world.pois) console.log(`   - ${p.id.padEnd(14)} ${p.type.padEnd(9)} ${String(p.x).padStart(3)},${String(p.y).padStart(3)} ${String(p.elevation).padStart(6)}m `);
 }

@@ -13,6 +13,7 @@
  */
 import { COVER, MAP_SIZE as S, CELL_METERS } from './codes.js';
 import { WATER_SHALLOW, WATER_DEEP } from './hydro.js';
+import { runSync } from './slices.js';
 
 /**
  * Slope magnitude (rise/run) per cell via central differences. `k` multiplies it: an upsampled level
@@ -32,7 +33,11 @@ export function computeSlope(h, k = 1) {
   return slope;
 }
 
-export function assignCover({ h, slope, water, acc, noise, params, season = null }) {
+export function assignCover(input) {
+  return runSync(assignCoverSteps(input));
+}
+
+export function* assignCoverSteps({ h, slope, water, acc, noise, params, season = null }) {
   const N = S * S;
   const P = params || {};
   const treeline = P.treeline ?? 450;
@@ -70,6 +75,7 @@ export function assignCover({ h, slope, water, acc, noise, params, season = null
   const conc = new Float32Array(N); // mean of a ring at r=3 minus centre: >0 where the ground is concave
   const RX = [3, 2, 0, -2, -3, -2, 0, 2], RY = [0, 2, 3, 2, 0, -2, -3, -2];
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    if (x === 0 && (y & 31) === 31) yield;
     const i = y * S + x;
     let a = 0, c = 0;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
@@ -88,6 +94,7 @@ export function assignCover({ h, slope, water, acc, noise, params, season = null
   const gullyT = P.gullyT ?? 2.2;   // metres of concavity above which a steep cell is a gully, not cliff
   const crag = new Uint8Array(N);
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    if (x === 0 && (y & 31) === 31) yield;
     const i = y * S + x;
     if (water[i]) continue;
     const hh = h[i];
@@ -103,6 +110,7 @@ export function assignCover({ h, slope, water, acc, noise, params, season = null
     if (cragGap > 0 && nz(x * 0.09 + 21, y * 0.09 - 9) < (cragGap * 2 - 1) * 0.9) continue;
     crag[i] = 1;
   }
+  yield;
   // closing: bridge 1-cell breaks so ledges read as continuous bands (only on genuinely steep ground)
   {
     const dil = new Uint8Array(N);
@@ -116,6 +124,7 @@ export function assignCover({ h, slope, water, acc, noise, params, season = null
     }
     for (let i = 0; i < N; i++) crag[i] = dil[i];
   }
+  yield;
   // demote fragments smaller than 12 cells (8-connected components) to scree
   {
     const seen = new Uint8Array(N), stack = new Int32Array(N);
@@ -138,6 +147,7 @@ export function assignCover({ h, slope, water, acc, noise, params, season = null
     }
   }
 
+  yield;
   // scree aprons: ground with crag directly uphill of it (along the fall line), plus a thin rim
   const cd = new Uint8Array(N).fill(255);
   const q = new Int32Array(N);
@@ -153,6 +163,7 @@ export function assignCover({ h, slope, water, acc, noise, params, season = null
     if (y > 0 && cd[i - S] > d) { cd[i - S] = d; q[qt++] = i - S; }
     if (y < S - 1 && cd[i + S] > d) { cd[i + S] = d; q[qt++] = i + S; }
   }
+  yield;
   const apron = new Uint8Array(N); // distance (1..) to crag measured uphill, 0 = none
   for (let y = 1; y < S - 1; y++) for (let x = 1; x < S - 1; x++) {
     const i = y * S + x;
@@ -170,6 +181,7 @@ export function assignCover({ h, slope, water, acc, noise, params, season = null
 
   const gxk = 1 / (2 * CELL_METERS);
   for (let y = 0; y < S; y++) {
+    if ((y & 15) === 0) yield;
     for (let x = 0; x < S; x++) {
       const i = y * S + x;
       const w = water[i];
@@ -211,6 +223,7 @@ export function assignCover({ h, slope, water, acc, noise, params, season = null
       cover[i] = c;
     }
   }
+  yield;
   smoothSoft(cover, 2);
   return cover;
 }

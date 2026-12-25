@@ -42,7 +42,7 @@ window.bench = async ({ engine: which, mode = 'peak', level = 'cruachan', second
   if (diag) {
     if (diag.rwet !== undefined) engine.fx.reverb.setWet(diag.rwet, 0);
     if (diag.dwet !== undefined) engine.fx.delay.setWet(diag.dwet, 0);
-    if (diag.width !== undefined) engine.masterNodes.master.port.postMessage({ width: diag.width, govern: false });
+    if (diag.width !== undefined) engine.masterNodes.master.port.postMessage({ width: diag.width, govern: diag.govern !== false });
   }
   const solo = () => { if (diag && diag.only) for (const [n, c] of engine.channels) if (!diag.only.includes(n)) c.input.disconnect(); };
   solo();

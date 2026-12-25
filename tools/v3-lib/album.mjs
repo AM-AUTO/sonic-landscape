@@ -1,3 +1,8 @@
-// The album as docs/ALBUM.md states it (targets the analysis compares against).
-export const IDS = ['corryvreckan', 'cruachan', 'lyon', 'rannoch', 'cairngorm', 'coe', 'cuillin', 'nevis'];
-export const BPM = { corryvreckan: 80, cruachan: 120, lyon: 60, rannoch: 90, cairngorm: 60, coe: 160, cuillin: 120, nevis: 80 };
+// The album as the game defines it: ids and order from the levels, tempo from the tracks. Tools select levels by id.
+import { LEVELS } from '../../src/world/levels/index.js';
+import { TRACKS } from '../../src/audio/v3/tracks/index.js';
+
+export const IDS = LEVELS.map((l) => l.id);
+export const BPM = Object.fromEntries(IDS.map((id) => [id, TRACKS[id].bpm]));
+/** the album in two halves for two parallel processes (split by id, so a reorder does not move a track between halves) */
+export const HALVES = [['corryvreckan', 'cruachan', 'lyon', 'cuillin'], ['rannoch', 'cairngorm', 'coe', 'nevis']];

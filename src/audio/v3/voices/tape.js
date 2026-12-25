@@ -1,13 +1,15 @@
 /** The record itself: hiss and crackle bed, wow, and the needle lifting off at the end. Baked loops, native nodes. */
 import { TRIM, num } from './base.js';
 import { mulberry32 } from '../../../core/rng.js';
-import { svf, mode, burst, scaleTo } from './bake-util.js';
+import { svf, mode, burst, scaleTo, runGen, stepper } from './bake-util.js';
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 const cache = new Map();
 
 /** {hiss, top, crackle}: [left, right] pairs; lift: mono */
-export function bakeTape(sr, seed = 71) {
+export const bakeTape = (sr, seed = 71) => runGen(bakeTapeGen(sr, seed));
+/** the same bake as a generator that yields every few milliseconds of work */
+export function* bakeTapeGen(sr, seed = 71) {
   const r = mulberry32(seed);
   // two unrelated streams of hiss, one per side, and the same again above 7 kHz (its own control)
   const hiss = [], top = [];
@@ -16,6 +18,7 @@ export function bakeTape(sr, seed = 71) {
     const hp = svf(sr, 900, 0.6), lp = svf(sr, 5200, 0.7), lp2 = svf(sr, 5600, 0.7), t1 = svf(sr, 7200, 0.7), t2 = svf(sr, 7200, 0.7), t3 = svf(sr, 14000, 0.7);
     let drift = 1;
     for (let i = 0; i < h.length; i++) {
+      if ((i & 4095) === 4095) yield;
       if (i % 512 === 0) drift += (r() - 0.5) * 0.08 + (1 - drift) * 0.05;
       const w = r() * 2 - 1;
       h[i] = lp2(lp(hp(w).hp).lp).lp * drift * 0.4;
@@ -25,6 +28,7 @@ export function bakeTape(sr, seed = 71) {
   }
   const n = Math.round(sr * 7.9), crackle = [new Float32Array(n), new Float32Array(n)], one = new Float32Array(Math.round(sr * 0.05));
   for (let k = 0; k < 190; k++) {
+    if (k % 8 === 0) yield;
     const i0 = (r() * (n - sr * 0.05)) | 0, a = Math.pow(r(), 3), pan = (r() * 2 - 1) * 0.8;
     one.fill(0);
     burst(one, sr, r, 0, { fc: 900 + r() * 3600, q: 1 + r() * 2, amp: 0.15 + a * 1.4, decay: 0.0004 + r() * r() * 0.003 });
@@ -38,28 +42,49 @@ export function bakeTape(sr, seed = 71) {
     const i0 = Math.round(t * sr);
     for (let i = 0; i < one.length && i0 + i < n; i++) { crackle[0][i0 + i] += one[i]; crackle[1][i0 + i] += one[i]; }
   }
-  for (const c of crackle) for (let i = 0; i < n; i++) c[i] = Math.tanh(c[i]);
+  for (const c of crackle) for (let i = 0; i < n; i++) { if ((i & 16383) === 0) yield; c[i] = Math.tanh(c[i]); }
 
   // needle lift: the arm takes the weight, a scrape up out of the groove, the cue lever's clunk, a last soft thump
+  yield;
   const lift = new Float32Array(Math.round(sr * 1.4));
   burst(lift, sr, r, 0, { fc: 2600, q: 1.2, amp: 1.6, decay: 0.004 });
+  yield;
   mode(lift, sr, 0, 150, 0.9, 0.04, { sweepTo: 62, sweepT: 0.03 });
+  yield;
   const f = [700, 1100, 1700, 2500, 3400];
   f.forEach((fc, i) => burst(lift, sr, r, Math.round((0.012 + i * 0.022) * sr), { fc, q: 4, amp: 1.5 - i * 0.22, decay: 0.012, attack: 0.006 }));
+  yield;
   mode(lift, sr, Math.round(0.19 * sr), 96, 0.7, 0.07, { sweepTo: 58, sweepT: 0.05 });
+  yield;
   burst(lift, sr, r, Math.round(0.19 * sr), { fc: 420, q: 1, amp: 0.8, decay: 0.03 });
   burst(lift, sr, r, Math.round(0.33 * sr), { fc: 1900, q: 3, amp: 0.3, decay: 0.002 });
+  yield;
   scaleTo(lift, 0.8);
   return { hiss, top, crackle, lift };
 }
 
+const keyOf = (sr, seed) => `${sr}:${seed}`;
+/** the baked bed for a sample rate: from the cache, or baked here and now */
+export function tapeTables(sr, seed = 71) {
+  let b = cache.get(keyOf(sr, seed));
+  if (!b) { b = bakeTape(sr, seed); cache.set(keyOf(sr, seed), b); }
+  return b;
+}
+
 export class Tape {
+  /**
+   * Bake the bed ahead of need, a few milliseconds at a time: returns step(budgetMs = 4) → true when done. A later
+   * `new Tape` at this sample rate then costs next to nothing.
+   */
+  static warm(sr, { seed = 71 } = {}) {
+    const key = keyOf(sr, seed);
+    return cache.has(key) ? () => true : stepper(bakeTapeGen(sr, seed), (b) => cache.set(key, b));
+  }
   constructor(engine, { seed = 71 } = {}) {
     this.engine = engine; this.ctx = engine.ctx;
     const ctx = this.ctx, sr = ctx.sampleRate;
     this.channel = engine.channel('v3tape', { gain: 0.8, reverb: 0.04, delay: 0, grain: 0, duck: false });
-    let b = cache.get(sr);
-    if (!b) { b = bakeTape(sr, seed); cache.set(sr, b); }
+    const b = tapeTables(sr, seed);
     const buffer = (...d) => { const x = ctx.createBuffer(d.length, d[0].length, sr); d.forEach((c, i) => x.getChannelData(i).set(c)); return x; };
     this.out = new GainNode(ctx, { gain: TRIM.tape });
     this.out.connect(this.channel.input);

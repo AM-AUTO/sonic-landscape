@@ -10,6 +10,7 @@
  * is interpolated along the line. Lines are smoothed with Catmull-Rom splines.
  */
 import { MAP_SIZE } from './codes.js';
+import { runSync } from './slices.js';
 import { Rng } from '../core/rng.js';
 import { createNoise } from '../core/noise.js';
 
@@ -155,49 +156,7 @@ export function createSculptKit(levelDef, size = MAP_SIZE) {
 
     fill(v) { h.fill(v); },
 
-    /**
-     * Add noise. scale = wavelength in cells, amp in meters (zero-mean).
-     * ridged: use ridged multifractal (creases). warp: domain-warp amount in cells.
-     * mask: (x,y,h)=>0..1 or Float32Array(size*size).
-     */
-    addNoise({ scale = 32, amp = 10, octaves = 4, ridged = false, warp = 0, mask = null, lacunarity = 2, gain = 0.5, offset = 0 } = {}) {
-      const finest = scale / Math.pow(lacunarity, octaves - 1);
-      const step = warp > 0 ? 1 : clamp(Math.floor(finest / 4), 1, 4);
-      const inv = 1 / scale;
-      const o = offset * 13.7 + 100;
-      const sample = (x, y) => {
-        let sx = x, sy = y;
-        if (warp > 0) { const w = noise.warp(x, y, warp); sx = w.x; sy = w.y; }
-        const nx = sx * inv + o, ny = sy * inv + o;
-        return ridged
-          ? (noise.ridged(nx, ny, octaves, lacunarity, gain) * 2 - 1)
-          : noise.fbm(nx, ny, octaves, lacunarity, gain) * 1.6;
-      };
-      const isFn = typeof mask === 'function';
-      const apply = (x, y, v) => {
-        const i = y * S + x;
-        let w = 1;
-        if (mask) w = isFn ? mask(x, y, h[i]) : mask[i];
-        if (w > 0) h[i] += v * amp * w;
-      };
-      if (step === 1) {
-        for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) apply(x, y, sample(x, y));
-        return;
-      }
-      const G = Math.ceil((S - 1) / step) + 1;
-      const grid = new Float32Array(G * G);
-      for (let gy = 0; gy < G; gy++) for (let gx = 0; gx < G; gx++) grid[gy * G + gx] = sample(gx * step, gy * step);
-      for (let y = 0; y < S; y++) {
-        const fy = y / step, gy = Math.floor(fy), ty = fy - gy;
-        const gy1 = Math.min(G - 1, gy + 1);
-        for (let x = 0; x < S; x++) {
-          const fx = x / step, gx = Math.floor(fx), tx = fx - gx;
-          const gx1 = Math.min(G - 1, gx + 1);
-          const a = grid[gy * G + gx], b = grid[gy * G + gx1], c = grid[gy1 * G + gx], d = grid[gy1 * G + gx1];
-          apply(x, y, (a + (b - a) * tx) * (1 - ty) + (c + (d - c) * tx) * ty);
-        }
-      }
-    },
+    addNoise(o) { runSync(steps.addNoise(o)); },
 
     /**
      * Carve a glen along a polyline. width = half-width in cells (where the cut fades out).
@@ -249,45 +208,11 @@ export function createSculptKit(levelDef, size = MAP_SIZE) {
       }
     },
 
-    /** Dome / inselberg. steep 0 = smooth bell, 1+ = flat-topped steep-sided. rx/ry/angle for elongation. */
-    dome({ x, y, radius = 20, rx = null, ry = null, angle = 0, height = 100, steep = 0.3, warp = 0.25, jagged = 0 }) {
-      const a = rx ?? radius, b = ry ?? radius;
-      const R = Math.ceil(Math.max(a, b) * (1 + warp) + 2);
-      const ca = Math.cos(angle), sa = Math.sin(angle);
-      const ex = 1 / (1 + 2 * steep);
-      for (let yy = Math.max(0, Math.floor(y) - R); yy <= Math.min(S - 1, Math.floor(y) + R); yy++) {
-        for (let xx = Math.max(0, Math.floor(x) - R); xx <= Math.min(S - 1, Math.floor(x) + R); xx++) {
-          const dx = xx - x, dy = yy - y;
-          const u = dx * ca + dy * sa, v = -dx * sa + dy * ca;
-          let e = Math.hypot(u / a, v / b);
-          e *= 1 + warp * nz(xx, yy, 0.05) + (jagged ? jagged * 0.2 * nz(xx, yy, 0.1) : 0);
-          if (e >= 1) continue;
-          const p = Math.pow(smooth01(1 - e), ex);
-          let add = height * p;
-          if (jagged) add *= 1 + jagged * 0.35 * noise.ridged(xx * 0.11, yy * 0.11, 3) * p;
-          h[yy * S + xx] += add;
-        }
-      }
-    },
+    /** Dome / inselberg (see steps.dome). */
+    dome(o) { runSync(steps.dome(o)); },
 
-    /** Flat-topped high ground blending to `height` (absolute m) over `edge` cells. */
-    plateau({ x, y, rx = 40, ry = 40, angle = 0, height = 1000, edge = 12, rough = 0.18, keepHigher = true }) {
-      const R = Math.ceil(Math.max(rx, ry) * (1 + rough) + 2);
-      const ca = Math.cos(angle), sa = Math.sin(angle);
-      const inner = Math.max(0, 1 - edge / Math.min(rx, ry));
-      for (let yy = Math.max(0, Math.floor(y) - R); yy <= Math.min(S - 1, Math.floor(y) + R); yy++) {
-        for (let xx = Math.max(0, Math.floor(x) - R); xx <= Math.min(S - 1, Math.floor(x) + R); xx++) {
-          const dx = xx - x, dy = yy - y;
-          const u = dx * ca + dy * sa, v = -dx * sa + dy * ca;
-          let e = Math.hypot(u / rx, v / ry);
-          e *= 1 + rough * (0.7 * nz(xx, yy, 0.045) + 0.3 * nz(xx, yy, 0.13));
-          if (e >= 1) continue;
-          const w = 1 - smooth01((e - inner) / (1 - inner || 1));
-          const i = yy * S + xx;
-          if (height > h[i] || !keepHigher) h[i] += (height - h[i]) * w;
-        }
-      }
-    },
+    /** Flat-topped high ground (see steps.plateau). */
+    plateau(o) { runSync(steps.plateau(o)); },
 
     /** Bowl biting into a slope, open toward angle `open` (radians; 0 east, +PI/2 south). */
     corrie({ x, y, radius = 12, depth = 80, open = 0, floorSlope = 1.2 }) {
@@ -321,45 +246,8 @@ export function createSculptKit(levelDef, size = MAP_SIZE) {
      */
     loch(opts) { return makeBody(opts); },
 
-    /** Scatter many small water bodies (peaty lochans). Returns count placed. */
-    lochans({ count = 20, area = { x0: 0, y0: 0, x1: size - 1, y1: size - 1 }, rmin = 2, rmax = 6, avoid = [], depth = 1.4, spacing = 2, prefer = 'flat', tries = 8, aspect = 1.9, shallow = 2 }) {
-      let placed = 0;
-      const mine = [];
-      for (let n = 0; n < count; n++) {
-        let best = null, bestScore = Infinity;
-        for (let k = 0; k < tries; k++) {
-          const r = rmin + (rmax - rmin) * Math.pow(rng.float(), 1.8);
-          const cx = rng.range(area.x0, area.x1), cy = rng.range(area.y0, area.y1);
-          const asp = 1 + (aspect - 1) * rng.float();
-          const ra = r * Math.sqrt(asp), rb = r / Math.sqrt(asp);
-          const m = Math.ceil(ra * 1.3) + 4;
-          if (cx < m || cy < m || cx > S - 1 - m || cy > S - 1 - m) continue;
-          let bad = false;
-          for (const o of mine) if (Math.hypot(o.x - cx, o.y - cy) < o.r + ra + spacing) { bad = true; break; }
-          if (bad) continue;
-          for (const o of avoid) if (Math.hypot(o.x - cx, o.y - cy) < (o.r || 6) + ra) { bad = true; break; }
-          if (bad) continue;
-          // reject if it would overlap a previously declared body
-          const ix = Math.round(cx), iy = Math.round(cy), rr = Math.ceil(ra) + 2;
-          for (let yy = iy - rr; yy <= iy + rr && !bad; yy += 2) for (let xx = ix - rr; xx <= ix + rr; xx += 2) {
-            if (bodyMask[yy * S + xx]) { bad = true; break; }
-          }
-          if (bad) continue;
-          let mn = Infinity, mx = -Infinity;
-          for (let a = 0; a < 8; a++) {
-            const hh = heightAt(cx + Math.cos(a * 0.785) * ra, cy + Math.sin(a * 0.785) * ra);
-            if (hh < mn) mn = hh; if (hh > mx) mx = hh;
-          }
-          const score = prefer === 'low' ? mn + (mx - mn) * 0.3 : mx - mn;
-          if (score < bestScore) { bestScore = score; best = { cx, cy, r, ra, rb, angle: rng.range(0, Math.PI), mn }; }
-        }
-        if (!best) continue;
-        mine.push({ x: best.cx, y: best.cy, r: best.ra });
-        makeBody({ x: best.cx, y: best.cy, rx: best.ra, ry: best.rb, angle: best.angle, level: best.mn - 0.3, depth, kind: 'lochan', shore: 2, shallow, wobble: 0.3 });
-        placed++;
-      }
-      return placed;
-    },
+    /** Scatter many small water bodies (see steps.lochans). Returns count placed. */
+    lochans(o) { return runSync(steps.lochans(o)); },
 
     /** Sandstone-style steps: quantise heights into treads and risers. */
     terrace({ step = 60, strength = 0.8, sharp = 0.4, mask = null }) {
@@ -436,6 +324,143 @@ export function createSculptKit(levelDef, size = MAP_SIZE) {
       for (let i = 0; i < h.length; i++) h[i] = h[i] < min ? min : h[i] > max ? max : h[i];
     },
   };
+
+  /** The ops that can cost a frame or more, written so a sliced build can breathe inside them: `yield* T.steps.dome(...)`. */
+  const steps = {
+    /**
+     * Add noise. scale = wavelength in cells, amp in meters (zero-mean).
+     * ridged: use ridged multifractal (creases). warp: domain-warp amount in cells.
+     * mask: (x,y,h)=>0..1 or Float32Array(size*size).
+     */
+    *addNoise({ scale = 32, amp = 10, octaves = 4, ridged = false, warp = 0, mask = null, lacunarity = 2, gain = 0.5, offset = 0 } = {}) {
+      const finest = scale / Math.pow(lacunarity, octaves - 1);
+      const step = warp > 0 ? 1 : clamp(Math.floor(finest / 4), 1, 4);
+      const inv = 1 / scale;
+      const o = offset * 13.7 + 100;
+      const sample = (x, y) => {
+        let sx = x, sy = y;
+        if (warp > 0) { const w = noise.warp(x, y, warp); sx = w.x; sy = w.y; }
+        const nx = sx * inv + o, ny = sy * inv + o;
+        return ridged
+          ? (noise.ridged(nx, ny, octaves, lacunarity, gain) * 2 - 1)
+          : noise.fbm(nx, ny, octaves, lacunarity, gain) * 1.6;
+      };
+      const isFn = typeof mask === 'function';
+      const apply = (x, y, v) => {
+        const i = y * S + x;
+        let w = 1;
+        if (mask) w = isFn ? mask(x, y, h[i]) : mask[i];
+        if (w > 0) h[i] += v * amp * w;
+      };
+      if (step === 1) {
+        for (let y = 0; y < S; y++) {
+          if ((y & 15) === 15) yield;
+          for (let x = 0; x < S; x++) apply(x, y, sample(x, y));
+        }
+        return;
+      }
+      const G = Math.ceil((S - 1) / step) + 1;
+      const grid = new Float32Array(G * G);
+      for (let gy = 0; gy < G; gy++) {
+        if ((gy & 15) === 15) yield;
+        for (let gx = 0; gx < G; gx++) grid[gy * G + gx] = sample(gx * step, gy * step);
+      }
+      for (let y = 0; y < S; y++) {
+        if ((y & 31) === 31) yield;
+        const fy = y / step, gy = Math.floor(fy), ty = fy - gy;
+        const gy1 = Math.min(G - 1, gy + 1);
+        for (let x = 0; x < S; x++) {
+          const fx = x / step, gx = Math.floor(fx), tx = fx - gx;
+          const gx1 = Math.min(G - 1, gx + 1);
+          const a = grid[gy * G + gx], b = grid[gy * G + gx1], c = grid[gy1 * G + gx], d = grid[gy1 * G + gx1];
+          apply(x, y, (a + (b - a) * tx) * (1 - ty) + (c + (d - c) * tx) * ty);
+        }
+      }
+    },
+
+    /** Dome / inselberg. steep 0 = smooth bell, 1+ = flat-topped steep-sided. rx/ry/angle for elongation. */
+    *dome({ x, y, radius = 20, rx = null, ry = null, angle = 0, height = 100, steep = 0.3, warp = 0.25, jagged = 0 }) {
+      const a = rx ?? radius, b = ry ?? radius;
+      const R = Math.ceil(Math.max(a, b) * (1 + warp) + 2);
+      const ca = Math.cos(angle), sa = Math.sin(angle);
+      const ex = 1 / (1 + 2 * steep);
+      for (let yy = Math.max(0, Math.floor(y) - R); yy <= Math.min(S - 1, Math.floor(y) + R); yy++) {
+        if ((yy & 15) === 15) yield;
+        for (let xx = Math.max(0, Math.floor(x) - R); xx <= Math.min(S - 1, Math.floor(x) + R); xx++) {
+          const dx = xx - x, dy = yy - y;
+          const u = dx * ca + dy * sa, v = -dx * sa + dy * ca;
+          let e = Math.hypot(u / a, v / b);
+          e *= 1 + warp * nz(xx, yy, 0.05) + (jagged ? jagged * 0.2 * nz(xx, yy, 0.1) : 0);
+          if (e >= 1) continue;
+          const p = Math.pow(smooth01(1 - e), ex);
+          let add = height * p;
+          if (jagged) add *= 1 + jagged * 0.35 * noise.ridged(xx * 0.11, yy * 0.11, 3) * p;
+          h[yy * S + xx] += add;
+        }
+      }
+    },
+
+    /** Flat-topped high ground blending to `height` (absolute m) over `edge` cells. */
+    *plateau({ x, y, rx = 40, ry = 40, angle = 0, height = 1000, edge = 12, rough = 0.18, keepHigher = true }) {
+      const R = Math.ceil(Math.max(rx, ry) * (1 + rough) + 2);
+      const ca = Math.cos(angle), sa = Math.sin(angle);
+      const inner = Math.max(0, 1 - edge / Math.min(rx, ry));
+      for (let yy = Math.max(0, Math.floor(y) - R); yy <= Math.min(S - 1, Math.floor(y) + R); yy++) {
+        if ((yy & 15) === 15) yield;
+        for (let xx = Math.max(0, Math.floor(x) - R); xx <= Math.min(S - 1, Math.floor(x) + R); xx++) {
+          const dx = xx - x, dy = yy - y;
+          const u = dx * ca + dy * sa, v = -dx * sa + dy * ca;
+          let e = Math.hypot(u / rx, v / ry);
+          e *= 1 + rough * (0.7 * nz(xx, yy, 0.045) + 0.3 * nz(xx, yy, 0.13));
+          if (e >= 1) continue;
+          const w = 1 - smooth01((e - inner) / (1 - inner || 1));
+          const i = yy * S + xx;
+          if (height > h[i] || !keepHigher) h[i] += (height - h[i]) * w;
+        }
+      }
+    },
+    /** Scatter many small water bodies (peaty lochans). Returns count placed. */
+    *lochans({ count = 20, area = { x0: 0, y0: 0, x1: size - 1, y1: size - 1 }, rmin = 2, rmax = 6, avoid = [], depth = 1.4, spacing = 2, prefer = 'flat', tries = 8, aspect = 1.9, shallow = 2 }) {
+      let placed = 0;
+      const mine = [];
+      for (let n = 0; n < count; n++) {
+        if ((n & 15) === 15) yield;
+        let best = null, bestScore = Infinity;
+        for (let k = 0; k < tries; k++) {
+          const r = rmin + (rmax - rmin) * Math.pow(rng.float(), 1.8);
+          const cx = rng.range(area.x0, area.x1), cy = rng.range(area.y0, area.y1);
+          const asp = 1 + (aspect - 1) * rng.float();
+          const ra = r * Math.sqrt(asp), rb = r / Math.sqrt(asp);
+          const m = Math.ceil(ra * 1.3) + 4;
+          if (cx < m || cy < m || cx > S - 1 - m || cy > S - 1 - m) continue;
+          let bad = false;
+          for (const o of mine) if (Math.hypot(o.x - cx, o.y - cy) < o.r + ra + spacing) { bad = true; break; }
+          if (bad) continue;
+          for (const o of avoid) if (Math.hypot(o.x - cx, o.y - cy) < (o.r || 6) + ra) { bad = true; break; }
+          if (bad) continue;
+          // reject if it would overlap a previously declared body
+          const ix = Math.round(cx), iy = Math.round(cy), rr = Math.ceil(ra) + 2;
+          for (let yy = iy - rr; yy <= iy + rr && !bad; yy += 2) for (let xx = ix - rr; xx <= ix + rr; xx += 2) {
+            if (bodyMask[yy * S + xx]) { bad = true; break; }
+          }
+          if (bad) continue;
+          let mn = Infinity, mx = -Infinity;
+          for (let a = 0; a < 8; a++) {
+            const hh = heightAt(cx + Math.cos(a * 0.785) * ra, cy + Math.sin(a * 0.785) * ra);
+            if (hh < mn) mn = hh; if (hh > mx) mx = hh;
+          }
+          const score = prefer === 'low' ? mn + (mx - mn) * 0.3 : mx - mn;
+          if (score < bestScore) { bestScore = score; best = { cx, cy, r, ra, rb, angle: rng.range(0, Math.PI), mn }; }
+        }
+        if (!best) continue;
+        mine.push({ x: best.cx, y: best.cy, r: best.ra });
+        makeBody({ x: best.cx, y: best.cy, rx: best.ra, ry: best.rb, angle: best.angle, level: best.mn - 0.3, depth, kind: 'lochan', shore: 2, shallow, wobble: 0.3 });
+        placed++;
+      }
+      return placed;
+    },
+  };
+  T.steps = steps;
 
   /** Shared implementation for loch / lochan. */
   function makeBody(o) {

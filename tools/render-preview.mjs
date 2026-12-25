@@ -88,9 +88,9 @@ if (PROOF) {
   const base = { heading: 0.4, speed: 3.2, at: poiTypes.includes('cairn') ? 'cairn' : poiTypes[0], dx: 5, dy: 4, know: 'demo', chainLit: 1, trail: 'walk' };
   const chain0 = await page.evaluate(() => window.P.world().gate.chain[0]);
   save('proof-hud-rannoch-day', await frame({ state: { ...base, tod: 0.3, resonance: [chain0] }, ui: {} }));
-  save('proof-hud-rannoch-dusk', await frame({ state: { ...base, tod: 0.62, resonance: [chain0], resting: true, speed: 0 }, ui: {} }));
+  save('proof-hud-rannoch-dusk', await frame({ state: { ...base, tod: 0.62, resonance: [chain0], speed: 0 }, ui: {} }));
   save('proof-hud-rannoch-day-crop', await cropShot({ state: { ...base, tod: 0.3, resonance: [chain0] }, ui: {} }, 0, 176, 384, 40, 3));
-  save('proof-hud-rannoch-dusk-crop', await cropShot({ state: { ...base, tod: 0.62, resonance: [chain0], resting: true, speed: 0 }, ui: {} }, 0, 176, 384, 40, 3));
+  save('proof-hud-rannoch-dusk-crop', await cropShot({ state: { ...base, tod: 0.62, resonance: [chain0], speed: 0 }, ui: {} }, 0, 176, 384, 40, 3));
   const pr0 = await page.evaluate(() => window.P.paletteReport());
   console.log(`palette audit: ${pr0.bad === 0 ? 'OK' : 'FAIL'}  off-palette frames: ${pr0.bad}`);
   await browser.close(); await srv.close();
@@ -170,7 +170,7 @@ for (const w of worlds) {
   save(`${key}-play-wade`, await frame({ state: { ...base, tod: 0.3, at: has('lochan') ? 'lochan' : poiTypes[0], dx: 0, dy: 0, speed: 2, heading: 0.2, onCover: 'SHALLOW' } }));
   save(`${key}-play-slide`, await frame({ state: { ...base, tod: 0.3, at: has('crag') ? 'crag' : poiTypes[0], dx: 0, dy: 0, speed: 5, heading: 1.2, onCover: 'SCREE', sliding: true } }));
   save(`${key}-play-gateopen`, await frame({ state: { ...base, tod: 0.35, pos: await page.evaluate(() => ({ x: window.P.world().gate.x, y: window.P.world().gate.y - 14 })), gateOpen: true, chainLit: 3, heading: 1.57, discovered: ['lochan', 'cairn', 'summit'] }, advance: 0.2 }));
-  save(`${key}-play-resting`, await frame({ state: { ...base, tod: 0.3, at: has('bothy') ? 'bothy' : poiTypes[0], dx: 6, dy: 3, speed: 0, resting: true }, ui: {} }));
+  save(`${key}-play-resting`, await frame({ state: { ...base, tod: 0.3, at: has('bothy') ? 'bothy' : poiTypes[0], dx: 6, dy: 3, speed: 0 }, ui: {} }));
   save(`${key}-play-touch`, await frame({ state: { ...base, tod: 0.3, at: has('cairn') ? 'cairn' : poiTypes[0], dx: 7, dy: 3, speed: 3, proximity: ['cairn'] }, ui: {}, touch: 'active' }));
   save(`${key}-play-touch-idle`, await frame({ state: { ...base, tod: 0.3, speed: 0 }, ui: {}, touch: 'idle' }));
   save(`${key}-map`, await frame({ state: { ...base, tod: 0.3, ...sp, chainLit: 1, discovered: ['lochan', 'cairn', 'trig', 'summit', 'bothy'] }, ui: { screen: 'map', time: 3 } }));

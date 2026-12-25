@@ -17,7 +17,8 @@ import { hash2, hash2f } from '../core/rng.js';
 import { drawText, measureText } from './font.js';
 import { artCanvas, symbolArt, MAP_SYMBOLS, TREE_ART, TUFT_ART } from './sprites.js';
 import { lookOf } from './look.js';
-import { sigFills, sigGround, sigLines, sigLabels, sigVeil, gabbroAt, hiddenAt } from './mapsig.js';
+import { drain } from './slice.js';
+import { sigFillsSteps, sigGroundSteps, sigLines, sigLabels, sigVeil, gabbroAt, hiddenAt } from './mapsig.js';
 
 export const LVL_OFF = 200;
 // label haloes and knock-outs take the sheet's own ground colour (set per bake; PAL.paper without a look)
@@ -35,7 +36,8 @@ const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Da
 
 // ------------------------------------------------------------ interpolation
 /** Catmull-Rom bicubic upsample of an N x N field by integer factor P (sample i sits at pixel i*P). */
-export function upsampleCubic(src, N, P) {
+export function upsampleCubic(src, N, P) { return drain(upsampleCubicSteps(src, N, P)); }
+function* upsampleCubicSteps(src, N, P) {
   const W = N * P;
   const i0 = new Int16Array(W);
   const w = new Float32Array(W * 4);
@@ -50,6 +52,7 @@ export function upsampleCubic(src, N, P) {
   const cl = (v) => (v < 0 ? 0 : v > N - 1 ? N - 1 : v);
   const tmp = new Float32Array(N * W);
   for (let r = 0; r < N; r++) {
+    if ((r & 15) === 15) yield;
     const ro = r * N;
     for (let X = 0; X < W; X++) {
       const b = i0[X], k = X * 4;
@@ -60,6 +63,7 @@ export function upsampleCubic(src, N, P) {
   let lo = Infinity, hi = -Infinity;
   for (let i = 0; i < src.length; i++) { if (src[i] < lo) lo = src[i]; if (src[i] > hi) hi = src[i]; }
   for (let Y = 0; Y < W; Y++) {
+    if ((Y & 63) === 63) yield;
     const b = i0[Y], k = Y * 4;
     const r0 = cl(b - 1) * W, r1 = cl(b) * W, r2 = cl(b + 1) * W, r3 = cl(b + 2) * W;
     const a0 = w[k], a1 = w[k + 1], a2 = w[k + 2], a3 = w[k + 3];
@@ -96,7 +100,7 @@ function makeWarp(W, seed) {
 const isWaterCode = (c) => c === COVER.SHALLOW || c === COVER.DEEP;
 
 /** Per-pixel cover class with rounded + wobbled region edges. */
-function classify(world, W, warp) {
+function* classifySteps(world, W, warp) {
   const N = world.size, P = CELL_PX;
   const base = new Uint8Array(N * N);
   for (let i = 0; i < base.length; i++) base[i] = world.cover[i] === COVER.PATH ? COVER.MOOR : world.cover[i];
@@ -114,6 +118,7 @@ function classify(world, W, warp) {
     uni[j * N + i] = same;
   }
   for (let Y = 0; Y < W; Y++) {
+    if ((Y & 31) === 31) yield;
     const cj = (Y / P) | 0;
     for (let X = 0; X < W; X++) {
       const ci = (X / P) | 0;
@@ -209,13 +214,15 @@ function smoothPath(pts) {
  * Cast shadows of a low sun, per cell (0 lit .. 1 in shadow). Marches each cell towards the sun (lx, ly: unit
  * vector in map cells, y south) and darkens it where the ground ahead rises above the ray at elevation tanEl.
  */
-export function castShadows(world, lx, ly, tanEl, maxSteps = 110) {
+export function castShadows(world, lx, ly, tanEl, maxSteps = 110) { return drain(castShadowsSteps(world, lx, ly, tanEl, maxSteps)); }
+function* castShadowsSteps(world, lx, ly, tanEl, maxSteps = 110) {
   const N = world.size, h = world.height;
   const out = new Float32Array(N * N);
   const rise = tanEl * (world.cellMeters || CELL_METERS);
   const maxH = world.maxH;
   const N1 = N - 1;
   for (let y = 0; y < N; y++) {
+    if ((y & 7) === 7) yield;
     for (let x = 0; x < N; x++) {
       const h0 = h[y * N + x];
       let s = 0, k = 1;
@@ -242,7 +249,7 @@ export function castShadows(world, lx, ly, tanEl, maxSteps = 110) {
  * A low sun gives hard-edged, long relief and cast shadows; a high one soft modelling. Same pixel roles as the
  * legacy pass (paper / shade dither, wood, snow, bog, rock, crag, water) with the print's own tones.
  */
-function reliefPass(world, look, H, cls, buf, grad, W, P, C, BY) {
+function* reliefPassSteps(world, look, H, cls, buf, grad, W, P, C, BY) {
   const L = look.light;
   const az = (L.az * Math.PI) / 180, el = (L.el * Math.PI) / 180;
   const lx = Math.sin(az), ly = -Math.cos(az);                    // towards the sun, map axes (y south)
@@ -251,11 +258,12 @@ function reliefPass(world, look, H, cls, buf, grad, W, P, C, BY) {
   const str = L.strength;
   const hard = Math.min(1, Math.max(0, (24 - L.el) / 16));        // 0 above ~24 degrees, 1 below ~8
   const N = world.size, N1 = N - 1;
-  const cast = L.el < 30 && str > 0 ? castShadows(world, lx, ly, tanEl) : null;
+  const cast = L.el < 30 && str > 0 ? yield* castShadowsSteps(world, lx, ly, tanEl) : null;
   const span = Math.max(1, world.maxH - world.minH), invSpan = 1 / span;
   const sh0 = 4.5 * kEl, li0 = 6 * kEl;
   const rel = look.print.relief != null ? look.print.relief : 1;
   for (let Y = 0; Y < W; Y++) {
+    if ((Y & 31) === 31) yield;
     const yu = Y > 0 ? -W : 0, yd = Y < W - 1 ? W : 0;
     const fy = Math.min(N1, Math.max(0, Y / P - 0.5)), iy = fy | 0, ay = fy - iy, iy1 = iy < N1 ? N : 0;
     for (let X = 0; X < W; X++) {
@@ -299,7 +307,14 @@ function reliefPass(world, look, H, cls, buf, grad, W, P, C, BY) {
 }
 
 // ----------------------------------------------------------------- the bake
-export function bakeMap(world, opts = {}) {
+export function bakeMap(world, opts = {}) { return drain(bakeMapSteps(world, opts)); }
+
+/**
+ * The bake as a generator: the sync bake drains it, a sliced one (renderer.prepareWorld) steps it. It yields often,
+ * with a number (0..1, how far through) at the stage boundaries. All state is local, except HALO, which is re-set
+ * after every point where another bake could have run.
+ */
+export function* bakeMapSteps(world, opts = {}) {
   const t0 = nowMs();
   const prof = []; let tl = t0; const mark = (n) => { const t = nowMs(); prof.push(n + ':' + Math.round(t - tl)); tl = t; };
   const N = world.size, P = CELL_PX, W = N * P;
@@ -310,9 +325,11 @@ export function bakeMap(world, opts = {}) {
   const sig = look.sig;
   HALO = PAL[look.print.base];
 
-  const H = upsampleCubic(world.height, N, P); mark('cubic');
+  const H = yield* upsampleCubicSteps(world.height, N, P); mark('cubic');
+  yield 0.08;
   const warp = makeWarp(W, seed);
-  const cls = classify(world, W, warp); mark('classify');
+  const cls = yield* classifySteps(world, W, warp); mark('classify');
+  yield 0.16;
   const buf = new Uint32Array(W * W);
 
   const C = {
@@ -340,7 +357,7 @@ export function bakeMap(world, opts = {}) {
   // ---- pass 1: base fills + relief --------------------------------------
   const grad = new Float32Array(W * W);              // metres per pixel magnitude
   const invSpan = 1 / span;
-  if (!look.legacyRelief) reliefPass(world, look, H, cls, buf, grad, W, P, C, BY);
+  if (!look.legacyRelief) yield* reliefPassSteps(world, look, H, cls, buf, grad, W, P, C, BY);
   else for (let Y = 0; Y < W; Y++) {
     const yu = Y > 0 ? -W : 0, yd = Y < W - 1 ? W : 0;
     for (let X = 0; X < W; X++) {
@@ -377,6 +394,7 @@ export function bakeMap(world, opts = {}) {
   }
 
   mark('prev');
+  yield 0.34;
   // ---- pass 2: shorelines, wood edges, snow edges ------------------------
   const nb = (idx, X, Y, fn) => {
     if (X > 0 && fn(cls[idx - 1])) return true;
@@ -390,6 +408,7 @@ export function bakeMap(world, opts = {}) {
   const notSnow = (c) => c !== COVER.SNOW;
   const notBog = (c) => c !== COVER.BOG;
   for (let Y = 0; Y < W; Y++) {
+    if ((Y & 31) === 0) yield;
     for (let X = 0; X < W; X++) {
       const idx = Y * W + X, c = cls[idx];
       if (isWaterCode(c)) {
@@ -408,13 +427,15 @@ export function bakeMap(world, opts = {}) {
     world, look, raw: look.raw, buf, cls, H, grad, W, P, seed, C, BY, warp, smoothPath, snowMask: null,
     gridStep: GRID_CELLS * P, occ: null, free: null,
   } : null;
-  if (S) { sigFills(S); mark('sigFills'); }
+  if (S) { yield* sigFillsSteps(S); mark('sigFills'); }
+  yield 0.46;
   const pineCells = S && S.pineCells;
 
   mark('prev');
   // ---- pass 3: ground detail (trees, tufts, scree, rock) -----------------
   // conifers on a jittered 6px lattice
   for (let ty = 0; ty < W; ty += 7) {
+    if ((ty % 112) === 0) yield;
     for (let tx = 0; tx < W; tx += 7) {
       const h1 = hash2(tx, ty, seed + 3);
       if ((h1 & 15) < 3) continue;
@@ -427,6 +448,7 @@ export function bakeMap(world, opts = {}) {
   }
   // marsh: sparse blue tufts on plain paper, jittered 8px lattice
   for (let ty = 0; ty < W; ty += 8) {
+    if ((ty % 128) === 0) yield;
     for (let tx = 0; tx < W; tx += 8) {
       const h1 = hash2(tx, ty, seed + 5);
       if ((h1 & 7) < 3) continue;
@@ -438,6 +460,7 @@ export function bakeMap(world, opts = {}) {
   }
   // scree stipple + rock cracks
   for (let Y = 0; Y < W; Y++) {
+    if ((Y & 31) === 0) yield;
     for (let X = 0; X < W; X++) {
       const idx = Y * W + X, c = cls[idx];
       if (c === COVER.SCREE) {
@@ -456,7 +479,8 @@ export function bakeMap(world, opts = {}) {
       }
     }
   }
-  if (S) { sigGround(S); mark('sigGround'); }
+  if (S) { yield* sigGroundSteps(S); mark('sigGround'); }
+  yield 0.58;
 
   mark('prev');
   // ---- pass 4: contours --------------------------------------------------
@@ -464,11 +488,12 @@ export function bakeMap(world, opts = {}) {
   const blueSnow = sig.has('blueContoursOnSnow');
   const cIdxSnow = blueSnow ? U.steel : C.waterDeep, cMinSnow = blueSnow ? U.paleblue : C.grid;
   const B = new Int16Array(W * W);
-  for (let i = 0; i < B.length; i++) B[i] = Math.floor(H[i] / interval);
+  for (let i = 0; i < B.length; i++) { if ((i & 0x3ffff) === 0x3ffff) yield; B[i] = Math.floor(H[i] / interval); }
   const lvl = new Int16Array(W * W);
   const lvlKind = new Uint8Array(W * W);
   const thin = interval / 2.2;                       // metres/px above which minor lines would fuse
   for (let Y = 0; Y < W; Y++) {
+    if ((Y & 31) === 0) yield;
     for (let X = 0; X < W; X++) {
       const idx = Y * W + X, b = B[idx];
       let hi = b, lo = b;
@@ -493,6 +518,7 @@ export function bakeMap(world, opts = {}) {
   mark('prev');
   // ---- pass 5: crag hatching ---------------------------------------------
   for (let ty = 0; ty < W; ty += 3) {
+    if ((ty % 48) === 0) yield;
     for (let tx = 0; tx < W; tx += 3) {
       const h1 = hash2(tx, ty, seed + 21);
       const X = tx + (h1 % 3), Y = ty + ((h1 >>> 5) % 3);
@@ -515,6 +541,7 @@ export function bakeMap(world, opts = {}) {
   if (gabbro) {
     // heavy rock drawing: a second, longer hatch over the crags of the gabbro, in ink and char
     for (let ty = 1; ty < W; ty += 2) {
+      if ((ty & 31) === 1) yield;
       for (let tx = 1; tx < W; tx += 2) {
         const h1 = hash2(tx, ty, seed + 23);
         if ((h1 >>> 24) % 3 === 0) continue;
@@ -538,6 +565,7 @@ export function bakeMap(world, opts = {}) {
   }
   // crag top edge: solid line where the neighbour outside the cliff is higher
   for (let Y = 1; Y < W - 1; Y++) {
+    if ((Y & 31) === 0) yield;
     for (let X = 1; X < W - 1; X++) {
       const idx = Y * W + X;
       if (cls[idx] !== COVER.CRAG) continue;
@@ -552,10 +580,12 @@ export function bakeMap(world, opts = {}) {
 
   mark('prev');
   // ---- pass 6: streams ---------------------------------------------------
-  drawStreams(world, buf, cls, W, warp, C, S ? { spate: sig.has('spate'), riverIce: sig.has('riverIce'), iceCells: S.iceCells || null } : null);
+  yield 0.68;
+  yield* drawStreamsSteps(world, buf, cls, W, warp, C, S ? { spate: sig.has('spate'), riverIce: sig.has('riverIce'), iceCells: S.iceCells || null } : null);
 
   mark('prev');
   if (S) { sigLines(S); mark('sigLines'); }
+  yield 0.72;
   // ---- pass 7: footpaths (dashed magenta / black) -------------------------
   const wv = [0, 0];
   for (const path of (world.features && world.features.paths) || []) {
@@ -589,12 +619,15 @@ export function bakeMap(world, opts = {}) {
       buf[t * W + e] = C.ink; buf[t * W + (W - 1 - e)] = C.ink; buf[e * W + t] = C.ink; buf[(W - 1 - e) * W + t] = C.ink;
     }
   }
+  yield;
   for (let i = 0; i < buf.length; i++) {
+    if ((i & 0x3ffff) === 0x3ffff) yield;
     // keep flash map honest where later passes (grid/border) overwrote contours
     if (lvl[i] && buf[i] !== C.contour && buf[i] !== C.contourIdx && buf[i] !== C.grid && buf[i] !== C.waterDeep && buf[i] !== cIdxSnow && buf[i] !== cMinSnow) { lvl[i] = 0; lvlKind[i] = 0; }
   }
 
   mark('prev');
+  yield 0.76;
   // ---- canvas layer: symbols & text ----------------------------------------
   const canvas = makeCanvas(W, W);
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
@@ -603,17 +636,27 @@ export function bakeMap(world, opts = {}) {
   const occ = [];
   const free = (r) => !occ.some((o) => r.x < o.x + o.w && r.x + r.w > o.x && r.y < o.y + o.h && r.y + r.h > o.y) && r.x >= 4 && r.y >= 4 && r.x + r.w <= W - 4 && r.y + r.h <= W - 4;
   const reserve = (r) => { occ.push(r); return r; };
+  const ink = () => { HALO = PAL[look.print.base]; };
+  yield;
+  ink();
 
   drawGate(ctx, world, W, occ, free);
   drawPois(ctx, world, W, occ, free, cls, !look.legacyRelief); mark('pois');
+  yield 0.79; ink();
   drawFeatureLabels(ctx, world, W, occ, free, cls, !look.legacyRelief); mark('labels');
+  yield 0.81; ink();
   if (S) { S.occ = occ; S.free = free; sigLabels(S, ctx); mark('sigLabels'); }
+  yield 0.83; ink();
   drawSpotHeights(ctx, world, W, occ, free); mark('spots');
-  drawContourLabels(ctx, world, W, lvl, lvlKind, cls, occ, free, interval, seed); mark('clabels');
+  for (const _ of drawContourLabelsSteps(ctx, world, W, lvl, lvlKind, cls, occ, free, interval, seed)) { yield; ink(); }
+  mark('clabels');
+  yield 0.9; ink();
   drawGridLabels(ctx, world, W, level); mark('grid');
+  yield 0.92;
 
   const img = ctx.getImageData(0, 0, W, W);
   canvas.pixels = new Uint32Array(img.data.buffer);
+  yield 0.95;
   canvas.lvl = lvl;
   canvas.lvlKind = lvlKind;
   canvas.W = W;
@@ -631,6 +674,7 @@ export function bakeMap(world, opts = {}) {
     const rv = canvas.reveal;
     for (let y = 0; y < rv.h; y++) { const o = (rv.y0 + y) * W + rv.x0; buf.set(canvas.pixels.subarray(o, o + rv.w), o); }
   }
+  yield 0.99;
   HALO = PAL.paper;
   mark('text');
   canvas.bakeMs = nowMs() - t0;
@@ -639,7 +683,7 @@ export function bakeMap(world, opts = {}) {
 }
 
 // ------------------------------------------------------------------ streams
-function drawStreams(world, buf, cls, W, warp, C, so = null) {
+function* drawStreamsSteps(world, buf, cls, W, warp, C, so = null) {
   const N = world.size, P = CELL_PX;
   const st = world.stream;
   if (!st) return;
@@ -648,7 +692,9 @@ function drawStreams(world, buf, cls, W, warp, C, so = null) {
   if (!cells.length) return;
   const h = world.height;
   const down = new Int32Array(N * N).fill(-1);
+  let tick = 0;
   for (const i of cells) {
+    if ((++tick & 1023) === 0) yield;
     const x = i % N, y = (i / N) | 0;
     let best = -1, bh = h[i];
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
@@ -661,6 +707,7 @@ function drawStreams(world, buf, cls, W, warp, C, so = null) {
     }
     down[i] = best;
   }
+  yield;
   const acc = new Float32Array(N * N);
   const sorted = cells.slice().sort((a, b) => h[b] - h[a]);
   for (const i of sorted) acc[i] += 1;
@@ -675,6 +722,7 @@ function drawStreams(world, buf, cls, W, warp, C, so = null) {
     const i = sorted[k], d = down[i];
     dnLen[i] = 1 + (d >= 0 && st[d] ? dnLen[d] : 0);
   }
+  yield;
   const wv = [0, 0];
   const centre = (i) => {
     const X = (i % N) * P + P / 2, Y = ((i / N) | 0) * P + P / 2;
@@ -718,7 +766,9 @@ function drawStreams(world, buf, cls, W, warp, C, so = null) {
       px = x; py = y;
     }
   };
+  yield;
   for (const i of cells) {
+    if ((++tick & 127) === 0) yield;
     if (upLen[i] + dnLen[i] - 1 < 7) continue;
     const d = down[i];
     const c = centre(i);
@@ -872,11 +922,12 @@ function drawSpotHeights(ctx, world, W, occ, free) {
   }
 }
 
-function drawContourLabels(ctx, world, W, lvl, lvlKind, cls, occ, free, interval, seed) {
+function* drawContourLabelsSteps(ctx, world, W, lvl, lvlKind, cls, occ, free, interval, seed) {
   const BLOCK = 120;
   const placed = [];
   for (let by = 12; by < W - 12; by += BLOCK) {
     for (let bx = 12; bx < W - 12; bx += BLOCK) {
+      yield;
       if ((hash2(bx, by, seed + 77) & 7) < 3) continue;
       let best = null, bestScore = -1;
       for (let Y = by; Y < Math.min(W - 14, by + BLOCK); Y += 2) {

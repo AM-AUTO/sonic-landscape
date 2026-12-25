@@ -6,8 +6,12 @@ import { syncV3 } from '../../src/audio/v3/voices/index.js';
 import { Game } from '../../src/game/sim.js';
 import { Autopilot, planChainRoute } from '../../src/game/autopilot.js';
 import { LEVELS } from '../../src/world/levels/index.js';
+import { Recorder, RecordShow, compactRoute, PLAYBACK_SECONDS, ALBUM_SECONDS, ALBUM_TAIL, RECORD_HOLD } from '../../src/game/record.js';
 
-const SR = 44100, UPDATE = 0.05, DT = 1 / 60, TAIL_AFTER_COMPLETE = 12;
+const SR = 44100, UPDATE = 0.05, DT = 1 / 60;
+// after level-complete: main.js lets the cadence ring, then plays the record (the sim is frozen meanwhile), then the run-out
+const RECORD_DELAY = 2.2, RUN_OUT = 6;
+const MAX_TAIL = RECORD_DELAY + ALBUM_SECONDS + ALBUM_TAIL + RECORD_HOLD + RUN_OUT;
 let REC = null;
 
 function cloner(keep) {
@@ -89,7 +93,7 @@ async function upload(buf, end, name) {
 
 window.levelIds = () => LEVELS.map((l) => l.id);
 
-window.perform = async (id, { seconds = 120, seed = 1, name = id } = {}) => {
+window.perform = async (id, { seconds = 120, seed = 1, name = id, routes = {} } = {}) => {
   const t0 = performance.now();
   const idx = LEVELS.findIndex((l) => l.id === id);
   if (idx < 0) throw new Error('no level ' + id);
@@ -101,14 +105,31 @@ window.perform = async (id, { seconds = 120, seed = 1, name = id } = {}) => {
   const keep = new Set([game.world, game.level, ...(game.level.pois || []), ...(game.world.pois || []), game.state.trail]);
   const clone = cloner(keep);
   const frames = [], updates = [], events = [], counts = {}, names = new Set();
-  let simT = 0, completeT = null, apDoneT = null, hopCount = 0;
-  const length = seconds + TAIL_AFTER_COMPLETE;
-  const end = () => (completeT !== null ? Math.min(length, completeT + TAIL_AFTER_COMPLETE) : seconds);
+  let simT = 0, completeT = null, apDoneT = null;
+  const recorder = new Recorder();
+  let show = null, shown = false, recordAt = null, recordEndT = null, route = null, playbackNow = null;
+  const final = idx === LEVELS.length - 1;
+  const length = seconds + MAX_TAIL;
+  // --seconds caps the run; a finished level plays on through its record and run-out
+  const recordSeconds = final ? ALBUM_SECONDS + ALBUM_TAIL : PLAYBACK_SECONDS;
+  const end = () => (completeT !== null ? Math.min(length, completeT + RECORD_DELAY + recordSeconds + RECORD_HOLD + RUN_OUT) : seconds);
+  const startRecord = () => {
+    route = recorder.samples.length ? compactRoute(recorder) : null;
+    if (!final) return new RecordShow({ rec: recorder });
+    // the album record: the other sheets from routes rendered earlier, this run's where there is none
+    return new RecordShow({ album: LEVELS.map((l) => ({ levelId: l.id, route: l.id === id ? route : routes[l.id] || route })) });
+  };
   const tick = (k, audio, update) => {
     const t = k * UPDATE;
     if (t >= end()) { return; }
     const merged = [];
     while (simT + DT <= t + 1e-6) {
+      if (completeT !== null && !shown && simT >= completeT + RECORD_DELAY) { show = startRecord(); shown = true; recordAt = simT; playbackNow = show.update(0).playback; merged.length = 0; }
+      if (show) {                                    // the record screen: the sim stands still
+        const r = show.update(DT); simT += DT; playbackNow = r.playback;
+        if (r.done) { show = null; playbackNow = null; recordEndT = simT; }
+        continue;
+      }
       let inp = null;
       if (completeT === null) {
         const clk = audio.clock ? audio.clock() : null;
@@ -117,6 +138,7 @@ window.perform = async (id, { seconds = 120, seed = 1, name = id } = {}) => {
         if (ap.done && apDoneT === null) apDoneT = simT;
       }
       game.step(inp, DT); simT += DT;
+      if (!recorder.closed) recorder.push(game.state);
       for (const e of game.state.events) {
         merged.push(e);
         counts[e.type] = (counts[e.type] || 0) + 1;
@@ -125,7 +147,8 @@ window.perform = async (id, { seconds = 120, seed = 1, name = id } = {}) => {
       }
     }
     const s = game.state, p = s.player;
-    const frame = clone({ ...s, events: merged, world: s.world, level: s.level });
+    const frame = clone({ ...s, events: playbackNow ? [] : merged, world: s.world, level: s.level });
+    if (playbackNow) frame.playback = JSON.parse(JSON.stringify(playbackNow));
     frames[k] = frame;
     update(frame);
     const clk = audio.clock ? audio.clock() : null;
@@ -143,7 +166,7 @@ window.perform = async (id, { seconds = 120, seed = 1, name = id } = {}) => {
   const safe = (v) => { try { return JSON.parse(JSON.stringify(v)); } catch (e) { return null; } };
   let inspect = null; try { inspect = audio.inspect ? safe({ section: audio.inspect().section, stats: audio.inspect().stats }) : null; } catch (e) { /* optional */ }
   return {
-    id, seed, seconds: endT, cap: seconds, completeT, autopilotDoneT: apDoneT, waypoints: plan.length, waypointsFailed: (ap.failed || []).length,
+    id, seed, seconds: endT, cap: seconds, completeT, record: recordAt === null ? null : { at: +recordAt.toFixed(2), seconds: recordSeconds, endT: recordEndT && +recordEndT.toFixed(2), albumRoutes: final ? LEVELS.filter((l) => routes[l.id]).length : undefined }, route, autopilotDoneT: apDoneT, waypoints: plan.length, waypointsFailed: (ap.failed || []).length,
     gateOpen: !!game.state.gateOpen, form: game.state.form ?? null, events, eventCounts: counts, updates,
     log: safe((audio.log || []).slice(0, 5000)), logTotal: (audio.log || []).length, hasClock: !!audio.clock,
     errors: (audio.errors || []).slice(0, 10), channels: [...names], inspect,

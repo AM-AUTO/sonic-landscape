@@ -41,6 +41,7 @@ export class Rig {
     // every channel is fed through a gate (written cuts), and some through filters or the kick's side-chain
     this.inp = {};
     for (const name of Object.keys(CHANNELS)) this.inp[name] = this.safe(() => this.chain(name)) || this.ch[name];
+    this.leadBright = 0;             // extra bow on a string tune, where its fundamentals would otherwise pile up
     this.tune = 0;                   // semitones added to every pitched note but the common tone
     this.inst = new Map();
     this.kits = new Map();
@@ -78,7 +79,7 @@ export class Rig {
     for (const name of DUCKED) {
       const g = this.inp[name] && this.inp[name].side && this.inp[name].side.gain;
       if (!g || !g.setTargetAtTime) continue;
-      this.safe(() => { g.setTargetAtTime(KICK_DUCK, t, 0.0007); g.setTargetAtTime(1, t + KICK_HOLD, KICK_RELEASE); });
+      this.safe(() => { g.setTargetAtTime(this.duckTo || KICK_DUCK, t, 0.0007); g.setTargetAtTime(1, t + KICK_HOLD, KICK_RELEASE); });
     }
     const gr = this.cloudNode && this.inp.grain.input.gain;
     if (gr) this.safe(() => { gr.setTargetAtTime(0.62, t, 0.002); gr.setTargetAtTime(1, t + 0.05, 0.05); });
@@ -134,7 +135,7 @@ export class Rig {
     midi += tune;
     this.safe(() => {
       if (kind === 'fm') v.note(this.patch(part.patch), midi, t, dur, vel, opts);
-      else if (kind === 'strings') v.chord([midi], t, dur, vel, { bright: opts.bright ?? 0.5, attack: opts.attack ?? (dur > 1.2 ? 0.35 : 0.08) });
+      else if (kind === 'strings') v.chord([midi], t, dur, vel, { bright: Math.min(1, (opts.bright ?? 0.5) + (chName === 'lead' ? this.leadBright || 0 : 0)), attack: opts.attack ?? (dur > 1.2 ? 0.35 : 0.08) });
       else if (kind === 'keys') v.note(midi, t, dur, vel);
       else if (kind === 'psg') {
         const n = ((this.psgSlot.get(chName) || 0) + 1) % 3; this.psgSlot.set(chName, n);

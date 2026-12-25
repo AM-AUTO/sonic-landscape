@@ -72,7 +72,7 @@ export default {
   },
   sections: {
     // one square wave says the whole tune to an empty moor; a rail ticks
-    wander: { pad: 0, bright: 0.6, drums: ['rail', 'rail2'], theme: 'full', fx: { size: 1.3, delay: '3/8', fb: 0.6, crunch: 0.45, damp: 14000, tone: 7500 }, trim: -6.5 },
+    wander: { pad: 0, bright: 0.6, drums: ['rail', 'rail2'], theme: 'full', fx: { size: 1.3, delay: '3/8', fb: 0.6, crunch: 0.45, damp: 14000, tone: 7500 }, trim: -4.5 },
     // struck metal has it; cold pads and a bass, still no kit
     key1: { lead: 'theme2', pad: 0.8, bright: 0.6, bass: ['e1'], drums: ['rail', 'rail2'], comp: 'blip', theme: 'full',
       swell: { at: 8, bars: 4, every: 16 }, fx: { size: 1.6, delay: '3/8', fb: 0.55, crunch: 0.45, damp: 14000, tone: 7000 }, trim: -5.5 },

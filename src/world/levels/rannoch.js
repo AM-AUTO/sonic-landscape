@@ -12,6 +12,7 @@
  *   release  down to Corrour and away north-east past Loch Ossian to the gate
  * Names marked * are invented descriptive Gaelic, to be checked.
  */
+import { slicedSculpt } from '../slices.js';
 // the old road north across the moor to the halt (spawn sits on it, south of the lochan)
 const oldRoad = [[190, 383], [186, 350], [174, 302], [164, 258], [160, 224], [166, 190], [186, 160], [214, 128], [236, 100], [240, 76]];
 // Corrour and the track north-east along Loch Ossian to the Bealach Dubh (the gate)
@@ -38,56 +39,87 @@ export default {
 
   season: { night: 0.66, dawn: 0.08, dusk: 0.08, startTime: 0.72, snowline: 450 },
 
-  sculpt(T) {
+  sculpt: slicedSculpt(function* (T) {
     const S = T.size, h = T.height;
+    yield;
     T.fill(322);
-    T.addNoise({ scale: 130, amp: 12, octaves: 3, offset: 1 });
-    T.addNoise({ scale: 42, amp: 6, octaves: 3, offset: 2 });
-    T.addNoise({ scale: 14, amp: 3, octaves: 2, ridged: true, offset: 3 });   // hummocky moraine
+    yield;
+    yield* T.steps.addNoise({ scale: 130, amp: 12, octaves: 3, offset: 1 });
+    yield;
+    yield* T.steps.addNoise({ scale: 42, amp: 6, octaves: 3, offset: 2 });
+    yield;
+    yield* T.steps.addNoise({ scale: 14, amp: 3, octaves: 2, ridged: true, offset: 3 });   // hummocky moraine
     // the basin drains gently south-east into Loch Laidon
+    yield;
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) h[y * S + x] += (x - 192) * -0.05 + (y - 192) * -0.045;
 
     // the ring of distant hills
-    T.dome({ x: 80, y: 58, rx: 56, ry: 44, angle: 0.45, height: 330, steep: 0.22, warp: 0.3, jagged: 0.18 });   // Beinn a' Bhric
+    yield;
+    yield* T.steps.dome({ x: 80, y: 58, rx: 56, ry: 44, angle: 0.45, height: 330, steep: 0.22, warp: 0.3, jagged: 0.18 });   // Beinn a' Bhric
+    yield;
     T.ridge({ points: [[82, 60, 120], [104, 70, 110], [126, 82, 70], [146, 88, 25]], width: 15, sharpness: 0.6, jagged: 0.15 });  // its east shoulder
-    T.dome({ x: 166, y: 50, radius: 12, height: 170, steep: 1.2, warp: 0.25, jagged: 0.4 });    // Creag Ghuanach
-    T.dome({ x: 262, y: 18, rx: 40, ry: 26, angle: 0.2, height: 270, steep: 0.25, warp: 0.3 });  // Beinn na Lap
-    T.dome({ x: 384, y: 92, rx: 62, ry: 54, height: 300, steep: 0.2, warp: 0.3, jagged: 0.15 }); // Càrn Dearg / Sgòr Gaibhre
-    T.dome({ x: -18, y: 226, rx: 70, ry: 96, height: 290, steep: 0.2, warp: 0.35, jagged: 0.2 }); // the Black Mount
-    T.dome({ x: -10, y: 120, rx: 40, ry: 40, height: 170, steep: 0.2, warp: 0.3 });
-    T.dome({ x: 140, y: 398, rx: 62, ry: 40, height: 230, steep: 0.25, warp: 0.3 });            // Màm Carraigh
-    T.dome({ x: 320, y: 394, rx: 96, ry: 52, height: 270, steep: 0.35, warp: 0.3, jagged: 0.15 }); // the hills south of Laidon
-    T.dome({ x: 402, y: 196, rx: 56, ry: 92, height: 220, steep: 0.25, warp: 0.3, jagged: 0.15 }); // distant hills east
+    yield;
+    yield* T.steps.dome({ x: 166, y: 50, radius: 12, height: 170, steep: 1.2, warp: 0.25, jagged: 0.4 });    // Creag Ghuanach
+    yield;
+    yield* T.steps.dome({ x: 262, y: 18, rx: 40, ry: 26, angle: 0.2, height: 270, steep: 0.25, warp: 0.3 });  // Beinn na Lap
+    yield;
+    yield* T.steps.dome({ x: 384, y: 92, rx: 62, ry: 54, height: 300, steep: 0.2, warp: 0.3, jagged: 0.15 }); // Càrn Dearg / Sgòr Gaibhre
+    yield;
+    yield* T.steps.dome({ x: -18, y: 226, rx: 70, ry: 96, height: 290, steep: 0.2, warp: 0.35, jagged: 0.2 }); // the Black Mount
+    yield;
+    yield* T.steps.dome({ x: -10, y: 120, rx: 40, ry: 40, height: 170, steep: 0.2, warp: 0.3 });
+    yield;
+    yield* T.steps.dome({ x: 140, y: 398, rx: 62, ry: 40, height: 230, steep: 0.25, warp: 0.3 });            // Màm Carraigh
+    yield;
+    yield* T.steps.dome({ x: 320, y: 394, rx: 96, ry: 52, height: 270, steep: 0.35, warp: 0.3, jagged: 0.15 }); // the hills south of Laidon
+    yield;
+    yield* T.steps.dome({ x: 402, y: 196, rx: 56, ry: 92, height: 220, steep: 0.25, warp: 0.3, jagged: 0.15 }); // distant hills east
 
     // low knolls dotted over the moor
+    yield;
     for (let k = 0; k < 46; k++) {
       const x = T.rng.range(50, 350), y = T.rng.range(60, 350);
-      T.dome({ x, y, radius: T.rng.range(5, 15), height: T.rng.range(6, 24), steep: 0.1, warp: 0.4 });
+      yield* T.steps.dome({ x, y, radius: T.rng.range(5, 15), height: T.rng.range(6, 24), steep: 0.1, warp: 0.4 });
     }
     // the erratics: granite knuckles through the peat
+    yield;
     for (let k = 0; k < 9; k++) {
       const a = T.rng.range(0, Math.PI * 2), r = T.rng.range(6, 36);
-      T.dome({ x: 294 + Math.cos(a) * r, y: 172 + Math.sin(a) * r * 0.8, radius: T.rng.range(3, 6), height: T.rng.range(5, 12), steep: 0.6, warp: 0.3 });
+      yield* T.steps.dome({ x: 294 + Math.cos(a) * r, y: 172 + Math.sin(a) * r * 0.8, radius: T.rng.range(3, 6), height: T.rng.range(5, 12), steep: 0.6, warp: 0.3 });
     }
-    T.dome({ x: 150, y: 370, radius: 12, height: 26, steep: 0.3, warp: 0.25 });   // the knowe on the old road
+    yield;
+    yield* T.steps.dome({ x: 150, y: 370, radius: 12, height: 26, steep: 0.3, warp: 0.25 });   // the knowe on the old road
 
     // Loch Treig's south end and Loch Ossian lie in glens
+    yield;
     T.carveGlen({ points: [[150, -6, 300], [158, 12, 306], [168, 28, 318]], width: 16, profile: 'U', flat: 0.4, wobble: 0.3 });
+    yield;
     T.carveGlen({ points: [[246, 92, 318], [270, 76, 316], [298, 60, 316], [326, 42, 320], [352, 14, 336], [360, -4, 344]], width: 18, profile: 'U', flat: 0.45, wobble: 0.35 });
 
+    yield;
     T.smooth(1);
+    yield;
     T.fitMax(680, 540);
+    yield;
     T.peak({ x: 80, y: 58, height: 680, radius: 14, search: 10 });     // Beinn a' Bhric
+    yield;
     T.peak({ x: 262, y: 18, height: 612, radius: 12, search: 10 });    // Beinn na Lap
+    yield;
     T.clampTo(296, 680);
 
     // Loch Laidon: long, south-west to north-east across the south-east of the moor
+    yield;
     T.loch({ points: [[214, 348], [244, 334], [278, 316], [316, 296], [352, 278], [392, 262]], width: 6.5, level: 301, depth: 10, shallow: 2, wobble: 0.6 });
+    yield;
     T.loch({ points: [[150, -8], [158, 10], [166, 24]], width: 5, level: 304, depth: 9, wobble: 0.4 });       // Loch Treig
+    yield;
     T.loch({ points: [[264, 86], [290, 70], [320, 52]], width: 4.2, level: 314, depth: 6, wobble: 0.45 });    // Loch Ossian
+    yield;
     T.loch({ x: 90, y: 248, rx: 13, ry: 7, angle: 0.5, depth: 5, wobble: 0.5 });                             // Loch Bà
     // named lochans
+    yield;
     T.loch({ x: 146, y: 216, rx: 8, ry: 5, angle: 0.3, depth: 3, kind: 'lochan' });   // Lochan Gaineamhach
+    yield;
     T.loch({ x: 54, y: 196, rx: 6, ry: 4, angle: 1.1, depth: 3, kind: 'lochan' });     // Lochan na Stainge
     // the countless lochans
     const keep = [
@@ -96,27 +128,45 @@ export default {
       { x: 292, y: 172, r: 10 }, { x: 150, y: 368, r: 14 }, { x: 52, y: 284, r: 8 }, { x: 302, y: 44, r: 8 },
       { x: 80, y: 58, r: 46 }, { x: 166, y: 50, r: 16 }, { x: 262, y: 18, r: 30 },
     ];
-    T.lochans({ count: 340, area: { x0: 30, y0: 40, x1: 372, y1: 368 }, rmin: 1.8, rmax: 9.5, avoid: keep, depth: 1.8, tries: 7, aspect: 2.4, spacing: 1.5 });
+    yield;
+    yield* T.steps.lochans({ count: 340, area: { x0: 30, y0: 40, x1: 372, y1: 368 }, rmin: 1.8, rmax: 9.5, avoid: keep, depth: 1.8, tries: 7, aspect: 2.4, spacing: 1.5 });
 
+    yield;
     T.path(oldRoad);
+    yield;
     T.path(ossianTrack);
+    yield;
     T.path(droveRoad);
+    yield;
     T.path(stalkers);
 
+    yield;
     T.label(80, 58, 'Beinn a\' Bhric', 'peak');
+    yield;
     T.label(262, 18, 'Beinn na Lap', 'peak');
+    yield;
     T.label(356, 92, 'Càrn Dearg', 'peak');
+    yield;
     T.label(20, 226, 'Clach Leathad', 'peak');
+    yield;
     T.label(150, 372, 'Màm Carraigh', 'peak');
+    yield;
     T.label(300, 304, 'Loch Laidon', 'water');
+    yield;
     T.label(160, 12, 'Loch Treig', 'water');
+    yield;
     T.label(292, 76, 'Loch Oisein', 'water');
+    yield;
     T.label(90, 256, 'Loch Bà', 'water');
+    yield;
     T.label(200, 214, 'Mòinteach Raineach', 'glen');
+    yield;
     T.label(300, 150, 'Na Clachan Mòra', 'feature');   // * the erratics
+    yield;
     T.label(128, 96, 'Gualainn na Cailliche', 'feature');   // * the hag's shoulder
+    yield;
     T.label(352, 22, 'Bealach Dubh', 'glen');
-  },
+  }),
 
   cover: { treeline: 380, woodDensity: 0.05, woodMin: 300, bogFlatness: 0.05, bogMax: 400, bogAmount: 0.3, snowline: 450, rockline: 540, rockAmount: 0.4, cragSlope: 0.62, cragJitter: 0.14, cragStrata: 0.2, screeMinH: 420, streamThreshold: 1900, riverThreshold: 5200, fallDrop: 16 },
 

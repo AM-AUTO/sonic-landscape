@@ -3,7 +3,8 @@
  *
  * createRenderer(canvas) -> Renderer
  *   setWorld(world)            bake the OS-style sheet (+ minimap / sheet overview)
- *   draw(state, ui)            ui.screen: 'title'|'select'|'play'|'pause'|'map'|'notes'|'complete'
+ *   prepareWorld(world)        the same work in slices: job.step(budgetMs) -> true when done, job.progress; then setWorld(world)
+ *   draw(state, ui)            ui.screen: 'title'|'select'|'unfold'|'play'|'pause'|'map'|'notes'|'record'|'complete'
  *   flashContour(index, t[, dir])  a light runs along contour line `index` from where the stone crossed it
  *   impact(ev) gesture(ev) hop(ev) skim(ev)   feedback for the sim's land / hit / gesture / hop / skim events
  *   ripple(x, y, t, color)     expanding ring from cell (x,y); brightens contour pixels it crosses
@@ -19,13 +20,16 @@
  */
 import { COVER, CELL_PX, GRID_CELLS, SCREEN_W, SCREEN_H, seasonOf } from '../world/codes.js';
 import { PAL, PAL_U32 as U, tintAt, BAYER8, PAL_NAMES } from './palette.js';
-import { buildSheet, palettesFor, createBlitter, bankThreshold, paintCollar, paintLabels, ROLE } from './sheet.js';
+import { buildSheetSteps, palettesFor, createBlitter, bankThreshold, paintCollar, paintLabels, ROLE } from './sheet.js';
 import { createLasting } from './lasting.js';
 import { paintLamp, lampTables } from './lamp.js';
 import { albumPos } from './album.js';
 import { LEVELS } from '../world/levels/index.js';
 import { createRecordScreen } from './recordscreen.js';
-import { LVL_OFF, bakeMap, bakeOverview, gatePlacement } from './mapbake.js';
+import { thumbSheet, SIDE } from './playback.js';
+import { createUnfold } from './unfold.js';
+import { drain } from './slice.js';
+import { LVL_OFF, bakeMapSteps, bakeOverview, gatePlacement } from './mapbake.js';
 import { iconSprite, gateSprite, blit, symbolArt } from './sprites.js';
 import { rasterBoulder, rotateMatrix, lightVector, TILE, BASE_R } from './boulder.js';
 import { drawPoiObject } from './poiart.js';
@@ -82,35 +86,98 @@ export function createRenderer(canvas) {
 
   R.stone = null;
   // ----------------------------------------------------------- world setup
+  /**
+   * Everything a world needs printed, without touching what is on screen. A generator: setWorld drains it,
+   * prepareWorld steps it. Yields numbers (0..1) at stage boundaries.
+   */
+  function* sheetSteps(world) {
+    yield 0.01;
+    yield* R.fx.prepareWorldSteps(world);
+    yield 0.08;
+    const inner = bakeMapSteps(world);
+    let r;
+    while (!(r = inner.next()).done) yield r.value === undefined ? undefined : 0.08 + r.value * 0.76;
+    const baked = r.value;
+    yield 0.85;
+    const sheet = yield* buildSheetSteps(baked, world);
+    yield 0.94;
+    const pal = palettesFor(world.level && world.level.id);
+    const overviews = yield* overviewSteps(world, pal, false);
+    yield 0.98;
+    const thumb = thumbSheet(world, SIDE);             // for the record, so its first frame is quick
+    return { world, baked, sheet, pal, thumb, ...overviews };
+  }
+
+  let pending = null;            // the latest prepareWorld job
+  /**
+   * Sliced bake for a level that is about to be entered. step(budgetMs) does about that much work and returns true
+   * once ready; progress goes 0..1. Then setWorld(the same world object) adopts it. Only the latest job is kept.
+   */
+  function prepareWorld(world) {
+    if (pending && pending.world === world) return pending;
+    const gen = sheetSteps(world);
+    let out = null, next = 0.01;
+    const job = {
+      world, progress: 0, done: false,
+      step(budgetMs = 8) {
+        const t0 = performance.now();
+        while (!job.done) {
+          const r = gen.next();
+          if (r.done) { out = r.value; job.done = true; job.progress = 1; break; }
+          if (r.value !== undefined) next = r.value;
+          job.progress = Math.max(job.progress, job.progress + (next - job.progress) * (r.value !== undefined ? 1 : 0.08));
+          if (performance.now() - t0 >= budgetMs) break;
+        }
+        return job.done;
+      },
+      take() { job.step(Infinity); return out; },
+    };
+    pending = job;
+    return job;
+  }
+
   function setWorld(world) {
+    const ready = world && pending && pending.world === world ? pending.take() : null;
+    pending = null;
+    const made = world ? ready || drain(sheetSteps(world)) : null;
     R.world = world;
     R.baked = null; R.mini = null; R.bigMap = null;
     resetPlay();
     R.fx.setWorld(world);
     if (!world) return;
-    R.baked = bakeMap(world);
+    R.baked = made.baked;
     R.bakeMs = R.baked.bakeMs;
     R.revealed = new Set();
     R.fx.setSheet(R.baked);
     R.fx.noVeil = true;
-    R.sheet = buildSheet(R.baked, world);
-    R.pal = palettesFor(world.level && world.level.id);
+    R.sheet = made.sheet;
+    R.pal = made.pal;
+    R.thumb = made.thumb;
+    R.mini = made.mini; R.bigMap = made.bigMap;
     lampCache.clear();
     R.lasting.clear(); R.light.phase = null;
     R.groove.reset(R.baked.W);
     R.travel.reset(R.baked);
-    bakeOverviews();
+  }
+  function* overviewSteps(world, pal, revealed) {
+    const contourEvery = (world.contourInterval || 10) * 5;
+    const mini = bakeOverview(world, 48, { contourEvery, revealed });
+    yield;
+    const bigMap = bakeOverview(world, 188, { contourEvery, grid: true, revealed });
+    yield;
+    reprint(mini, world, pal);
+    yield;
+    reprint(bigMap, world, pal);
+    return { mini, bigMap };
   }
   function bakeOverviews() {
-    const world = R.world, revealed = !!(R.baked && R.baked.reveal && R.revealed.has(R.baked.reveal.key));
-    R.mini = bakeOverview(world, 48, { contourEvery: (world.contourInterval || 10) * 5, revealed });
-    R.bigMap = bakeOverview(world, 188, { contourEvery: (world.contourInterval || 10) * 5, grid: true, revealed });
-    reprint(R.mini); reprint(R.bigMap);
+    const revealed = !!(R.baked && R.baked.reveal && R.revealed.has(R.baked.reveal.key));
+    const o = drain(overviewSteps(R.world, R.pal, revealed));
+    R.mini = o.mini; R.bigMap = o.bigMap;
   }
-  /** an overview raster in this sheet's own colours */
-  function reprint(cv) {
+  function reprint(cv, world, pal) {
     const g = cv.getContext('2d'), img = g.getImageData(0, 0, cv.width, cv.height), u = new Uint32Array(img.data.buffer);
-    const pr = lookOf(R.world.level).print, day = R.pal.day;
+    const pr = lookOf(world.level).print, day = pal.day;
     const map = new Map();
     for (const [name, v] of Object.entries(U)) map.set(v, day[Object.keys(PAL).indexOf(name)]);
     map.set(U[pr.rock], day[ROLE.ROCK]); map.set(U[pr.shade], day[ROLE.SHADE]); map.set(U[pr.base], day[ROLE.BASE]);
@@ -137,7 +204,7 @@ export function createRenderer(canvas) {
       B.lvlKind.set(rv.lvlKind.subarray(k, k + rv.w), o);
       if (B.under) B.under.set(rv.pixels.subarray(k, k + rv.w), o);
     }
-    R.sheet = buildSheet(B, R.world);
+    R.sheet = drain(buildSheetSteps(B, R.world));
     R.fx.setSheet(B);                                            // the sheet changed: forget what was label ink
     bakeOverviews();
     ripple(rv.x, rv.y, 0, 'magenta');
@@ -734,6 +801,8 @@ export function createRenderer(canvas) {
   // ------------------------------------------------------------ THE RECORD
   const records = createRecordScreen({ R, ctx, fb, fbImg, setWorld, reprint });
   R.records = records;
+  const unfold = createUnfold({ ctx, fb, fbImg });
+  R.unfold = unfold;
 
   // ------------------------------------------------------------------ draw
   function draw(state, ui) {
@@ -761,6 +830,7 @@ export function createRenderer(canvas) {
         if (state && state.world && state.world !== R.world) setWorld(state.world);
         records.draw(ui, R.clock);
         break;
+      case 'unfold': unfold.draw(ui, R.clock); break;
       case 'map': Screens.map(env); break;
       case 'notes': Screens.notes(env); break;                  // field notes: a plain dark page, one note at a time
       case 'complete':
@@ -793,7 +863,7 @@ export function createRenderer(canvas) {
     resize();
   }
 
-  const renderer = { setWorld, draw, flashContour, ripple, pulse, impact, gesture, hop, skim, resize, _R: R, get scale() { return R.scale; }, fx: R.fx, onLightning: (cb) => R.fx.onLightning(cb) };
+  const renderer = { setWorld, prepareWorld, draw, flashContour, ripple, pulse, impact, gesture, hop, skim, resize, _R: R, get scale() { return R.scale; }, fx: R.fx, onLightning: (cb) => R.fx.onLightning(cb) };
   R.stone = freshStone();
   return renderer;
 }

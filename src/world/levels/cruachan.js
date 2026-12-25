@@ -8,6 +8,7 @@
  * she slept, the water burst down through the Pass and made the loch. The rite: the summit at dusk, rest
  * the night, the falls in the Pass at dawn.
  */
+import { slicedSculpt } from '../slices.js';
 // Loch Awe as one body: from the Pass mouth east along the arm to the head (round Kilchurn's island), back
 // to the junction, south-west down the main loch to the edge and back up its west side (round Inishail).
 // Loch Awe as one body: long and fairly straight from its head (north-east, Kilchurn) south-west to the
@@ -45,75 +46,125 @@ export default {
   contourInterval: 20,
   elevation: { min: 0, max: 1126 },
 
-  sculpt(T) {
+  sculpt: slicedSculpt(function* (T) {
     const S = T.size, h = T.height;
+    yield;
     T.fill(150);
     // the north (Glen Strae, Glen Noe) stands higher; the loch country falls away south-east
+    yield;
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) h[y * S + x] += (190 - y) * 0.4 + (190 - x) * 0.12;
-    T.addNoise({ scale: 96, amp: 70, octaves: 3, offset: 1 });
-    T.addNoise({ scale: 52, amp: 55, octaves: 3, ridged: true, warp: 20, offset: 2 });
-    T.addNoise({ scale: 18, amp: 10, octaves: 3, offset: 3 });
+    yield;
+    yield* T.steps.addNoise({ scale: 96, amp: 70, octaves: 3, offset: 1 });
+    yield;
+    yield* T.steps.addNoise({ scale: 52, amp: 55, octaves: 3, ridged: true, warp: 20, offset: 2 });
+    yield;
+    yield* T.steps.addNoise({ scale: 18, amp: 10, octaves: 3, offset: 3 });
     // the massif: a broad base reaching down to the Pass, then the horseshoe on it
-    T.dome({ x: 186, y: 104, rx: 118, ry: 76, angle: -0.05, height: 430, steep: 0.15, warp: 0.22 });
+    yield;
+    yield* T.steps.dome({ x: 186, y: 104, rx: 118, ry: 76, angle: -0.05, height: 430, steep: 0.15, warp: 0.22 });
+    yield;
     T.ridge({ points: [[96, 112, 200], [118, 100, 380], [138, 92, 500], [154, 89, 520], [170, 86, 580], [188, 82, 500], [206, 80, 470], [228, 78, 470], [242, 92, 440], [248, 112, 400], [254, 134, 340], [262, 158, 160]], width: 20, sharpness: 1.1, jagged: 0.35, meander: 3 });
     // Meall Cuanail: the west arm, south from the summit down to the Pass
+    yield;
     T.ridge({ points: [[170, 90, 380], [168, 108, 340], [167, 126, 300], [165, 148, 200], [163, 170, 70]], width: 15, sharpness: 1.1, jagged: 0.3 });
     // Beinn Eunaich and Beinn a' Chochuill across Glen Noe to the north-east
-    T.dome({ x: 292, y: 44, rx: 34, ry: 24, angle: 0.3, height: 450, steep: 0.2, warp: 0.2 });
-    T.dome({ x: 244, y: 24, rx: 30, ry: 16, angle: -0.2, height: 280, steep: 0.15, warp: 0.3 });
+    yield;
+    yield* T.steps.dome({ x: 292, y: 44, rx: 34, ry: 24, angle: 0.3, height: 450, steep: 0.2, warp: 0.2 });
+    yield;
+    yield* T.steps.dome({ x: 244, y: 24, rx: 30, ry: 16, angle: -0.2, height: 280, steep: 0.15, warp: 0.3 });
     // Creag an Aonaidh and the south wall of the Pass
+    yield;
     T.ridge({ points: [[40, 214, 160], [70, 206, 300], [100, 204, 340], [130, 206, 320], [160, 210, 240], [180, 214, 120]], width: 14, sharpness: 1.3, jagged: 0.3 });
     // the hills south of the Pass (Loch Nant country) and between the loch's arms
-    T.dome({ x: 104, y: 270, rx: 86, ry: 62, height: 300, steep: 0.12, warp: 0.35, jagged: 0.2 });
-    T.dome({ x: 200, y: 268, rx: 42, ry: 40, angle: 0.8, height: 230, steep: 0.12, warp: 0.3 });
-    T.dome({ x: 336, y: 292, rx: 46, ry: 56, angle: 0.4, height: 210, steep: 0.1, warp: 0.3 });
+    yield;
+    yield* T.steps.dome({ x: 104, y: 270, rx: 86, ry: 62, height: 300, steep: 0.12, warp: 0.35, jagged: 0.2 });
+    yield;
+    yield* T.steps.dome({ x: 200, y: 268, rx: 42, ry: 40, angle: 0.8, height: 230, steep: 0.12, warp: 0.3 });
+    yield;
+    yield* T.steps.dome({ x: 336, y: 292, rx: 46, ry: 56, angle: 0.4, height: 210, steep: 0.1, warp: 0.3 });
     // Coire Cruachan: the corrie the horseshoe holds, open to the south
+    yield;
     T.corrie({ x: 206, y: 114, radius: 30, depth: 170, open: Math.PI / 2, floorSlope: 2.2 });
     // Glen Strae: a wide moor glen from the north-east edge down to the loch head
+    yield;
     T.carveGlen({ points: [[318, -6, 300], [326, 40, 240], [334, 90, 170], [330, 130, 90], [312, 166, 40]], width: 42, profile: 'U', flat: 0.45, wobble: 0.5 });
     // Glen Noe: under the north side of the hill, out to Loch Etive
+    yield;
     T.carveGlen({ points: [[240, 46, 380], [200, 42, 280], [160, 44, 170], [120, 52, 80], [80, 66, 10], [44, 76, 0]], width: 20, profile: 'U', flat: 0.3, wobble: 0.4 });
     // the Loch Awe trough: the arm, and the main loch
+    yield;
     T.carveGlen({ points: [[178, 190, 20], [232, 196, 20], [288, 200, 20], [300, 176, 20], [306, 162, 24]], width: 22, profile: 'U', flat: 0.4, wobble: 0.4 });
+    yield;
     T.carveGlen({ points: [[296, 186, 20], [281, 222, 18], [266, 262, 16], [248, 300, 14], [228, 344, 12], [204, 398, 12]], width: 32, profile: 'U', flat: 0.4, wobble: 0.4 });
     // the Pass of Brander: a gorge, steep on the Cruachan side
+    yield;
     T.carveGlen({ points: passRiver, width: 13, profile: 'V', wobble: 0.25 });
     // Loch Etive's trench along the north-west
+    yield;
     T.carveGlen({ points: [[-6, 60, 0], [16, 96, 0], [32, 130, 0], [40, 160, 0], [42, 180, 0]], width: 30, profile: 'U', flat: 0.4, wobble: 0.4 });
+    yield;
     T.smooth(1);
+    yield;
     T.fitMax(1126, 780);
+    yield;
     T.peak({ x: 170, y: 86, height: 1126, radius: 11, search: 8 });   // Ben Cruachan
+    yield;
     T.peak({ x: 138, y: 92, height: 1104, radius: 9, search: 6 });    // Stob Dearg (the Taynuilt Peak)
+    yield;
     T.peak({ x: 228, y: 78, height: 998, radius: 9, search: 6 });     // Stob Diamh
+    yield;
     T.peak({ x: 167, y: 124, height: 918, radius: 8, search: 6 });    // Meall Cuanail
+    yield;
     T.peak({ x: 292, y: 44, height: 989, radius: 10, search: 8 });    // Beinn Eunaich
     // the reservoir behind its dam, high in the corrie: level the corrie floor first
-    T.plateau({ x: 206, y: 110, rx: 25, ry: 21, angle: -0.15, height: 412, edge: 9, rough: 0.12, keepHigher: false });
+    yield;
+    yield* T.steps.plateau({ x: 206, y: 110, rx: 25, ry: 21, angle: -0.15, height: 412, edge: 9, rough: 0.12, keepHigher: false });
+    yield;
     T.loch({ x: 206, y: 118, rx: 15, ry: 10, angle: -0.15, level: 402, depth: 22, shore: 6 });
     // Loch Awe, Loch Etive (the sea) and Loch Nant
+    yield;
     T.loch({ points: lochAwe, width: 10, level: 36, depth: 30, wobble: 0.4, shore: 4, islands: lochIslands });
+    yield;
     T.loch({ points: [[-8, 56], [8, 90], [24, 124], [32, 150], [38, 170], [36, 182]], width: 15, level: 0, depth: 8, sea: true, shallow: 1, wobble: 0.45 });
+    yield;
     T.loch({ x: 96, y: 296, rx: 11, ry: 6, angle: 0.5, depth: 6, wobble: 0.4 });
-    T.lochans({ count: 7, area: { x0: 300, y0: 40, x1: 370, y1: 150 }, rmin: 2, rmax: 4, depth: 1.5, prefer: 'flat' });
+    yield;
+    yield* T.steps.lochans({ count: 7, area: { x0: 300, y0: 40, x1: 370, y1: 150 }, rmin: 2, rmax: 4, depth: 1.5, prefer: 'flat' });
+    yield;
     T.clampTo(0, 1126);
 
+    yield;
     T.path(shoreRoad);
+    yield;
     T.path([[383, 262], [372, 246], [366, 226], [364, 200], [362, 176], [352, 156]]);              // the east shore road, round the loch head
+    yield;
     T.path([[214, 180], [212, 160], [208, 146], [206, 136]]);                           // the dam road
+    yield;
     T.path([[206, 136], [194, 130], [188, 114], [180, 100], [172, 89]]);                            // up the corrie to the top
+    yield;
     T.path([[170, 86], [154, 89], [138, 92]]);                                          // along to Stob Dearg
+    yield;
     T.path([[350, 156], [340, 140], [334, 120], [328, 80], [322, 40], [318, 0]]);       // Glen Strae track
+    yield;
     T.path([[56, 174], [52, 150], [56, 124], [66, 96], [96, 70], [136, 54]]);           // Loch Etive shore, into Glen Noe
+    yield;
     T.path([[130, 173], [124, 200], [116, 230], [100, 270], [96, 288]]);                            // over to Loch Nant
 
+    yield;
     T.label(228, 78, 'Stob Diamh', 'peak');
+    yield;
     T.label(167, 124, 'Meall Cuanail', 'peak');
+    yield;
     T.label(250, 312, 'Loch Obha', 'water');
+    yield;
     T.label(22, 120, 'Loch Eite', 'water');
+    yield;
     T.label(110, 172, 'Pass of Brander', 'glen');
+    yield;
     T.label(346, 96, 'Gleann Sreith', 'glen');
+    yield;
     T.label(150, 40, 'Gleann Nodha', 'glen');
-  },
+  }),
 
   cover: { treeline: 260, woodDensity: 0.32, woodSlope: 0.55, bogFlatness: 0.05, bogMax: 360, bogAmount: 0.45, rockline: 760, rockAmount: 0.6, cragSlope: 0.95, cragStrata: 0.25, cragJitter: 0.16, screeSlope: 0.62, screeMinH: 450, streamThreshold: 1500, riverThreshold: 3600, fallDrop: 36 },
   season: { night: 0.6, dawn: 0.07, dusk: 0.08, startTime: 0.09, snowline: 850 },

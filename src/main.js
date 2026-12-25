@@ -1,7 +1,7 @@
 /**
  * CONTOURS — integration.
  *
- * title → select (album tracklist) → play ⇄ pause / map / notes → complete → next track.
+ * title → select (album tracklist) → unfold (the sheet is made) → play ⇄ pause / map / notes → record → complete.
  * Fixed-step simulation (1/60 s) with an accumulator; audio and renderer are fed
  * once per animation frame. Because the sim may step several times per frame,
  * the audio receives a state whose `events` is every event since the last frame.
@@ -19,9 +19,10 @@ import { serialize, deserialize, revealNote } from './game/progression.js';
 import { Autopilot, planChainRoute } from './game/autopilot.js';
 import { createInput } from './game/input.js';
 import { Recorder, RecordShow, compactRoute } from './game/record.js';
+import { createWorldLoader } from './game/worldloader.js';
 import { primeWorld } from './world/terrain.js';
 import { createRenderer } from './render/renderer.js';
-import { setProfileFromWorld, warmProfile, hasProfile } from './render/panels.js';
+import { setProfileFromWorld } from './render/panels.js';
 
 const STEP = 1 / 60;
 const SPEED = Math.max(1, Math.min(16, parseFloat(new URLSearchParams(location.search).get('speed')) || 1)); // test time-scale
@@ -54,6 +55,9 @@ function saveSoon() {
 }
 
 const game = new Game({ levels: LEVELS, progress: loadProgress() });
+const loader = createWorldLoader({
+  makeWorker: typeof Worker === 'function' ? () => new Worker(new URL('./game/worldworker.js', import.meta.url), { type: 'module' }) : null,
+});
 
 // ---------------------------------------------------------------- audio
 let audio = null;
@@ -72,7 +76,8 @@ function startAudio() {
     .then((m) => m.createAudio(audioCtx, { seed: (Date.now() >>> 0) ^ 0x5eed }))
     .then((a) => {
       audio = a;
-      if (ui.screen !== 'title' && ui.screen !== 'select' && game.level) audio.setLevel(game.level);
+      const level = loading ? loading.level : game.level;
+      if (ui.screen !== 'title' && ui.screen !== 'select' && level) audio.setLevel(level);
     })
     .catch((err) => { console.error('audio failed to start', err); });
 }
@@ -92,36 +97,40 @@ const ui = {
   fragmentCount: 0,
 };
 
-// ---------------------------------------------------------------- skylines
-// the tracklist and title want every track's real skyline: build them quietly, one at a time, while those screens idle
+// ---------------------------------------------------------------- sheets ahead
+// While the menus idle, every track's sheet is built one at a time: the tracklist gets true skylines and a track
+// opens almost at once. While a record plays, the next sheet is made ready down to its printed map.
 const WARM_ORDER = [0, 1, 2, 3, 4, 5, 6, 7];   // album order: the tracklist opens on I
+const profiled = new Set();                    // tracks whose skyline has been handed to the panels
 let warmClock = 0;
+function profile(i, world) {
+  if (profiled.has(i)) return false;
+  profiled.add(i);
+  setProfileFromWorld(i, world);
+  return true;
+}
 function idleWarm(dt) {
   warmClock += dt;
-  if (warmClock < 0.5) return;
+  if (warmClock < 0.25) return;
   warmClock = 0;
-  const next = WARM_ORDER.find((i) => !hasProfile(i));
-  if (next != null) warmProfile(next);
+  const built = WARM_ORDER.find((i) => !profiled.has(i) && loader.has(LEVELS[i]));
+  if (built != null) { profile(built, loader.get(LEVELS[built])); return; }
+  const first = ui.screen === 'select' ? ui.selected : Math.max(0, lastUnlocked());
+  const want = [first, ...WARM_ORDER].find((i) => !loader.has(LEVELS[i]));
+  if (want != null) loader.request(LEVELS[want]).catch((err) => console.error('sheet failed to build', err));
 }
 
-/**
- * On the last track, the other seven sheets are built ahead in a worker, so the closing record does not
- * stall building them. Without workers the renderer builds them itself, as before.
- */
-let worldWorker = null;
-const asked = new Set();
-function primeAlbum() {
-  try {
-    if (!worldWorker) {
-      worldWorker = new Worker(new URL('./game/worldworker.js', import.meta.url), { type: 'module' });
-      worldWorker.onmessage = (e) => primeWorld(LEVELS.find((l) => l.id === e.data.id), e.data.data);
-    }
-    for (const l of LEVELS.slice(0, -1)) {
-      if (asked.has(l.id)) continue;
-      asked.add(l.id);
-      worldWorker.postMessage(l.id);
-    }
-  } catch (err) { console.warn('no world worker', err); }
+let ahead = null;               // the next sheet: {index, world} while the record and the cadence play
+function prepareAhead(index) {
+  if (!LEVELS[index]) return;
+  const next = { index, world: null };
+  ahead = next;
+  loader.request(LEVELS[index]).then((world) => { next.world = world; }, (err) => console.error('sheet failed to build', err));
+}
+function stepAhead() {
+  if (!ahead || !ahead.world) return;
+  if (profile(ahead.index, ahead.world)) return;           // one thing a frame
+  renderer.prepareWorld?.(ahead.world).step(4);
 }
 
 let autopilot = null;
@@ -159,35 +168,97 @@ function unlockedIndex(i) {
 // Parked: between-track story beats (intro, track entry, track/album complete). See docs/PARKED.md.
 /** Enter a track. */
 function enterLevel(index) {
-  if (!LEVELS[index]) return;
-  startLevel(index);
+  if (!LEVELS[index]) return null;
+  return startLevel(index);
 }
 
-function startLevel(index) {
-  game.loadLevel(index);
-  recorder = new Recorder();
-  show_ = null; playbackNow = null; recordTimer = 0; ui.record = null;
-  renderer.setWorld(game.world);
-  setProfileFromWorld(index, game.world);
-  if (index === LEVELS.length - 1) primeAlbum();
-  pendingEvents = [];
-  accumulator = 0;
-  ui.screen = 'play';
-  ui.selected = index;
-  const lvl = game.level;
+let loadSerial = 0;
+let loading = null;             // {level} while a sheet unfolds
+let away = false;               // the window lost focus
+const AUDIO_WAIT_MS = 8000;     // the music never holds the game up for longer than this
+const breathe = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+/** Put the level's record on; resolves when it can sound (or after AUDIO_WAIT_MS, or at once without audio). */
+function levelSound(level) {
+  if (muted || (!audio && !audioStarting)) return Promise.resolve();
+  const on = (async () => {
+    if (!audio) await audioStarting;
+    if (audio && loading && loading.level === level) await audio.setLevel(level);
+  })();
+  return Promise.race([on, new Promise((resolve) => setTimeout(resolve, AUDIO_WAIT_MS))]).catch((err) => console.error('audio.setLevel', err));
+}
+
+/** Back out of a sheet that is still unfolding. */
+function cancelLoad() {
+  loadSerial++;
+  loading = null;
+  ui.screen = 'select';
+}
+
+/**
+ * Unfold a track's sheet, then play it. Nothing here holds the page for long: the world is built by the loader,
+ * the map is printed in slices and the music is waited for. A newer start, or backing out, drops this one.
+ */
+async function startLevel(index) {
+  const level = LEVELS[index], serial = ++loadSerial;
+  const stale = () => serial !== loadSerial;
+  loading = { level };
+  ahead = null;
+  recordTimer = 0; show_ = null; playbackNow = null; ui.record = null;
+  pendingEvents = []; accumulator = 0; autopilot = null; tips = [];
   clearMessages();
+  ui.screen = 'unfold';
+  ui.selected = index;
+  ui.unfold = { p: 0, levelId: level.id };
+  const at = (p) => { if (!stale()) ui.unfold.p = Math.max(ui.unfold.p, Math.min(1, p)); };
+
+  const sound = levelSound(level);
+  let world;
+  try {
+    world = await loader.request(level, { urgent: true, onProgress: (p) => at(0.55 * p) });
+  } catch (err) {
+    console.error('sheet failed to build', err);
+    if (!stale()) cancelLoad();
+    return;
+  }
+  if (stale()) return;
+  at(0.55);
+  await breathe();
+  if (stale()) return;
+  const job = renderer.prepareWorld?.(world);
+  while (job && !job.step(14)) {
+    at(0.55 + 0.4 * job.progress);
+    await breathe();
+    if (stale()) return;
+  }
+  at(0.95);
+  await sound;
+  if (stale()) return;
+  await breathe();
+  if (stale()) return;
+  if (profile(index, world)) await breathe();
+  if (stale()) return;
+
+  loading = null;
+  game.loadLevel(index, world);
+  recorder = new Recorder();
+  renderer.setWorld(game.world);
+  // on the last track, the other sheets are wanted for the closing record
+  if (index === LEVELS.length - 1) for (const l of LEVELS.slice(0, -1)) loader.request(l).catch(() => {});
+  at(1);
+  ui.screen = away || document.hidden ? 'pause' : 'play';
+  if (ui.screen === 'pause') ui.selected = 0;
+  const lvl = game.level;
   say(fmt(BANNER.levelStart.title, { name: lvl.name.toUpperCase() }), { kind: 'artefact', sub: fmt(BANNER.levelStart.sub, { subtitle: lvl.subtitle || '' }), dur: 5, now: true });
   // one box at the start; the rest comes a line at a time, once the stone is moving
-  tips = [];
   const first = index === 0 && !game.progress.completed.includes(lvl.id);
   if (first) INTRO.forEach((line, i) => tips.push({ at: TIP_FIRST + i * TIP_EVERY, text: line, dur: 4.5 }));
   // every sheet arrives with one field note in the stone's keeping
   if (!(lvl.fieldNotes || []).some((n) => game.progress.notes.includes(n))) tips.push({ at: first ? TIP_FIRST + INTRO.length * TIP_EVERY : NOTE_AT, note: true, dur: 6 });
-  if (audio) audio.setLevel(lvl);
-  autopilot = null;
   if (params.has('autopilot')) {
-    const route = planChainRoute(game.world, lvl);
-    autopilot = new Autopilot(game.world, route);
+    await breathe();                                      // test runs only: planning the route costs a few frames
+    if (stale()) return;
+    autopilot = new Autopilot(game.world, planChainRoute(game.world, lvl));
   }
 }
 
@@ -317,6 +388,9 @@ function handleActions(actions) {
         else if (a === 'down') ui.scroll = Math.min(ui.scroll + 1, Math.max(0, ui.notes.length - 1));
         else if (a === 'notes' || a === 'back' || a === 'pause' || a === 'confirm') ui.screen = 'play';
         break;
+      case 'unfold':
+        if (a === 'back' || a === 'pause') cancelLoad();
+        break;
       case 'record':
         if (a === 'confirm' || a === 'back' || a === 'pause') endRecord();
         break;
@@ -335,9 +409,13 @@ function handleActions(actions) {
 /** The record of the run just finished; after the last track, every sheet in turn. */
 function startRecord() {
   if (game.levelIndex === LEVELS.length - 1) {
+    for (const l of LEVELS.slice(0, -1)) if (loader.has(l)) primeWorld(l, loader.get(l));   // the closing record draws every sheet
     const routes = game.progress.routes || {};
     show_ = new RecordShow({ album: LEVELS.map((l) => ({ levelId: l.id, route: routes[l.id] || null })) });
-  } else show_ = new RecordShow({ rec: recorder });
+  } else {
+    show_ = new RecordShow({ rec: recorder });
+    prepareAhead(game.levelIndex + 1);
+  }
   ui.screen = 'record';
   clearMessages();
   stepRecord(0, false);
@@ -420,13 +498,16 @@ function frame(now) {
   if (show_ && ui.screen === 'record') stepRecord(dtReal, hopIs && !hopWas && show_.t > 0.6);
   hopWas = hopIs;
 
-  if (ui.screen === 'title' || ui.screen === 'select') idleWarm(dtReal);
+  const menus = ui.screen === 'title' || ui.screen === 'select';
+  loader.setBackground(menus || ui.screen === 'record' || ui.screen === 'complete' || ui.screen === 'unfold');
+  if (menus) idleWarm(dtReal);
+  else if (ui.screen === 'record' || ui.screen === 'complete') stepAhead();
 
   if (ui.messageT > 0) ui.messageT = Math.max(0, ui.messageT - dtReal);
   if (ui.messageT <= 0 && messageQueue.length && ui.screen === 'play') show(messageQueue.shift());
   if (game.state) sayTip();
 
-  if (audio && game.state && ui.screen !== 'title' && ui.screen !== 'select') {
+  if (audio && game.state && ui.screen !== 'title' && ui.screen !== 'select' && ui.screen !== 'unfold') {
     const evs = pendingEvents;
     pendingEvents = [];
     const heard = Object.assign({}, game.state, { events: playbackNow ? [] : evs });
@@ -443,7 +524,7 @@ function frame(now) {
   ui.unlocked = game.progress.unlocked;
   ui.completed = game.progress.completed;
   ui.progress = game.progress;
-  renderer.draw(ui.screen === 'title' || ui.screen === 'select' ? null : game.state, ui);
+  renderer.draw(ui.screen === 'title' || ui.screen === 'select' || ui.screen === 'unfold' ? null : game.state, ui);
 }
 
 // ---------------------------------------------------------------- boot
@@ -453,7 +534,8 @@ if (params.has('level')) {
   enterLevel(n);
 }
 
-window.addEventListener('blur', () => { if (ui.screen === 'play') ui.screen = 'pause'; });
+window.addEventListener('blur', () => { away = true; if (ui.screen === 'play') ui.screen = 'pause'; });
+window.addEventListener('focus', () => { away = false; });
 document.addEventListener('visibilitychange', () => {
   if (!audioCtx) return;
   if (document.hidden) audioCtx.suspend().catch(() => {});

@@ -50,7 +50,7 @@ export function normaliseRoute(src) {
  */
 export function thumbSheet(world, n, sheet = null) {
   const N = world.size, h = world.height, role = new Uint8Array(n * n), line_ = new Uint8Array(n * n);
-  const step = N / n, small = n < 120, interval = (world.contourInterval || 10) * (small ? 16 : 5);
+  const step = N / n, small = n < 120, interval = (world.contourInterval || 10) * (small ? 16 : 10);      // index contours only, so the groove stays clear
   const lv = new Int16Array(n * n), hs = new Float32Array(n * n), water = new Uint8Array(n * n);
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
     const fx = Math.min(N - 1.001, (x + 0.5) * step), fy = Math.min(N - 1.001, (y + 0.5) * step);
@@ -59,10 +59,10 @@ export function thumbSheet(world, n, sheet = null) {
     const o = y * n + x;
     hs[o] = v; lv[o] = Math.floor(v / interval);
     let cover = world.cover[Math.round(fy) * N + Math.round(fx)];
-    if (small && (cover === COVER.WOOD || cover === COVER.SNOW || cover === COVER.CRAG)) {     // no confetti: only solid patches
+    if ((cover === COVER.WOOD || cover === COVER.SNOW || cover === COVER.CRAG)) {     // no confetti: only solid patches
       let same = 0;
       for (let j = -3; j <= 3; j += 3) for (let i = -3; i <= 3; i += 3) if (world.cover[Math.max(0, Math.min(N - 1, Math.round(fy) + j)) * N + Math.max(0, Math.min(N - 1, Math.round(fx) + i))] === cover) same++;
-      if (same < 7) cover = COVER.MOOR;
+      if (same < (small ? 7 : 5)) cover = COVER.MOOR;
     }
     let r = ROLE.BASE;
     if (cover === COVER.SHALLOW || cover === COVER.DEEP) { r = I.water; water[o] = 1; }
@@ -77,7 +77,7 @@ export function thumbSheet(world, n, sheet = null) {
     const o = y * n + x;
     const shore = water[o] !== water[o + 1] || water[o] !== water[o + n];
     if (!shore && (water[o] || (lv[o] === lv[o + 1] && lv[o] === lv[o + n]))) continue;
-    if (!shore && Math.max(Math.abs(hs[o + 1] - hs[o]), Math.abs(hs[o + n] - hs[o])) > interval * (small ? 0.3 : 0.55)) continue;   // too steep to rule apart
+    if (!shore && Math.max(Math.abs(hs[o + 1] - hs[o]), Math.abs(hs[o + n] - hs[o])) > interval * (small ? 0.3 : 0.34)) continue;   // too steep to rule apart
     role[o] = ROLE.IDX; line_[o] = 1;
   }
   return { n, role, line: line_ };
@@ -126,8 +126,8 @@ export function createPlayback() {
    * done: 0..1 how far into "finished record" (groove inked, marks settled).
    */
   function drawSheet(fb, o) {
-    const { thumb, pal, pre, route, f, ox, oy, t, done } = o;
-    const n = thumb.n, day = pal.day;
+    const { thumb, pal, pre, route, f, ox, oy, t, done, quiet } = o;
+    const n = thumb.n, day = quiet || pal.day;       // 'quiet': the pressed record, where nothing outshines the groove
     const { groove, ign } = pre;
     for (let y = 0; y < n; y++) {
       const Y = oy + y;
@@ -145,17 +145,28 @@ export function createPlayback() {
         const g = groove[k];
         if (g >= 0 && g <= f) {
           const h = f - g;
-          c = h < 0.015 ? U.snow : h < 0.05 ? U.flame : h < 0.11 ? U.ember : U.magenta;
+          c = quiet ? (h < 0.03 ? U.snow : h < 0.09 ? U.paper : U.flame) : h < 0.015 ? U.snow : h < 0.05 ? U.flame : h < 0.11 ? U.ember : U.magenta;
         }
         fb[Y * SW + ox + x] = c;
       }
     }
     // the groove's lip: one dark pixel below it, so it reads as cut and not drawn
-    for (let y = 1; y < n; y++) for (let x = 0; x < n; x++) {
+    for (let y = quiet ? n : 1; y < n; y++) for (let x = 0; x < n; x++) {
       const k = y * n + x;
       if (groove[k] >= 0 || groove[k - n] < 0 || groove[k - n] > f) continue;
       const Y = oy + y;
       if (Y >= 0 && Y < SH) fb[Y * SW + ox + x] = U.ink;
+    }
+    // on the big record the groove is two pixels wide, inked either side
+    if (quiet) {
+      const lit = (x, y) => x >= 0 && y >= 0 && x < n && y < n && groove[y * n + x] >= 0 && groove[y * n + x] <= f;
+      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+        if (lit(x, y)) continue;
+        const Y = oy + y;
+        if (Y < 0 || Y >= SH) continue;
+        if (lit(x - 1, y) || lit(x, y - 1)) fb[Y * SW + ox + x] = f - groove[lit(x - 1, y) ? y * n + x - 1 : (y - 1) * n + x] < 0.09 ? U.paper : U.flame;
+        else if (lit(x + 1, y) || lit(x, y + 1) || lit(x - 2, y) || lit(x, y - 2)) fb[Y * SW + ox + x] = U.ink;
+      }
     }
     // marks flare as the stone passes, then settle into a small sign
     for (const m of route.marks) {

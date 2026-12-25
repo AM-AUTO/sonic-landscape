@@ -28,7 +28,13 @@ class Voice {
   cc(o, t) { see(t); } set(o, t) { see(t); } setHarmony(m, t) { see(...m, t); } setMaterial(c, t) { see(c, t); }
   drive(o, t) { see(...Object.values(o), t); } freeze(on, t) { see(t); } lift(t) { see(t); } allOff(t) { see(t); }
 }
-const VOICES = { FM: Voice, PSG: Voice, Breaks: Voice, Acid: Voice, Stylus: Voice, Strings: Voice, Keys: Voice, Tape: Voice, PATCHES };
+const cloudCalls = [];
+class Cloud extends Voice {
+  listen(...n) { cloudCalls.push(['listen', ...n]); }
+  play(o, t) { see(...Object.values(o).flat(), t); cloudCalls.push(['play', o.density, o.size, t]); }
+  stop(t) { see(t); cloudCalls.push(['stop', t]); }
+}
+const VOICES = { FM: Voice, PSG: Voice, Breaks: Voice, Acid: Voice, Stylus: Voice, Strings: Voice, Keys: Voice, Tape: Voice, Cloud, PATCHES };
 
 function fakeEngine() {
   const ctx = { currentTime: 0, sampleRate: 44100 };
@@ -285,13 +291,13 @@ const NEW = ['corryvreckan', 'cruachan', 'lyon', 'cuillin', 'rannoch', 'cairngor
 const bpmOf = (id) => ALBUM.find((t) => t.id === id).bpm;
 
 /** finish a level and play its record for `seconds` */
-function record(id, seconds, { skipAt = Infinity, order = LEVELS.map((l) => l.id) } = {}) {
+function record(id, seconds, { skipAt = Infinity, order = LEVELS.map((l) => l.id), delay = 0.05 } = {}) {
   const level = levelOf(id);
   const score = new Score(fakeEngine(), { voices: VOICES, seed: 6, order });
   score.rig.trace = [];
   score.setLevel(level);
   run(score, level, 3);
-  run(score, level, 0.05, () => ({ levelComplete: true, events: [{ type: 'level-complete' }] }));
+  run(score, level, delay, () => ({ levelComplete: true, events: [{ type: 'level-complete' }] }));
   const marks = [['poi', 'trig'], ['land'], ['poi', 'cairn'], ['skim'], ['poi', 'stone'], ['hit'], ['poi', 'summit'], ['gate']].map(([kind, type], i) => ({ t: i * 10, x: i, y: i, kind, type, power: 0.8 }));
   const ctx = score.ctx, t0 = ctx.currentTime;
   for (let t = 0; t < Math.min(seconds, skipAt); t += 0.05) {
@@ -447,4 +453,25 @@ test('a long gap between updates skips ahead instead of bursting', () => {
   const burst = score.rig.trace.slice(before);
   assert.ok(burst.length < 60, `${burst.length} events at once`);
   assert.ok(burst.every((e) => e.t >= score.ctx.currentTime - 0.3), 'something scheduled in the past');
+});
+
+test('a written breakdown is played as grains: 4 to 80 a second, 250 to 15 ms, then let go', () => {
+  cloudCalls.length = 0;
+  const score = make('cruachan', 3), level = levelOf('cruachan');
+  run(score, level, 50, () => ({ player: { speed: 4 } }));
+  assert.ok(score.logList.some((e) => e.kind === 'breakdown'));
+  const plays = cloudCalls.filter((c) => c[0] === 'play');
+  assert.ok(plays.length > 20);
+  assert.ok(plays[0][1] < 6 && plays[0][2] > 0.2, `starts ${plays[0]}`);
+  assert.ok(plays.some((p) => p[1] > 60 && p[2] < 0.025), 'never reaches the swarm');
+  assert.ok(cloudCalls.some((c) => c[0] === 'stop'));
+  assert.deepEqual(score.rig.errors, []);
+});
+
+test('the last A waits for the record even when the record starts two seconds after the crossing', () => {
+  const { score, t0, level } = record('nevis', 28, { delay: 2.2 });
+  assert.ok(!score.logList.some((e) => e.kind === 'final-a' && e.t < t0 + 24), 'the ending played before the record');
+  run(score, level, 20, () => ({ levelComplete: true, gateOpen: true, form: 4 }));
+  const one = score.logList.find((e) => e.kind === 'one-a'), a = score.logList.find((e) => e.kind === 'final-a'), lift = score.logList.find((e) => e.kind === 'needle-lift');
+  assert.ok(one && a && lift && one.t < a.t && a.t < lift.t, JSON.stringify({ one, a, lift }));
 });

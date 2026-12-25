@@ -5,6 +5,7 @@
  */
 import { MAP_SIZE as S, CELL_METERS } from './codes.js';
 import { hash2f } from '../core/rng.js';
+import { runSync } from './slices.js';
 
 export const WATER_NONE = 0, WATER_SHALLOW = 1, WATER_DEEP = 2;
 
@@ -109,6 +110,10 @@ export class Heap {
  * flowTo[i] = downstream cell index (-1 at outlets).
  */
 export function computeFlow(h, water, bodyOf, bodies, noise = null) {
+  return runSync(computeFlowSteps(h, water, bodyOf, bodies, noise));
+}
+
+export function* computeFlowSteps(h, water, bodyOf, bodies, noise = null) {
   const N = S * S;
   const fill = new Float64Array(N);
   const closed = new Uint8Array(N);
@@ -119,6 +124,7 @@ export function computeFlow(h, water, bodyOf, bodies, noise = null) {
   // Route on a lightly jittered copy of the terrain: a small domain warp (~1.5 cells, ~11-cell wavelength)
   // plus a little relief noise make burns meander instead of running in straight D8 lines.
   for (let i = 0; i < N; i++) {
+    if ((i & 4095) === 4095) yield;
     const x = i % S, y = (i / S) | 0;
     let v = h[i];
     if (noise) {
@@ -133,9 +139,11 @@ export function computeFlow(h, water, bodyOf, bodies, noise = null) {
   for (let y = 0; y < S; y++) { seed(y * S); seed(y * S + S - 1); }
   for (let i = 0; i < N; i++) { const id = bodyOf[i]; if (id && bodies[id - 1].sea) seed(i); }
   const EPS = 0.002;
+  yield;
   while (heap.n > 0) {
     const c = heap.pop();
     order[on++] = c;
+    if ((on & 8191) === 0) yield;
     const cx = c % S, cy = (c / S) | 0;
     const fc = fill[c];
     for (let d = 0; d < 8; d++) {

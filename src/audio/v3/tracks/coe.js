@@ -70,13 +70,13 @@ export default {
   },
   sections: {
     // strings, forte, at half the speed of what is coming
-    wander: { pad: 1, bright: 0.55, bass: ['low'], theme: 'full', counter: false, fx: { size: 7, delay: '1/8', fb: 0.35, crunch: 0.1 }, trim: -3.5 },
+    wander: { pad: 1, bright: 0.55, bass: ['low'], theme: 'full', counter: false, fx: { size: 7, delay: '1/8', fb: 0.35, crunch: 0.1 }, trim: -1.5 },
     // strings gone: a reed, the break and the acid in a small dry room
     key1: { lead: 'theme2', pad: 0, bright: 0.5, bass: ['a2'], cycle: [['cut1', 'cut2'], ['cut3', 'cut1'], ['drill1', 'drill3']], theme: 'full',
-      fx: { size: 1.6, delay: '1/8', fb: 0.3, crunch: 0.4 }, trim: -5 },
+      fx: { size: 1.6, delay: '1/8', fb: 0.3, crunch: 0.4 }, trim: -6 },
     // strings back over it; after a breath the drums go out for four bars and it returns harder, the acid carrying the tune
     key2: { pad: 0.8, bright: 0.6, bass: ['a1', 'a2'], cycle: [['cut1', 'cut2'], ['cut3', 'cut4'], ['drill1', 'drill2', 'drill3']], theme: 'full',
-      brk: { at: 16, bars: 4, every: 32, keep: ['pad', 'theme'], after: { lead: 'theme3', comp: 'pulse', bright: 0.8, trim: -0.8 } }, fx: { size: 2.8, delay: '1/8', fb: 0.3, crunch: 0.4 }, trim: -4.5 },
+      brk: { at: 16, bars: 4, every: 32, keep: ['pad', 'theme'], after: { lead: 'theme3', comp: 'pulse', bright: 0.8, trim: -0.8 } }, fx: { size: 2.8, delay: '1/8', fb: 0.3, crunch: 0.4 }, trim: -5 },
     key3: { lead: 'theme3', pad: 0.9, bright: 0.65, bass: ['a3', 'a1'], cycle: [['cut4', 'cut5'], ['cut6', 'cut3'], ['drill2', 'drill4']], comp: 'pulse', theme: 'full',
       brk: { at: 8, bars: 4, every: 32, keep: ['pad', 'theme'], after: { lead: 'theme', bright: 0.85, trim: -0.6 } }, fx: { size: 2.4, delay: '1/8', fb: 0.32, crunch: 0.45 }, trim: -4.5 },
     peak: { pad: 1, bright: 0.95, bass: ['a3', 'a1', 'a2'], cycle: [['cut5', 'cut6'], ['drill1', 'drill2'], ['drill4', 'drill3']], fills: ['fill1', 'fill2'], fillEvery: 4, comp: 'pulse', theme: 'full', double: -12,

@@ -30,6 +30,7 @@ async function bakeTables(ctx, engine) {
   const offline = typeof ctx.startRendering === 'function';
   const jobs = [];
   if (voices.Stylus && voices.Stylus.warm) jobs.push(voices.Stylus.warm(ctx.sampleRate));
+  if (voices.Tape && voices.Tape.warm) jobs.push(voices.Tape.warm(ctx.sampleRate));
   if (engine.noiseWarm) jobs.push(() => engine.noiseWarm('white', 4), () => engine.noiseWarm('pink', 4));
   for (const step of jobs) {
     while (!step(offline ? 1e9 : 8)) if (!offline) await new Promise((r) => setTimeout(r, 0));

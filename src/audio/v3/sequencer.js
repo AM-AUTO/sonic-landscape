@@ -103,7 +103,7 @@ export class Sequencer {
   /** the 16th nearest to t (either side) */
   nearestGrid(t) { const sd = this.sd; return this.tNext + Math.round((t - this.tNext) / sd) * sd; }
   /** the record is over: the last chord may come (and, having waited, lifts sooner) */
-  release() { if (this.holding) { this.holding = false; this.quick = true; } }
+  release() { if (this.holding) { this.holding = false; this.quick = true; this.finalFrom = null; this.lone = 0; this.saidA = false; this.silent = false; } }
   /** the start time of the first bar not yet planned */
   upcomingBar() { return this.tNext + ((16 - (this.step % 16)) % 16) * this.sd; }
 
@@ -211,7 +211,9 @@ export class Sequencer {
       if (this.hooks.onChord) this.hooks.onChord(chord, t, this.chordBars * this.barDur);
     }
 
-    if (this.final && this.section === 'runout' && !this.holding) {
+    // the record (the route played back) starts a couple of seconds after the crossing and holds the last A for itself,
+    // so the ending waits long enough to know whether there is going to be one
+    if (this.final && this.section === 'runout' && !this.holding && t - this.runoutT >= 2.5) {
       this.setGates({}, t);
       if (this.finalFrom === null) this.finalFrom = this.bar;
       this.finalRunout(this.bar - this.finalFrom, info);
@@ -333,9 +335,9 @@ export class Sequencer {
       }
       return false;
     }
+    if (X.kind === 'offset') { if (!this.done.has(X.kind) && this.late(rel)) say(); return false; }
     if (!peak) return false;
 
-    if (X.kind === 'offset') { if (!this.done.has(X.kind)) say(); return false; }
     if (X.kind === 'latekick') { if (rel === X.at) say(); return false; }
     if (X.kind === 'onehit') {
       if (!this.done.has(X.kind) && chordStart && chord.sym === X.on) {
@@ -407,15 +409,28 @@ export class Sequencer {
       if (this.silentFrom !== undefined && rel >= this.silentFrom && rel < this.silentFrom + X.silence) {
         this.cut = true;
         this.setGates({ drums: 0, comp: 0, pad: 0, bass: 0, acid: 0, tex: 0, piece: 0, piece2: 0, harm: 0, ground: 0, drone: 0 }, t);
-        if (rel === this.silentFrom) add(0, (tt) => {
-          this.rig.note('theme', this.track.parts.theme, 69, tt, info.barDur * X.silence, 0.7, { attack: 0.01 });
-          this.log({ t: tt, kind: 'one-a' });
-        });
+        if (rel === this.silentFrom) add(0, (tt) => this.oneA(tt, info.barDur * X.silence));
         return true;
       }
       return false;
     }
     return false;
+  }
+
+  /** the whole record cut away from a single note */
+  oneA(t, dur) {
+    this.saidA = true;
+    this.rig.note('theme', this.track.parts.theme, 69, t, dur, 0.7, { attack: 0.01 });
+    this.log({ t, kind: 'one-a' });
+  }
+
+  /**
+   * The break that comes back half a bar late: from the return of the first key section's breakdown on, and through the
+   * peak. (A player who opens the gate next to the last place hears only a bar or two of peak, so it cannot wait for it.)
+   */
+  late(rel) {
+    const B = this.track.sections.key1.brk;
+    return this.section === 'peak' || (this.section === 'key1' && rel >= B.at + B.bars);
   }
 
   /** every soft voice gone: three bare squares play the arrangement, dry */
@@ -626,8 +641,8 @@ export class Sequencer {
     const vel = fade * (this.section === 'peak' ? 1 : 0.9);
     // the surprises that live in the drums
     const X = this.track.surprise, how = {};
+    if (X && X.kind === 'offset' && this.late(rel)) how.rotate = X.steps;
     if (this.section === 'peak' && X) {
-      if (X.kind === 'offset') how.rotate = X.steps;
       if (X.kind === 'latekick') {
         const k = rel - X.at;
         if (k >= 0 && k < X.gone) how.noKick = true;
@@ -885,6 +900,12 @@ export class Sequencer {
   finalRunout(rel, info) {
     const { add, barDur } = info;
     const P = this.track.parts;
+    // a player who crossed before the last cameo ran out still hears the one A alone, a bar before everything answers it
+    if (rel === 0 && !this.saidA) this.lone = 1;
+    if (this.lone) {
+      if (rel === 0) { add(0, (t) => { this.rig.tune = 0; this.oneA(t, barDur * 0.98); }); return; }
+      rel -= this.lone;
+    }
     if (rel === 0) {
       this.log({ t: info.t, kind: 'final-a' });
       add(0, (t) => {

@@ -163,7 +163,7 @@ if (sel('poi')) for (const [i, t, n] of [[0, 0.35, 'i-day'], [0, 0.88, 'i-night'
 if (sel('levels')) for (let i = 0; i < 8; i++) { await save(`level-${i + 1}-day`, `P.level(${i},0.35)`); await save(`level-${i + 1}-night`, `P.level(${i},0.88)`); }
 if (sel('fx')) for (const n of ['groove', 'snow', 'water', 'gate', 'gatenight', 'tear']) await save('fx-' + n, `P.fx('${n}')`);
 if (sel('hud')) for (const n of ['prompt', 'north', 'banner', 'rest']) await save('hud-' + n, `P.hud('${n}')`);
-if (sel('real')) { await save('real-single', `P.real('coe',0.8,false)`); await save('real-album', `P.real('nevis',0.9,true)`); }
+if (sel('real')) { for (const id of ['coe','corryvreckan','rannoch','cairngorm','cuillin','nevis','lyon','cruachan']) await save('real-' + id, `P.real('${id}',0.8,false)`); await save('real-single', `P.real('coe',0.8,false)`); await save('real-album', `P.real('nevis',0.9,true)`); }
 if (sel('screens')) for (const n of ['map', 'complete', 'pause']) await save('screen-' + n, `P.screen('${n}')`);
 if (sel('record')) { for (const [i, u] of [[0, 0.3], [6, 0.62], [0, 1], [5, 0.8]]) await save(`record-${i + 1}-${Math.round(u * 100)}`, `P.record(${i},${u})`); for (const u of [-0.5, 0.55, 1]) await save(`record-album-${Math.round(u * 100)}`, `P.album(${u})`); await save('select', 'P.select()'); }
 if (sel('prints')) for (const id of ORDER) for (const ph of ['day', 'dusk', 'night']) { const t = await page.evaluate(`P.tod('${id}','${ph}')`); if (t == null) console.log('no', ph, id); else await save(`r3-${id}-${ph}`, `P.place('${id}',{tod:${t},n:8,sc:1})`); }

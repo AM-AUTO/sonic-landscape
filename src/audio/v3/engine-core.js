@@ -174,9 +174,10 @@ export function delayProcess(s, inL, inR, outL, outR, sendL, sendR, n, time, fb,
 export const CEILING = 0.87;          // sample peak; keeps inter-sample peaks under -1 dBFS
 /**
  * Width governor. The voices, the noise beds and the reverb are all wide at source (several are side-heavy), so the master
- * holds the side signal under a share of the mid in two bands: it only ever narrows. Side/mid ceilings in dB of energy.
+ * holds the side signal under a share of the mid in two bands. The top band is first lifted 2 dB, so that narrow,
+ * drum-led passages still open out before the ceiling applies. WIDE_LO / WIDE_HI: side/mid ceilings, dB of energy.
  */
-const SPLIT = 1600, WIDE_LO = -4, WIDE_HI = -9.5;
+const SPLIT = 1600, WIDE_LO = -4, WIDE_HI = -9.5, LIFT_HI = 1.25;
 /** true-peak limiter after the soft clip: ceiling before the final 0.95 gain, look-ahead window, interpolator half-length */
 const TP_CEIL = 0.875, HOLD = 48, TAPS = 12, DELAY = TAPS + HOLD - 2;
 const PHASES = [0.25, 0.5, 0.75].map((f) => Float64Array.from({ length: 2 * TAPS }, (_, k) => {
@@ -268,7 +269,7 @@ export function masterProcess(s, inL, inR, outL, outR, n) {
     const y1 = b0 * side + z[0]; z[0] = b1 * side - a1 * y1 + z[1]; z[1] = b0 * side - a2 * y1;
     const y2 = c0 * y1 + z[2]; z[2] = c1 * y1 - d1 * y2 + z[3]; z[3] = c0 * y1 - d2 * y2;
     sLp += k * (y2 - sLp); mLp += k * (mid - mLp);
-    const sHi = y2 - sLp, mHi = mid - mLp;
+    const sHi = (y2 - sLp) * (s.govern ? LIFT_HI : 1), mHi = mid - mLp;
     e[0] += mLp * mLp; e[1] += mHi * mHi; e[2] += sLp * sLp; e[3] += sHi * sHi;
     gLo += stepLo; gHi += stepHi;
     const wide = (sLp * gLo + sHi * gHi) * s.width;

@@ -68,11 +68,11 @@ export default {
   sections: {
     // the machine is already running: kick, the figure in five, the pump; the tune arrives on the ninth bar
     wander: { pad: 0, pad2: 0, bright: 0.4, bass: ['dub'], drums: ['run', 'run2'], fills: ['fill1'], seq: 0.7, theme: 'full', stateAt: 8,
-      swell: { at: 20, bars: 8, every: 32 }, brk: { at: 16, bars: 2, every: 32, keep: ['bass'], after: { comp: 'chug', drums: ['run2', 'skew'] } },
-      fx: { size: 3, delay: '3/16', fb: 0.5, crunch: 0.2 }, trim: -4 },
+      swell: { at: 20, bars: 8, every: 32 }, brk: { at: 16, bars: 4, every: 32, keep: ['bass'], after: { comp: 'chug', drums: ['run2', 'skew'], trim: -5.5 } },
+      fx: { size: 3, delay: '3/16', fb: 0.5, crunch: 0.2 }, trim: -1.5 },
     // the kick stops: a hall inside the mountain, choir and organ, the tune in full
     key1: { lead: 'theme2', pad: 1, pad2: 0.7, bright: 0.3, bass: ['deep'], drums: ['hall'], fills: ['hall'], seq: 0.3, theme: 'full', counter: true,
-      fx: { size: 9, delay: '3/8', fb: 0.62, crunch: 0.1 }, trim: -8 },
+      fx: { size: 9, delay: '3/8', fb: 0.62, crunch: 0.1 }, trim: -9 },
     // the dub beat: a square wave has the tune now
     key2: { lead: 'theme3', pad: 0.6, bright: 0.55, bass: ['dub', 'pumped'], drums: ['skew', 'skew2'], fills: ['fill1', 'fill2'], seq: 0.8, comp: 'chug', theme: 'full',
       fx: { size: 3.5, delay: '3/16', fb: 0.5, crunch: 0.3 }, trim: -3.5 },

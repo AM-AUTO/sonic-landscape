@@ -6,6 +6,7 @@
  * all palette swaps: nothing is ever laid over the map as a checkerboard, and contour lines have their own entries
  * so no phase can swallow them.
  */
+import { drain } from './slice.js';
 import { PAL, PAL_U32 as U, PAL_U32_LIST, PAL_INDEX } from './palette.js';
 import { SCREEN_W as SW, SCREEN_H as SH } from '../world/codes.js';
 import { COVER } from '../world/codes.js';
@@ -132,7 +133,8 @@ function makeClassifier(look) {
  * sheet = { W, role (Uint8 W*W), bare (the same without any lettering) }.
  * baked.under (mapbake) holds the sheet as it was before names were printed; where it differs, the pixel is a label.
  */
-export function buildSheet(baked, world) {
+export function buildSheet(baked, world) { return drain(buildSheetSteps(baked, world)); }
+export function* buildSheetSteps(baked, world) {
   const W = baked.W, px = baked.pixels, under = baked.under || baked.pixels, lk = baked.lvlKind;
   const { map, asRole } = makeClassifier(baked.look || lookOf(world.level));
   const role = new Uint8Array(W * W), bare = new Uint8Array(W * W);
@@ -141,6 +143,7 @@ export function buildSheet(baked, world) {
   let lastC = -1, lastI = 0;
   const idxOf = (c) => { if (c !== lastC) { lastC = c; const i = map.get(c); lastI = i === undefined ? 0 : i; } return lastI; };
   for (let y = 0; y < W; y++) {
+    if ((y & 31) === 31) yield;
     const cr = ((y / P) | 0) * N;
     for (let x = 0; x < W; x++) {
       const k = y * W + x;
@@ -158,6 +161,7 @@ export function buildSheet(baked, world) {
   const label = new Uint8Array(W * W);
   for (let y = 1; y < W - 1; y++) for (let x = 1; x < W - 1; x++) {
     const k = y * W + x;
+    if (x === 1 && (y & 63) === 63) yield;
     if (role[k] === bare[k]) continue;
     for (let j = -W; j <= W; j += W) { label[k + j - 1] = 1; label[k + j] = 1; label[k + j + 1] = 1; }
   }

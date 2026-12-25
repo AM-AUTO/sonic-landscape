@@ -13,6 +13,7 @@
  *   release  Loch Etchachan at dawn, then down Glen Derry and Glen Luibeg into the Làirig Ghrù and out south
  * Names marked * are invented descriptive Gaelic, to be checked.
  */
+import { slicedSculpt } from '../slices.js';
 const upCorries = [[192, 12], [198, 36], [210, 62], [222, 86], [226, 104]];                  // Glenmore up the Fiacaill
 const plateauPath = [[226, 104], [206, 120], [180, 130], [158, 146], [140, 162], [134, 168]];  // the cairned path to Macdui
 const toCairnGorm = [[226, 104], [244, 102], [262, 102]];
@@ -29,10 +30,11 @@ const avon = [[238, 208], [270, 202], [306, 198], [348, 196]];
  * A footpath that follows the ground: a least-effort track (slope-weighted A* on the sculpted heightfield,
  * with a little noise so it wanders) between each pair of waypoints, avoiding the given water circles.
  */
-function trail(T, pts, avoid = []) {
+function* trail(T, pts, avoid = []) {
   const S = T.size, h = T.height, out = [];
   const cl = (v) => Math.max(0, Math.min(S - 1, Math.round(v)));
   for (let k = 0; k < pts.length - 1; k++) {
+    if (k) yield;
     const ax = cl(pts[k][0]), ay = cl(pts[k][1]), bx = cl(pts[k + 1][0]), by = cl(pts[k + 1][1]);
     const m = 22;
     const x0 = Math.max(0, Math.min(ax, bx) - m), x1 = Math.min(S - 1, Math.max(ax, bx) + m);
@@ -106,99 +108,170 @@ export default {
 
   season: { night: 0.70, dawn: 0.07, dusk: 0.07, startTime: 0.09, snowline: 600 },
 
-  sculpt(T) {
+  sculpt: slicedSculpt(function* (T) {
+    yield;
     T.fill(860);
-    T.addNoise({ scale: 110, amp: 45, octaves: 3, offset: 1 });
-    T.addNoise({ scale: 42, amp: 16, octaves: 3, ridged: true, warp: 16, offset: 2 });
-    T.addNoise({ scale: 14, amp: 7, octaves: 2, offset: 3 });
+    yield;
+    yield* T.steps.addNoise({ scale: 110, amp: 45, octaves: 3, offset: 1 });
+    yield;
+    yield* T.steps.addNoise({ scale: 42, amp: 16, octaves: 3, ridged: true, warp: 16, offset: 2 });
+    yield;
+    yield* T.steps.addNoise({ scale: 14, amp: 7, octaves: 2, offset: 3 });
 
     // the tableland and, over the Làirig, Braeriach's
-    T.plateau({ x: 205, y: 196, rx: 150, ry: 124, angle: 0.08, height: 1135, edge: 60, rough: 0.36 });
-    T.plateau({ x: 300, y: 270, rx: 60, ry: 44, angle: -0.5, height: 1100, edge: 30, rough: 0.4 });   // the Beinn Mheadhoin lobe
-    T.plateau({ x: 0, y: 186, rx: 62, ry: 150, height: 1165, edge: 34, rough: 0.34 });
+    yield;
+    yield* T.steps.plateau({ x: 205, y: 196, rx: 150, ry: 124, angle: 0.08, height: 1135, edge: 60, rough: 0.36 });
+    yield;
+    yield* T.steps.plateau({ x: 300, y: 270, rx: 60, ry: 44, angle: -0.5, height: 1100, edge: 30, rough: 0.4 });   // the Beinn Mheadhoin lobe
+    yield;
+    yield* T.steps.plateau({ x: 0, y: 186, rx: 62, ry: 150, height: 1165, edge: 34, rough: 0.34 });
     const onTop = (x, y, hh) => (hh > 1060 ? 1 : 0);
-    T.addNoise({ scale: 44, amp: 24, octaves: 3, mask: onTop, offset: 5 });
-    T.addNoise({ scale: 13, amp: 6, octaves: 2, mask: onTop, offset: 6 });
+    yield;
+    yield* T.steps.addNoise({ scale: 44, amp: 24, octaves: 3, mask: onTop, offset: 5 });
+    yield;
+    yield* T.steps.addNoise({ scale: 13, amp: 6, octaves: 2, mask: onTop, offset: 6 });
     // the tops
-    T.dome({ x: 264, y: 100, radius: 24, height: 110, steep: 0.2, warp: 0.3 });   // Cairn Gorm
-    T.dome({ x: 174, y: 104, radius: 16, height: 80, steep: 0.2, warp: 0.3 });    // Cairn Lochan
-    T.dome({ x: 134, y: 168, radius: 32, height: 175, steep: 0.2, warp: 0.3 });   // Ben Macdui
-    T.dome({ x: 304, y: 246, radius: 20, height: 60, steep: 0.6, warp: 0.4, jagged: 0.5 });   // Beinn Mheadhoin and its tors
-    T.dome({ x: 190, y: 292, radius: 22, height: 40, steep: 0.3, warp: 0.3 });    // Derry Cairngorm
-    T.dome({ x: 34, y: 140, radius: 26, height: 130, steep: 0.2, warp: 0.3 });    // Braeriach
+    yield;
+    yield* T.steps.dome({ x: 264, y: 100, radius: 24, height: 110, steep: 0.2, warp: 0.3 });   // Cairn Gorm
+    yield;
+    yield* T.steps.dome({ x: 174, y: 104, radius: 16, height: 80, steep: 0.2, warp: 0.3 });    // Cairn Lochan
+    yield;
+    yield* T.steps.dome({ x: 134, y: 168, radius: 32, height: 175, steep: 0.2, warp: 0.3 });   // Ben Macdui
+    yield;
+    yield* T.steps.dome({ x: 304, y: 246, radius: 20, height: 60, steep: 0.6, warp: 0.4, jagged: 0.5 });   // Beinn Mheadhoin and its tors
+    yield;
+    yield* T.steps.dome({ x: 190, y: 292, radius: 22, height: 40, steep: 0.3, warp: 0.3 });    // Derry Cairngorm
+    yield;
+    yield* T.steps.dome({ x: 34, y: 140, radius: 26, height: 130, steep: 0.2, warp: 0.3 });    // Braeriach
+    yield;
     T.ridge({ points: [[120, 248, 60], [124, 286, 40], [130, 318, 10]], width: 14, sharpness: 0.8, jagged: 0.2 });   // Càrn a' Mhaim
-    T.dome({ x: 118, y: 44, radius: 22, height: 300, steep: 0.1, warp: 0.3 });   // Creag a' Chalamain
+    yield;
+    yield* T.steps.dome({ x: 118, y: 44, radius: 22, height: 300, steep: 0.1, warp: 0.3 });   // Creag a' Chalamain
 
     // Glen More: the broad trough at the north foot
+    yield;
     T.carveGlen({ points: [[-10, 22, 340], [90, 28, 326], [180, 26, 312], [270, 22, 330], [394, 16, 370]], width: 88, profile: 'U', flat: 0.14, wobble: 0.55 });
     // the Làirig Ghrù: a deep trench north to south, its summit at the Pools of Dee
     const lairigLine = [[54, 0, 420], [64, 36, 500], [80, 76, 590], [76, 112, 670], [64, 146, 750], [70, 180, 815], [80, 200, 835], [94, 228, 790], [92, 262, 720], [80, 296, 650], [84, 330, 600], [96, 356, 560], [84, 384, 520]];
+    yield;
     T.carveGlen({ points: lairigLine, width: 15, profile: 'U', flat: 0.2, wobble: 0.35, meander: 4 });   // the trench, narrow at the pass
+    yield;
     T.carveGlen({ points: lairigLine.slice(0, 6).map(([x, y, z]) => [x, y, z + 50]), width: 32, profile: 'U', flat: 0.2, wobble: 0.45, meander: 4 });   // opening north
+    yield;
     T.carveGlen({ points: lairigLine.slice(8).map(([x, y, z]) => [x, y, z + 40]), width: 28, profile: 'U', flat: 0.2, wobble: 0.45, meander: 4 });    // opening south
     // Loch Avon's trough
+    yield;
     T.carveGlen({ points: [[230, 208, 740], [260, 202, 726], [300, 197, 722], [340, 193, 700], [384, 186, 660]], width: 24, profile: 'U', flat: 0.3, wobble: 0.3 });
     // Coire Etchachan and Glen Derry, falling south-east
+    yield;
     T.carveGlen({ points: [[226, 252, 915], [234, 278, 810], [250, 300, 710], [272, 314, 625], [292, 334, 560], [300, 360, 515], [318, 384, 470]], width: 19, profile: 'U', flat: 0.3, wobble: 0.45, meander: 5 });
     // Glen Luibeg, round the foot of Càrn a' Mhaim into the Làirig
+    yield;
     T.carveGlen({ points: [[294, 352, 525], [272, 364, 552], [244, 368, 582], [212, 360, 615], [182, 344, 650], [156, 330, 680], [130, 326, 690], [108, 336, 660], [96, 340, 610]], width: 15, profile: 'U', flat: 0.25, wobble: 0.45, meander: 4 });
     // the Chalamain Gap
+    yield;
     T.carveGlen({ points: [[150, 50, 520], [132, 56, 560], [112, 62, 560], [92, 68, 540]], width: 6, profile: 'V', depth: 60, wobble: 0.3 });
     // the hanging corrie of Loch Etchachan, open to the south-east
+    yield;
     T.corrie({ x: 222, y: 238, radius: 15, depth: 190, open: Math.PI * 0.32 });
     // the northern corries, open to Glenmore
+    yield;
     T.corrie({ x: 168, y: 118, radius: 16, depth: 290, open: -1.85 });   // Coire an Lochain, looking north-west
+    yield;
     T.corrie({ x: 158, y: 110, radius: 10, depth: 190, open: -2.2 });    // its lop-sided western lobe
+    yield;
     T.corrie({ x: 208, y: 112, radius: 21, depth: 330, open: -1.45 });   // Coire an t-Sneachda, the big one
+    yield;
     T.corrie({ x: 220, y: 102, radius: 12, depth: 230, open: -1.15 });   // its eastern bay
+    yield;
     T.corrie({ x: 196, y: 124, radius: 9, depth: 120, open: -1.75 });    // its western bay
+    yield;
     T.corrie({ x: 241, y: 98, radius: 11, depth: 190, open: -1.62 });    // Coire Cas, small and high
+    yield;
     T.corrie({ x: 284, y: 96, radius: 13, depth: 230, open: -1.1 });     // Coire na Ciste, opening north-east
+    yield;
     T.corrie({ x: 296, y: 84, radius: 8, depth: 110, open: -0.9 });
     // the spurs between them (the Fiacaills) and broken headwalls
+    yield;
     T.ridge({ points: [[187, 112, 40], [184, 94, 34], [189, 72, 12]], width: 7, sharpness: 1, jagged: 0.6, meander: 3 });
+    yield;
     T.ridge({ points: [[226, 104, 36], [229, 86, 28], [226, 64, 8]], width: 6, sharpness: 1, jagged: 0.6, meander: 3 });
+    yield;
     T.ridge({ points: [[262, 96, 30], [264, 78, 24], [268, 56, 6]], width: 7, sharpness: 0.9, jagged: 0.5, meander: 3 });
     const northFace = (x, y) => (x > 140 && x < 320 ? Math.max(0, 1 - Math.abs(y - 100) / 34) : 0);
-    T.addNoise({ scale: 9, amp: 44, octaves: 2, ridged: true, mask: northFace, offset: 9 });
+    yield;
+    yield* T.steps.addNoise({ scale: 9, amp: 44, octaves: 2, ridged: true, mask: northFace, offset: 9 });
+    yield;
     T.smooth(1);
+    yield;
     T.fitMax(1309, 1180);
+    yield;
     T.peak({ x: 134, y: 168, height: 1309, radius: 14, search: 10 });   // Ben Macdui
+    yield;
     T.peak({ x: 34, y: 140, height: 1296, radius: 14, search: 10 });    // Braeriach
+    yield;
     T.peak({ x: 264, y: 100, height: 1245, radius: 12, search: 8 });    // Cairn Gorm
+    yield;
     T.peak({ x: 174, y: 100, height: 1215, radius: 10, search: 8 });    // Cairn Lochan
+    yield;
     T.peak({ x: 304, y: 246, height: 1182, radius: 10, search: 8 });    // Beinn Mheadhoin
+    yield;
     T.peak({ x: 190, y: 292, height: 1155, radius: 10, search: 8 });    // Derry Cairngorm
+    yield;
     T.peak({ x: 118, y: 44, height: 787, radius: 10, search: 8 });      // Creag a' Chalamain
+    yield;
     T.clampTo(304, 1309);
 
+    yield;
     T.loch({ x: 148, y: 26, rx: 20, ry: 9, angle: 0.1, depth: 6, wobble: 0.4 });                          // Loch Morlich
+    yield;
     T.loch({ x: 300, y: 18, rx: 4, ry: 3, depth: 3, kind: 'lochan' });                                    // An Lochan Uaine
+    yield;
     T.loch({ points: [[246, 204], [274, 200], [306, 197]], width: 5.5, level: 726, depth: 22, wobble: 0.45 });  // Loch Avon
+    yield;
     T.loch({ x: 222, y: 242, rx: 7, ry: 5, angle: 0.5, depth: 5, kind: 'lochan' });                       // Loch Etchachan
+    yield;
     T.loch({ x: 172, y: 108, rx: 4, ry: 3, depth: 3, kind: 'lochan' });                                   // the corrie lochan
+    yield;
     T.loch({ x: 158, y: 136, rx: 2.5, ry: 2, depth: 1.5, kind: 'lochan' });                               // Lochan Buidhe
+    yield;
     T.loch({ x: 78, y: 200, rx: 2.5, ry: 2, depth: 1.5, kind: 'lochan' });                                // the Pools of Dee
+    yield;
     T.loch({ x: 79, y: 210, rx: 2.2, ry: 1.8, depth: 1.5, kind: 'lochan' });
 
     const water = [{ x: 148, y: 26, r: 22 }, { x: 300, y: 18, r: 5 }, { x: 222, y: 242, r: 8 }, { x: 172, y: 108, r: 5 }, ...T.avoidAlong([[246, 204], [274, 200], [306, 197]], 7)];
-    for (const p of [morlich, upCorries, plateauPath, toCairnGorm, coireRaibeirt, etchachan, luibeg, lairig, chalamain, ryvoan, avon]) T.path(trail(T, p, water));
+    yield;
+    for (const p of [morlich, upCorries, plateauPath, toCairnGorm, coireRaibeirt, etchachan, luibeg, lairig, chalamain, ryvoan, avon]) { yield; T.path(yield* trail(T, p, water)); }
 
+    yield;
     T.label(134, 168, 'Beinn Mhic Dhuibh', 'peak');
+    yield;
     T.label(264, 100, 'Càrn Gorm', 'peak');
+    yield;
     T.label(174, 100, 'Càrn an Lochain', 'peak');
+    yield;
     T.label(34, 140, 'Bràigh Riabhach', 'peak');
+    yield;
     T.label(304, 246, 'Beinn Mheadhoin', 'peak');
+    yield;
     T.label(120, 300, 'Càrn a\' Mhaim', 'peak');
+    yield;
     T.label(208, 122, 'Coire an t-Sneachda', 'glen');
+    yield;
     T.label(76, 250, 'Làirig Ghrù', 'glen');
+    yield;
     T.label(280, 210, 'Loch A\' an', 'water');
+    yield;
     T.label(148, 20, 'Loch Mhùrlaig', 'water');
+    yield;
     T.label(222, 234, 'Loch Eiteachan', 'water');
+    yield;
     T.label(246, 220, 'Shelter Stone', 'feature');   // Clach Dhìon (no symbol: the POI marks it)
+    yield;
     T.label(200, 48, 'Gleann Mòr', 'glen');
+    yield;
     T.label(270, 334, 'Gleann Doire', 'glen');
-  },
+  }),
 
   cover: { treeline: 560, woodDensity: 0.55, woodMin: 300, woodSlope: 0.45, bogFlatness: 0.05, bogMax: 600, bogAmount: 0.3, snowline: 600, snowSlope: 1.0, rockline: 720, rockAmount: 0.5, cragSlope: 0.8, cragMinH: 820, cragStrata: 0.25, cragJitter: 0.14, screeMinH: 650, streamThreshold: 2000, riverThreshold: 6500, fallDrop: 30 },
 

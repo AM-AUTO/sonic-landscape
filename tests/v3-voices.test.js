@@ -13,6 +13,7 @@ import { bakeBreak, retrigPlan, kick, KICKS, KITS, HIT_KINDS } from '../src/audi
 import { bakeTones, bakeMaterials, MATERIAL_IDS } from '../src/audio/v3/voices/stylus-bake.js';
 import { createCloud, cloudMessage, cloudProcess, quantiseSemis } from '../src/audio/v3/worklets/cloud-core.js';
 import { mulberry32 } from '../src/core/rng.js';
+import { Tape, bakeTape, tapeTables } from '../src/audio/v3/voices/tape.js';
 import { mtof } from '../src/audio/v3/worklets/util.js';
 import { fft } from '../tools/lib/wav.mjs';
 
@@ -323,4 +324,17 @@ test('stylus: grains shorten and scatter as they quicken; top opens the band abo
     return e / t;
   };
   assert.ok(high(1) > 3 * high(0));
+});
+
+// ------------------------------------------------------------------ tape
+test('tape: the sliced warm yields often and gives bit for bit what the synchronous bake gives', () => {
+  const step = Tape.warm(SR);
+  let steps = 1;
+  while (!step(0)) steps++;                                     // budget 0: one yield per call
+  assert.ok(steps > 100, `only ${steps} steps`);
+  assert.equal(Tape.warm(SR)(), true);
+  const a = tapeTables(SR), b = bakeTape(SR);
+  assert.notEqual(a, b);
+  const flat = (t) => [...t.hiss, ...t.top, ...t.crackle, t.lift].map((x) => Buffer.from(x.buffer));
+  flat(a).forEach((x, i) => assert.ok(x.equals(flat(b)[i]), `buffer ${i} differs`));
 });

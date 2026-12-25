@@ -19,13 +19,13 @@ const fin = (v, d) => (Number.isFinite(v) ? v : d);
 
 /** per-track balance: channel gain multipliers (measured from renders), tape bed levels */
 export const MIX = Object.freeze({
-  corryvreckan: { level: 1, gains: { lead: 1.4 }, tape: { hiss: 0.3, crackle: 0.32, wow: 0.55 } },
-  cruachan:     { level: 0.84, gains: { comp: 1.7, drums: 0.92, bass: 0.85, lead: 1.1 }, tape: { hiss: 0.08, crackle: 0.04, wow: 0.05 } },
+  corryvreckan: { level: 1, gains: { lead: 1.4 }, duck: 0.3, tape: { hiss: 0.3, crackle: 0.32, wow: 0.55 } },
+  cruachan:     { level: 0.84, gains: { comp: 1.7, drums: 1, bass: 1.15, lead: 1.1 }, duck: 0.26, tape: { hiss: 0.08, crackle: 0.04, wow: 0.05 } },
   lyon:         { level: 1, tape: { hiss: 0.16, crackle: 0.12, wow: 0.2 } },
-  rannoch:      { level: 1, gains: { comp: 1.4, bass: 0.9 }, tape: { hiss: 0.14, crackle: 0.22, wow: 0.18 } },
-  cairngorm:    { level: 1, gains: { lead: 1.8, pad: 0.7 }, tape: { hiss: 0.2, crackle: 0, wow: 0.1 } },
-  coe:          { level: 1, bright: 0.1, tape: { hiss: 0.08, crackle: 0.16, wow: 0.08 } },
-  cuillin:      { level: 0.84, gains: { lead: 1.9, drums: 0.85, bass: 0.8, comp: 1.3 }, bright: 0.25, tape: { hiss: 0.05, crackle: 0.03, wow: 0.04 } },
+  rannoch:      { level: 1, gains: { comp: 1.4, bass: 1.05 }, tape: { hiss: 0.14, crackle: 0.22, wow: 0.18 } },
+  cairngorm:    { level: 1, gains: { lead: 1.2, pad: 0.7 }, leadBright: 0.35, tape: { hiss: 0.2, crackle: 0, wow: 0.1 } },
+  coe:          { level: 1, gains: { bass: 1.3 }, bright: 0.1, tape: { hiss: 0.08, crackle: 0.16, wow: 0.08 } },
+  cuillin:      { level: 0.84, gains: { lead: 1.9, drums: 0.85, bass: 1.05, comp: 1.3 }, bright: 0.25, tape: { hiss: 0.05, crackle: 0.03, wow: 0.04 } },
   nevis:        { level: 0.89, tape: { hiss: 0.24, crackle: 0.3, wow: 0.35 } },
 });
 
@@ -161,6 +161,8 @@ export class Score {
     if (old) this.rig.allOff(t0);
     this.levelId = id; this.level = levelDef; this.track = track; this.visits++;
     const rng = new Rng((this.seed ^ Math.imul(i + 1, 2654435761) ^ Math.imul(this.visits, 40503)) >>> 0);
+    this.rig.leadBright = (MIX[track.id] || {}).leadBright || 0;
+    this.rig.duckTo = (MIX[track.id] || {}).duck || null;
     const next = this.neighbour(track, 1), before = this.neighbour(track, -1);
     this.seq = new Sequencer(this.rig, track, {
       rng, album: TRACKS, nextBpm: next ? next.bpm : null, final: i >= 0 ? i === this.order.length - 1 : !!track.final,

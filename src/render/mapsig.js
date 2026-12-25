@@ -141,14 +141,14 @@ function bres(x0, y0, x1, y1, fn) {
 const cellPx = (S, v) => v * S.P + S.P / 2;
 
 // ------------------------------------------------------------------------------- pass: fills
-export function sigFills(S) {
+export function* sigFillsSteps(S) {
   const { sig } = S.look;
-  if (sig.has('iceLochans')) iceLochans(S);
-  if (sig.has('pineRibbon')) pineFill(S);
-  if (sig.has('gullySnow')) gullySnow(S);
+  if (sig.has('iceLochans')) { yield; yield* iceLochansSteps(S); }
+  if (sig.has('pineRibbon')) { yield; yield* pineFillSteps(S); }
+  if (sig.has('gullySnow')) { yield; yield* gullySnowSteps(S); }
 }
 
-function iceLochans(S) {
+function* iceLochansSteps(S) {
   const { world, W, P, buf, cls, seed } = S, N = world.size;
   const { comp, size, sea } = waterComps(S);
   const max = Number.isFinite(S.raw.iceMax) ? S.raw.iceMax : Math.round(N * N * 0.012);
@@ -166,6 +166,7 @@ function iceLochans(S) {
   }
   const fill = U[S.look.print.ice], crack = U.ice, shore = U.waterDeep;
   for (let Y = 0; Y < W; Y++) {
+    if ((Y & 31) === 31) yield;
     const cy = (Y / P) | 0;
     for (let X = 0; X < W; X++) {
       const idx = Y * W + X;
@@ -180,13 +181,14 @@ function iceLochans(S) {
   S.iceCells = dil;
 }
 
-function pineFill(S) {
+function* pineFillSteps(S) {
   const { world, W, P, buf, cls, BY } = S, N = world.size;
   const reg = S.raw.pineRibbon;
   const pine = new Uint8Array(N * N);
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (world.cover[y * N + x] === COVER.WOOD && inRegion(reg, x, y)) pine[y * N + x] = 1;
   const base = S.C.paper, tint = U.wood;
   for (let Y = 0; Y < W; Y++) {
+    if ((Y & 63) === 63) yield;
     const cy = (Y / P) | 0;
     for (let X = 0; X < W; X++) {
       const idx = Y * W + X;
@@ -199,13 +201,14 @@ function pineFill(S) {
   S.pineCells = pine;
 }
 
-function gullySnow(S) {
+function* gullySnowSteps(S) {
   const { world, W, P, buf, cls, H, seed } = S;
   const raw = S.raw.gullySnow || {};
   const sl = world.level && world.level.season && world.level.season.snowline;
   const above = Number.isFinite(raw.above) ? raw.above : Number.isFinite(sl) ? sl * 0.9 : world.minH + (world.maxH - world.minH) * 0.62;
   const mask = S.snowMask || (S.snowMask = new Uint8Array(W * W));
   for (let Y = 1; Y < W - 1; Y++) {
+    if ((Y & 31) === 31) yield;
     for (let X = 1; X < W - 1; X++) {
       const idx = Y * W + X, c = cls[idx];
       if (isWater(c) || c === COVER.WOOD || c === COVER.SNOW) continue;
@@ -224,6 +227,7 @@ function gullySnow(S) {
   const edge = U.grid, snow = U.snow;
   for (let Y = 1; Y < W - 1; Y++) for (let X = 1; X < W - 1; X++) {
     const idx = Y * W + X;
+    if (X === 1 && (Y & 127) === 127) yield;
     if (!mask[idx]) continue;
     const e = !mask[idx - 1] || !mask[idx + 1] || !mask[idx - W] || !mask[idx + W];
     buf[idx] = e && ((X + Y) & 1) === 0 ? edge : snow;
@@ -231,23 +235,24 @@ function gullySnow(S) {
 }
 
 // ------------------------------------------------------------------------------ pass: ground
-export function sigGround(S) {
+export function* sigGroundSteps(S) {
   const { sig } = S.look;
-  if (sig.has('shingle')) shingle(S);
-  if (sig.has('bracken')) bracken(S);
-  if (sig.has('redScree')) redScree(S);
-  if (sig.has('gabbro')) gabbroRock(S);
-  if (sig.has('boulders')) boulders(S);
-  if (sig.has('fieldWalls')) fieldWalls(S);
-  if (sig.has('pineRibbon')) pineGlyphs(S);
+  if (sig.has('shingle')) { yield; yield* shingleSteps(S); }
+  if (sig.has('bracken')) { yield; yield* brackenSteps(S); }
+  if (sig.has('redScree')) { yield; yield* redScreeSteps(S); }
+  if (sig.has('gabbro')) { yield; yield* gabbroRockSteps(S); }
+  if (sig.has('boulders')) { yield; yield* bouldersSteps(S); }
+  if (sig.has('fieldWalls')) { yield; yield* fieldWallsSteps(S); }
+  if (sig.has('pineRibbon')) { yield; yield* pineGlyphsSteps(S); }
 }
 
-function shingle(S) {
+function* shingleSteps(S) {
   const { world, W, P, buf, cls, H, seed } = S, N = world.size;
   const d = seaDistance(S, 4);
   const low = world.minH + Math.max(22, (world.maxH - world.minH) * 0.05);
   const ink = U.ink, stone = U[S.look.print.rock];
   for (let Y = 0; Y < W; Y++) {
+    if ((Y & 31) === 31) yield;
     const cy = (Y / P) | 0;
     for (let X = 0; X < W; X++) {
       const idx = Y * W + X, c = cls[idx];
@@ -262,12 +267,13 @@ function shingle(S) {
   }
 }
 
-function bracken(S) {
+function* brackenSteps(S) {
   const { world, W, buf, cls, grad, H, seed } = S;
   const span = Math.max(1, world.maxH - world.minH);
   const rust = U.rust;
   const reg = S.raw.bracken;
   for (let Y = 0; Y < W; Y++) {
+    if ((Y & 31) === 31) yield;
     for (let X = 0; X < W; X++) {
       const idx = Y * W + X, c = cls[idx];
       if (c !== COVER.MOOR) continue;
@@ -285,11 +291,12 @@ function bracken(S) {
   }
 }
 
-function redScree(S) {
+function* redScreeSteps(S) {
   const { W, P, buf, cls, grad, seed } = S;
   const reg = S.raw.redScree;
   const rust = U.rust, ash = U.ash, rock = S.C.rock, ink = U.ink;
   for (let Y = 0; Y < W; Y++) {
+    if ((Y & 31) === 31) yield;
     for (let X = 0; X < W; X++) {
       const idx = Y * W + X, c = cls[idx];
       if (c !== COVER.SCREE && c !== COVER.ROCK && c !== COVER.MOOR) continue;
@@ -316,11 +323,12 @@ export function gabbroAt(S, X, Y) {
   return inRegion(S.raw.gabbro, X / S.P, Y / S.P);
 }
 
-function gabbroRock(S) {
+function* gabbroRockSteps(S) {
   const { W, P, buf, cls, seed } = S;
   const reg = S.raw.gabbro;
   const ink = U.ink, charc = U.char;
   for (let Y = 0; Y < W; Y++) {
+    if ((Y & 31) === 31) yield;
     for (let X = 0; X < W; X++) {
       const idx = Y * W + X, c = cls[idx];
       if (c !== COVER.ROCK && c !== COVER.SCREE) continue;
@@ -339,7 +347,7 @@ function gabbroRock(S) {
   }
 }
 
-function boulders(S) {
+function* bouldersSteps(S) {
   const { W, P, cls, grad, seed } = S;
   const reg = S.raw.boulders;
   const regional = !!(reg && Number.isFinite(reg.r));
@@ -359,6 +367,7 @@ function boulders(S) {
   };
   const step = regional ? 6 : 7;
   for (let ty = 0; ty < W; ty += step) {
+    if (((ty / step) & 15) === 15) yield;
     for (let tx = 0; tx < W; tx += step) {
       const h = hash2(tx, ty, seed + 151);
       if ((h & 7) < (regional ? 3 : 4)) continue;
@@ -371,7 +380,7 @@ function boulders(S) {
   }
 }
 
-function fieldWalls(S) {
+function* fieldWallsSteps(S) {
   const { world, W, P, cls, seed } = S, N = world.size;
   const reg = S.raw.fieldWalls;
   const h = world.height;
@@ -415,7 +424,9 @@ function fieldWalls(S) {
     }
     return out;
   };
+  yield;
   const ok = morph(morph(morph(raw, true), false), false);
+  yield;
   const pxOk = (X, Y) => {
     if (X < 2 || Y < 2 || X >= W - 2 || Y >= W - 2) return false;
     const c = cls[Y * W + X];
@@ -434,6 +445,7 @@ function fieldWalls(S) {
   const cols = [];
   for (let x = 0, k = 0; x < W + COLW; k++) { cols.push(x + (hash2(k, 0, seed + 171) % 9) - 4); x += COLW - 6 + (hash2(k, 1, seed + 171) % 13); }
   for (let k = 0; k < cols.length - 1; k++) {
+    if ((k & 7) === 7) yield;
     const xa = cols[k], xb = cols[k + 1];
     let y = (hash2(k, 2, seed + 171) % 20);
     let prevA = y;
@@ -447,13 +459,14 @@ function fieldWalls(S) {
   }
 }
 
-function pineGlyphs(S) {
+function* pineGlyphsSteps(S) {
   const { world, W, P, cls, seed } = S, N = world.size;
   const pine = S.pineCells;
   if (!pine) return;
   const art = SIG_ART.pine;
   const okAt = (X, Y) => cls[Y * W + X] === COVER.WOOD && pine[((Y / P) | 0) * N + ((X / P) | 0)] === 1;
   for (let ty = 0; ty < W; ty += 8) {
+    if ((ty & 127) === 120) yield;
     for (let tx = 0; tx < W; tx += 8) {
       const h = hash2(tx, ty, seed + 191);
       if ((h & 7) < 3) continue;
