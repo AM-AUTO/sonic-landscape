@@ -174,7 +174,8 @@ export const INTRO = Object.freeze([
 // ------------------------------------------------------------------ event banners
 export const BANNER = Object.freeze({
   levelStart: Object.freeze({ title: '{name}', sub: '{subtitle}' }),
-  keyWoken: Object.freeze({ title: '{artefact}', sub: 'KEY {n}/{N} SOONDIN · {secs}s' }),
+  // `first` is the only key awake, which stays awake; with more, the oldest dozes off when the time runs out
+  keyWoken: Object.freeze({ title: '{artefact}', sub: 'KEY {n}/{N} SOONDIN · {secs}s', first: 'KEY {n}/{N} SOONDIN · IT\'LL BIDE' }),
   notKey: Object.freeze({ title: '{artefact}', sub: "{place} · nae pairt o this bealach's key" }),
   partial: Object.freeze({ title: '{artefact} · STILL SLEEPIN' }),
   together: Object.freeze({ title: 'THEGITHER', sub: '{artefacts}' }),

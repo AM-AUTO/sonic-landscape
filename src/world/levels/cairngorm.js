@@ -288,6 +288,8 @@ export default {
   physics: { wind: { x: 1.3, y: 0.9, gust: 0.6 } },
   rule: 'blank',                // whiteout: the sheet prints where the stone rolls; no chain (game/rules.js)
 
+  resonance: 240,           // seconds a woken place lasts here: over four times the longest leg
+
   spawn: { x: 68, y: 22 },
   pois: [
     // the rite: drop off the summit, strike the great cairn, skim the high lochan

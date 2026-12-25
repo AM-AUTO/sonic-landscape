@@ -28,7 +28,12 @@ export const GRID_CELLS = 25;       // 1 km grid = 25 cells
 export const SCREEN_W = 384;        // internal framebuffer
 export const SCREEN_H = 216;
 
-export const RESONANCE_SECONDS = 90; // how long a fully-triggered artefact keeps resonating
+export const RESONANCE_SECONDS = 150; // the least a woken place keeps resonating, at rest
+/**
+ * How long a woken place lasts on this sheet: a level asks for more (`resonance`) where its legs are long, so that
+ * each leg allows at least four times the longest the autopilot takes over one.
+ */
+export const resonanceSeconds = (level) => Math.max(RESONANCE_SECONDS, (level && level.resonance) || 0);
 export const DAY_SECONDS = 360;      // full dawn→day→dusk→night cycle
 
 /**

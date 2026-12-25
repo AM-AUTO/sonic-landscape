@@ -2,7 +2,7 @@
 // guidance, pathfinding, seasons. Physics is in physics.test.js, the gestures in gestures.test.js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { COVER, MAP_SIZE, DAY_SECONDS, RESONANCE_SECONDS, seasonOf, dayPhase } from '../src/world/codes.js';
+import { COVER, MAP_SIZE, DAY_SECONDS, RESONANCE_SECONDS, resonanceSeconds, seasonOf, dayPhase } from '../src/world/codes.js';
 import { Game } from '../src/game/sim.js';
 import { createPlayer } from '../src/game/player.js';
 import { PoiSystem, centre } from '../src/game/pois.js';
@@ -155,26 +155,66 @@ test('chain event when a second distinct type joins; not for refresh of the same
 const gateWorld = (chain) => ({ ...two(), gate: { x: 200, y: 128, chain, name: 'Gate', side: 'E' } });
 
 test('gate opens only when ALL chain types resonate at once; latches; gate-open once', () => {
-  const g = mkGame(gateWorld(['cairn', 'stone']));
+  const g = mkGame(threadWorld(['cairn', 'stone', 'bothy']));
   const evs = [];
-  wake(g, 'a', evs);
-  assert.deepEqual(g.state.chainProgress.map((c) => ({ type: c.type, resonating: c.resonating })), [{ type: 'cairn', resonating: true }, { type: 'stone', resonating: false }]);
+  const lit = () => g.state.chainProgress.map((c) => c.resonating);
+  wake(g, 'a', evs); wake(g, 'b', evs);
+  assert.deepEqual(lit(), [true, true, false]);
   assert.equal(g.state.gateOpen, false);
-  quiet(g, RESONANCE_SECONDS + 5, evs);              // cairn fades
-  assert.deepEqual(g.state.chainProgress.map((c) => c.resonating), [false, false]);
-  wake(g, 'b', evs);                                 // stone alone
+  quiet(g, RESONANCE_SECONDS + 5, evs);              // the cairn, woken first, dozes off
+  assert.deepEqual(lit(), [false, true, false]);
+  wake(g, 'c', evs);
   assert.equal(g.state.gateOpen, false);
   assert.equal(evs.filter((e) => e.type === 'gate-open').length, 0);
-  wake(g, 'a', evs);                                 // cairn again within the stone's window
+  wake(g, 'a', evs);                                 // cairn again while the others ring
   assert.equal(g.state.gate.phase, 'opening', 'the whole chain starts it opening');
   assert.equal(g.state.gateOpen, false);
   quiet(g, g.state.gate.seconds + 0.1, evs);
   assert.equal(g.state.gateOpen, true);
   assert.equal(evs.filter((e) => e.type === 'gate-open').length, 1);
-  quiet(g, RESONANCE_SECONDS + 10, evs);             // everything fades: gate stays open (latch)
+  quiet(g, 3 * RESONANCE_SECONDS, evs);              // they doze off one at a time: gate stays open (latch)
   assert.equal(g.state.gateOpen, true);
-  assert.equal(g.state.chainProgress.every((c) => !c.resonating), true);
+  assert.equal(lit().filter(Boolean).length, 1);
   assert.equal(evs.filter((e) => e.type === 'gate-open').length, 1);
+});
+
+test('when the time runs out only the key woken longest ago dozes off, and the last one awake stays awake', () => {
+  const g = mkGame(threadWorld(['cairn', 'stone', 'bothy']));
+  const evs = [];
+  const ends = () => evs.filter((e) => e.type === 'resonance-end').map((e) => e.poiId);
+  wake(g, 'a', evs);
+  quiet(g, 2 * RESONANCE_SECONDS, evs);              // alone, it bides
+  assert.deepEqual(ends(), []);
+  assert.equal(g.state.chainProgress[0].remaining, RESONANCE_SECONDS);
+  assert.equal(g.state.chainProgress[0].held, true);
+  wake(g, 'b', evs); wake(g, 'c', evs);
+  quiet(g, RESONANCE_SECONDS + 1, evs);
+  assert.deepEqual(ends(), ['a']);
+  assert.ok(g.state.resonance.every((r) => r.strength > 0.95), 'the others start afresh');
+  quiet(g, RESONANCE_SECONDS, evs);
+  assert.deepEqual(ends(), ['a', 'b']);
+  quiet(g, 3 * RESONANCE_SECONDS, evs);
+  assert.deepEqual(ends(), ['a', 'b']);
+  assert.deepEqual(g.state.chainProgress.map((c) => c.resonating), [false, false, true]);
+});
+
+test('the arrows leave a high place be while there is an easier one of its kind', () => {
+  const pois = [P('cairn', 'near', 60, 128), P('cairn', 'easy', 200, 128), P('stone', 'st', 30, 200)];
+  pois[0].high = true;
+  const g = mkGame({ pois, gate: { x: 300, y: 128, chain: ['cairn', 'stone'], name: 'G', side: 'E' }, spawn: { x: 40, y: 128 } });
+  run(g, IDLE, 0.3);
+  assert.equal(g.state.chainProgress[0].nearest.poiId, 'easy');
+  wake(g, 'near');                                           // but it still counts for the key
+  assert.equal(g.state.chainProgress[0].resonating, true);
+  const only = mkGame({ pois: [pois[0]], gate: { x: 300, y: 128, chain: ['cairn'], name: 'G', side: 'E' }, spawn: { x: 40, y: 128 } });
+  run(only, IDLE, 0.3);
+  assert.equal(only.state.chainProgress[0].nearest.poiId, 'near', 'the only one there is');
+});
+
+test('a level may ask for longer than the least', () => {
+  assert.equal(resonanceSeconds({}), RESONANCE_SECONDS);
+  assert.equal(resonanceSeconds({ resonance: 40 }), RESONANCE_SECONDS);
+  assert.equal(resonanceSeconds({ resonance: 310 }), 310);
 });
 
 test('closed gate is a wall; open gate -> level-complete within 2 cells; progression unlocks next', () => {
@@ -495,8 +535,8 @@ test('gate-near reports open=true once the key sounds', () => {
 });
 
 test('chainProgress: count, nearest (dist/bearing), remaining', () => {
-  const pois = [P('lochan', 'la', 60, 128), P('lochan', 'lb', 150, 128), P('cairn', 'cr', 20, 160)];
-  const g = mkGame({ pois, gate: { x: 240, y: 128, chain: ['lochan', 'cairn', 'waterfall'], name: 'G', side: 'E' }, spawn: { x: 20, y: 128 } });
+  const pois = [P('lochan', 'la', 60, 128), P('lochan', 'lb', 150, 128), P('cairn', 'cr', 20, 160), P('stone', 'st', 20, 220)];
+  const g = mkGame({ pois, gate: { x: 240, y: 128, chain: ['lochan', 'cairn', 'waterfall', 'stone'], name: 'G', side: 'E' }, spawn: { x: 20, y: 128 } });
   run(g, IDLE, 0.05);
   let [lo, ca, wf] = g.state.chainProgress;
   assert.equal(lo.count, 2); assert.equal(ca.count, 1); assert.equal(wf.count, 0);
@@ -511,11 +551,12 @@ test('chainProgress: count, nearest (dist/bearing), remaining', () => {
   assert.equal(ca.resonating, true);
   near(ca.remaining, RESONANCE_SECONDS, 0.8, 'remaining');
   assert.equal(g.state.resonance[0].poiId, 'cr');
+  wake(g, 'st');                                            // a second key, so the first can run down
   teleport(g, 20, 100);
   const r0 = g.state.chainProgress[1].remaining;
   run(g, IDLE, 30);
   near(g.state.chainProgress[1].remaining, r0 - 30, 0.5, 'remaining after 30s');
-  run(g, IDLE, RESONANCE_SECONDS);
+  run(g, IDLE, RESONANCE_SECONDS - 20);
   assert.equal(g.state.chainProgress[1].remaining, 0);
   assert.equal(g.state.chainProgress[1].resonating, false);
 });
@@ -556,34 +597,37 @@ test('held thread: a chain artefact renews every sounding chain resonance; the p
   const g = mkGame(threadWorld(['cairn', 'stone', 'bothy']));
   const evs = [];
   wake(g, 'a', evs);
+  wake(g, 's', evs);                                         // a second cairn: still the one key, which bides
   quiet(g, 60, evs);
-  near(g.state.resonance.find((r) => r.poiId === 'a').strength, 1 - 60 / RESONANCE_SECONDS, 0.03, 'cairn decayed');
-  wake(g, 'b', evs);                                         // stone wakes: the cairn is renewed with it
-  assert.deepEqual(poiEvents(evs).find((e) => e.poi.id === 'b').renewed, ['a']);
+  assert.equal(g.state.resonance.find((r) => r.poiId === 'a').strength, 1, 'the last key awake does not run down');
+  wake(g, 'b', evs);                                         // stone wakes: the cairns are renewed with it
+  assert.deepEqual(poiEvents(evs).find((e) => e.poi.id === 'b').renewed.sort(), ['a', 's']);
   const ra = g.state.resonance.find((r) => r.poiId === 'a'), rb = g.state.resonance.find((r) => r.poiId === 'b');
   assert.equal(ra.t0, rb.t0, 'renewed at the same instant');
   assert.ok(ra.strength > 0.97, 'cairn strength back to ~1: ' + ra.strength);
   assert.equal(g.state.gateOpen, false);
-  quiet(g, 70, evs);                                         // the whole chain now spans > 90 s
+  quiet(g, RESONANCE_SECONDS - 20, evs);                     // the whole chain now spans longer than one wake
   wake(g, 'c', evs);
   assert.ok(g.state.t > RESONANCE_SECONDS + 30, 't=' + g.state.t.toFixed(1));
   assert.equal(g.state.gate.phase, 'opening', 'all chain types ring together: the gate starts to open');
-  assert.deepEqual(poiEvents(evs).find((e) => e.poi.id === 'c').renewed.sort(), ['a', 'b']);
+  assert.deepEqual(poiEvents(evs).find((e) => e.poi.id === 'c').renewed.sort(), ['a', 'b', 's']);
 });
 
 test('held thread: non-chain artefacts do not renew it; an expired link is not revived', () => {
-  const g = mkGame(threadWorld(['cairn', 'stone']));
+  const g = mkGame(threadWorld(['cairn', 'stone', 'summit']));
   const evs = [];
-  wake(g, 'a', evs);
+  wake(g, 'a', evs); wake(g, 'b', evs);
   quiet(g, 50, evs);
   wake(g, 'c', evs);                                         // bothy: not in the chain
   assert.deepEqual(poiEvents(evs).find((e) => e.poi.id === 'c').renewed, []);
   const ra = g.state.resonance.find((r) => r.poiId === 'a');
-  assert.ok(ra.strength < 0.45, 'cairn keeps decaying: ' + ra.strength);
+  assert.ok(ra.strength < 1 - 45 / RESONANCE_SECONDS, 'cairn keeps decaying: ' + ra.strength);
   quiet(g, RESONANCE_SECONDS, evs);
   assert.equal(g.state.resonance.some((r) => r.poiId === 'a'), false);
-  wake(g, 'b', evs);
-  assert.deepEqual(poiEvents(evs).find((e) => e.poi.id === 'b').renewed, []);
+  evs.length = 0;
+  wake(g, 's', evs);
+  assert.deepEqual(poiEvents(evs).find((e) => e.poi.id === 's').renewed, ['b']);
+  assert.equal(g.state.resonance.some((r) => r.poiId === 'a'), false);
   assert.equal(g.state.gateOpen, false);
 });
 

@@ -160,13 +160,13 @@ function lineTwo(ctx, x, y, oct, dist, color, clock) {
   drawText(ctx, kmText(dist), x + 10, y + 1, PAL.ink, { font: 'small' });
 }
 
-function drainBar(ctx, x, y, w, frac, secs) {
+function drainBar(ctx, x, y, w, frac, secs, held = false) {
   const f = clamp(frac, 0, 1);
   rect(ctx, x, y, w, 5, PAL.paper2);
   frame(ctx, x, y, w, 5, PAL.rock);
   const bw = Math.max(f > 0 ? 1 : 0, Math.round((w - 2) * f));
   rect(ctx, x + 1, y + 1, bw, 3, f > 0.25 ? PAL.magenta : PAL.contourIdx);
-  drawText(ctx, fmt(HUD.seconds, { n: Math.max(0, Math.ceil(secs)) }), x + w + 2, y, PAL.ink, { font: 'small' });
+  if (!held) drawText(ctx, fmt(HUD.seconds, { n: Math.max(0, Math.ceil(secs)) }), x + w + 2, y, PAL.ink, { font: 'small' });
 }
 
 /** the blank sheet has no errand but to be printed: three marks of how much of the height has been surveyed */
@@ -207,8 +207,9 @@ function drawChain(ctx, st, R) {
       const ly = y + 14;
       if (lit) {
         let secs = c.remaining;
-        if (secs == null) { const r = res.find((q) => q.type === c.type); secs = r ? (r.strength == null ? 1 : r.strength) * RESONANCE_SECONDS : 0; }
-        drainBar(ctx, cx + 1, ly + 1, 20, secs / RESONANCE_SECONDS, secs);
+        const full = st.resonanceSeconds || RESONANCE_SECONDS;
+        if (secs == null) { const r = res.find((q) => q.type === c.type); secs = r ? (r.strength == null ? 1 : r.strength) * full : 0; }
+        drainBar(ctx, cx + 1, ly + 1, 20, secs / full, secs, !!c.held);
       } else if (c.nearest) {
         const n = c.nearest;
         const brg = (n.bearing != null ? n.bearing : Math.atan2(n.y - p.y, n.x - p.x)) + lieOf(st).angle;

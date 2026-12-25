@@ -218,6 +218,8 @@ export default {
   // frozen river and lochans; the glen walls are the halfpipe
   physics: { ice: true },
 
+  resonance: 310,           // seconds a woken place lasts here: over four times the longest leg
+
   spawn: { x: 368, y: 237 },
   pois: [
     // the rite: the fall in the Pass, ring the stones, bide at their house

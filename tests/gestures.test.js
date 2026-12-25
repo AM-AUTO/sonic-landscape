@@ -202,5 +202,5 @@ test('state.form counts chain types woken and never goes down', () => {
   assert.equal(g.state.gate.phase, 'opening');
   run(g, IDLE, RESONANCE_SECONDS + 5);
   assert.equal(g.state.form, 2);
-  assert.equal(g.state.resonance.length, 0);
+  assert.equal(g.state.resonance.length, 1, 'one has dozed off, the other bides');
 });

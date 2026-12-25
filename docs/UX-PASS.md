@@ -67,7 +67,7 @@ TYPE_ROLE:  { bothy:'shelter · field notes and guidance', ...one line per type:
 | Event | Banner | Sub-line | Second line |
 |---|---|---|---|
 | partial | `messageKind:'partial'`, title `<ARTEFACT> · UNWOKEN` | the poetic hint | `messageSub2` = plain lines joined |
-| full, in chain | the artefact title | `KEY n/N SOUNDING · 90s` | |
+| full, in chain | the artefact title | `KEY n/N SOUNDING · 150s` (the glen's own length; the only key awake shows no time) | |
 | full, not in chain | the artefact title | `<POI name> · not part of this bealach's key` | |
 | bothy-near | "A BOTHY. WALKERS LEAVE NOTES IN BOTHIES." | | |
 | bothy-guide | `FIELD NOTE` plus the text (queued after the note) | | |

@@ -74,8 +74,9 @@ buzz whose pitch is quantised to the chord. That fusion is the signature sound o
 | crag | `ricochet` | rebound off the rock face at ≥ 6 cells/s | drill edit: retrigs that speed up until they become a tone |
 | summit | `drop` | touch the top (riser starts), then lose 120 m inside 14 s | the drop. Literally |
 
-A miss still sounds: a dull version of the same instrument plus a hint. Resonance lasts 90 s of STILLNESS but drains at quarter rate when
-rolling fast (motion sustains sound). Waking one key renews the others.
+A miss still sounds: a dull version of the same instrument plus a hint. Resonance lasts 150 s or more of STILLNESS (per glen: over four times the longest leg) but drains at quarter rate when
+rolling fast (motion sustains sound). Waking one key renews the others. When the time does run out only the key woken longest ago
+dozes off (the rest start afresh), and the last one awake stays awake.
 
 ## Controls
 Arrows / WASD / stick: lean (torque). **Space**: hop (tap), hold longer = higher, up to 0.35 s. **Shift**: grip — low gear: brakes, crawls up any

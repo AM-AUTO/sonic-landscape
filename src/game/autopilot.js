@@ -309,6 +309,9 @@ const WAYPOINT_LIMIT = 150;          // s before a waypoint is given up
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const unit = (x, y) => { const m = Math.hypot(x, y); return m > 1e-9 ? [x / m, y / m] : [0, 0]; };
 
+const WEDGED_SECONDS = 6;
+const MAX_REVISITS = 12;
+
 export class Autopilot {
   constructor(world, waypoints, opts = {}) {
     this.world = world;
@@ -321,6 +324,7 @@ export class Autopilot {
     this._physics = opts.physics || (world.level && world.level.physics) || {};
     this._t = 0;
     this._hopT = 0; this._hopRest = 4;
+    this._revisits = 0; this._anchor = null; this._escape = null; this._escapes = 0;
     this._reset();
   }
 
@@ -343,6 +347,8 @@ export class Autopilot {
     const dt = state.dt || 1 / 60;
     this._t += dt;
     let w = this.wps[this.i];
+    // at the pass with her still shut: something has gone back to sleep (or never woke), so go and wake it
+    if (w.poiId === 'gate' && this._goBack(state)) w = this.wps[this.i];
     // the blank sheet: once enough of it is printed, the rest of the tour is dropped for the pass
     while ((w.survey || (state.rule === 'blank' && w.gesture)) && state.gate && state.gate.phase !== 'shut') { this._next(); if (this.done) return ZERO(); w = this.wps[this.i]; }
     if (w.poiId && state.events) {
@@ -369,6 +375,53 @@ export class Autopilot {
     if (this._hopT > 0) { this._hopT -= dt; out.hop = true; }
     this._hopRest -= dt;
     return out;
+  }
+
+  /** Put the nearest sleeping key back on the route, ahead of the pass. True if one was. */
+  _goBack(state) {
+    const cp = state.chainProgress;
+    if (!cp || state.rule === 'blank' || state.levelComplete || !state.gate || state.gate.phase !== 'shut') return false;
+    if (this._revisits >= MAX_REVISITS) return false;
+    const p = state.player;
+    let best = null, bd = Infinity;
+    for (const c of cp) {
+      if (c.resonating) continue;
+      const w = this.wps.find((q) => q.gesture && q.type === c.type);
+      if (w && dist(p, w) < bd) { bd = dist(p, w); best = w; }
+    }
+    if (!best) return false;
+    this._revisits++;
+    this.wps.splice(this.i, 0, { ...best });
+    this._reset();
+    this.done = false;
+    return true;
+  }
+
+  /** No ground made for a good while: true while the stone is being walked out of wherever it is wedged. */
+  _wedged(p, goal) {
+    const a = this._anchor;
+    if (this._escape && this._escape.until > this._t) return true;
+    if (!a || Math.hypot(p.x - a.x, p.y - a.y) > 3 || dist(p, goal) < 4 || p.airborne || p.sunk) {
+      this._anchor = { x: p.x, y: p.y, t: this._t };
+      return false;
+    }
+    if (this._t - a.t < WEDGED_SECONDS) return false;
+    // the ways out, easiest first: downhill and clear; a different one each time it comes to this
+    const ways = [], h0 = this.world.heightAt(p.x, p.y);
+    for (let k = 0; k < 16; k++) {
+      const ang = (k * Math.PI) / 8, x = Math.cos(ang), y = Math.sin(ang);
+      let d = 1, rise = 0;
+      for (; d <= 9; d += 1) {
+        if (!cellPass(this._m, Math.floor(p.x + x * d), Math.floor(p.y + y * d))) break;
+        rise = Math.max(rise, this.world.heightAt(p.x + x * d, p.y + y * d) - h0);
+      }
+      ways.push({ x, y, score: d - rise / 20 });
+    }
+    ways.sort((m, n) => n.score - m.score);
+    this._escape = { ...ways[(this._escapes++ * 3) % 8], until: this._t + 2 };
+    this._anchor = { x: p.x, y: p.y, t: this._t + 2 };
+    this._path = null;
+    return true;
   }
 
   _hop(hold = 0.2) { if (this._hopRest <= 0) { this._hopT = hold; this._hopRest = 0.8; } }
@@ -456,6 +509,10 @@ export class Autopilot {
   /** Roll along an A* path to `goal`, arriving at about vEnd cells/s. */
   _travel(state, goal, { vEnd = 3, vMax = 26, mayHop = true } = {}) {
     const p = state.player, dt = state.dt || 1 / 60;
+    if (this._wedged(p, goal)) {
+      this._hop(0.3);
+      return this._drive(state, this._escape.x * 9, this._escape.y * 9, dt, { mayGrip: false });
+    }
     if (!this._path || this._goal !== goal) this._plan(p, goal);
     this._planT += dt;
     let path = this._path;

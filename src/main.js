@@ -13,7 +13,6 @@
  * There are no between-track story screens (parked, see docs/PARKED.md); ?nostory=1 is accepted and ignored.
  */
 import { LEVELS } from './world/levels/index.js';
-import { RESONANCE_SECONDS } from './world/codes.js';
 import { ARTEFACT_NAMES, TYPE_LABEL, INTRO, PAUSE, BANNER, SOUND, fmt } from './text.js';
 import { Game } from './game/sim.js';
 import { serialize, deserialize, revealNote } from './game/progression.js';
@@ -358,7 +357,7 @@ function handleEvents(events) {
           renderer.ripple(p.x + 0.5, p.y + 0.5, game.state.t, 'magenta');
           const art = ARTEFACT_NAMES[p.type];
           const sub = ev.inChain
-            ? fmt(BANNER.keyWoken.sub, { n: ev.keysSounding, N: ev.keysTotal, secs: RESONANCE_SECONDS })
+            ? fmt(ev.keysSounding > 1 ? BANNER.keyWoken.sub : BANNER.keyWoken.first, { n: ev.keysSounding, N: ev.keysTotal, secs: game.state.resonanceSeconds })
             : fmt(BANNER.notKey.sub, { place: p.name || '' });
           say(fmt(BANNER.keyWoken.title, { artefact: art }), { kind: 'artefact', sub, dur: 5, now: true });
         } else {

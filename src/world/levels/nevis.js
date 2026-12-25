@@ -223,6 +223,8 @@ export default {
   // the thaw: every burn carries you
   physics: { current: 7 },
 
+  resonance: 180,           // seconds a woken place lasts here: over four times the longest leg
+
   spawn: { x: 378, y: 287 },
   pois: [
     // the rite
@@ -232,7 +234,7 @@ export default {
     { id: 'summit-nevis', type: 'summit', name: 'Beinn Nibheis', x: 181, y: 153, hint: "A'thing comes hame here. Touch the tap, syne gang doun hard." },
     { id: 'trig-suidhe', type: 'trig', name: 'Meall an t-Suidhe', x: 44, y: 162, hint: 'They read the weather here. Row aw the wey roond the pillar.' },
     // the rest of the sheet
-    { id: 'cic-hut', type: 'bothy', name: 'CIC Hut', x: 200, y: 96, hint: "Climbers' hut ablow the face. Bide in the door an hear the gullies." },
+    { id: 'cic-hut', type: 'bothy', name: 'CIC Hut', x: 210, y: 72, exact: true, hint: "Climbers' hut ablow the face. Bide in the door an hear the gullies." },
     { id: 'lochan-suidhe', type: 'lochan', name: 'Lochan Meall an t-Suidhe', x: 96, y: 146, hint: 'Hauf road up the track. Tak a rin an skite the lochan.' },
     { id: 'cairn-cmd', type: 'cairn', name: 'Càrn Mòr Dearg', x: 240, y: 110, hint: "Pink granite at the arête's end. Dunt its cairn hard." },
     { id: 'cairn-aonach', type: 'cairn', name: 'Aonach Beag', x: 306, y: 100, hint: 'Snaw on its north side. Come doun an dunt the cairn.' },

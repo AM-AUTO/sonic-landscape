@@ -12,10 +12,10 @@
  *
  * `poi.gesture` (default by type) names the gesture, `poi.need` overrides NEED. Progress is reported as
  * 'gesture' events and `active()` (state.gesture); success as a full 'poi' event; a clean attempt that
- * fails as one partial 'poi' event (with cooldown). Resonance lasts RESONANCE_SECONDS of stillness and
+ * fails as one partial 'poi' event (with cooldown). Resonance lasts resonanceSeconds(level) of stillness and
  * drains at a quarter of that rate when rolling at 8 cells/s or more.
  */
-import { RESONANCE_SECONDS, COVER } from '../world/codes.js';
+import { resonanceSeconds, COVER } from '../world/codes.js';
 import { SKIM_SPEED } from './player.js';
 
 export const GESTURES = Object.freeze({
@@ -274,6 +274,54 @@ export class PoiSystem {
     return out;
   }
 
+  /** How long a woken place lasts on this sheet, at rest. */
+  get seconds() { return resonanceSeconds(this.world.level); }
+
+  /** The one key type still awake, when only one is: it is never put back to sleep. */
+  lastKey() {
+    const chain = this.chainTypes();
+    let only = null;
+    for (const r of this.resonance) {
+      if (!chain.includes(r.type) || r.type === only) continue;
+      if (only !== null) return null;
+      only = r.type;
+    }
+    return only;
+  }
+
+  /**
+   * Let the resonance run down by `dt` seconds. A place that is no key simply fades. The keys run down together
+   * (the held thread), and when their time is out only the one woken longest ago goes back to sleep: the rest
+   * start afresh, and the last one awake stays awake.
+   */
+  _drain(dt, events) {
+    const chain = this.chainTypes(), kept = this.lastKey(), full = this.seconds;
+    const end = (k) => {
+      const [r] = this.resonance.splice(k, 1);
+      // contract's {type:'resonance-end', poiId, type} has a duplicate key; the POI type is `poiType`
+      events.push({ type: 'resonance-end', poiId: r.poiId, poiType: r.type });
+    };
+    let lapsed = false;
+    for (let k = this.resonance.length - 1; k >= 0; k--) {
+      const r = this.resonance[k], key = chain.includes(r.type);
+      if (key && r.type === kept) continue;
+      r.left -= dt;
+      if (r.left > 0) r.strength = r.left / full;
+      else if (key) { r.left = 0; lapsed = true; }
+      else end(k);
+    }
+    if (!lapsed) return;
+    // a type is as old as its newest wake: the oldest type goes, whole
+    const age = new Map();
+    for (const r of this.resonance) if (chain.includes(r.type)) age.set(r.type, Math.max(age.get(r.type) ?? -Infinity, r.born));
+    const oldest = [...age].sort((a, b) => a[1] - b[1])[0][0];
+    for (let k = this.resonance.length - 1; k >= 0; k--) {
+      const r = this.resonance[k];
+      if (r.type === oldest) end(k);
+      else if (chain.includes(r.type)) { r.left = full; r.strength = 1; }
+    }
+  }
+
   /** Gate-chain types of this world (the held thread). */
   chainTypes() { return (this.world.gate && this.world.gate.chain) || []; }
 
@@ -285,14 +333,15 @@ export class PoiSystem {
   _addResonance(poi, t, events) {
     const before = this.resonatingTypes();
     let e = this.resonance.find((r) => r.poiId === poi.id);
-    if (!e) { e = { poiId: poi.id, type: poi.type, t0: t, strength: 1, left: RESONANCE_SECONDS }; this.resonance.push(e); }
-    e.t0 = t; e.strength = 1; e.left = RESONANCE_SECONDS;
+    const full = this.seconds;
+    if (!e) { e = { poiId: poi.id, type: poi.type, t0: t, born: t, strength: 1, left: full }; this.resonance.push(e); }
+    e.t0 = t; e.born = t; e.strength = 1; e.left = full;
     const renewed = [];
     const chain = this.chainTypes();
     if (chain.includes(poi.type)) {
       for (const r of this.resonance) {
         if (r === e || !chain.includes(r.type)) continue;
-        r.t0 = t; r.strength = 1; r.left = RESONANCE_SECONDS; renewed.push(r.poiId);
+        r.t0 = t; r.strength = 1; r.left = full; renewed.push(r.poiId);
       }
     }
     const after = this.resonatingTypes();
@@ -324,15 +373,7 @@ export class PoiSystem {
     this._speed = player.speed;
     // resonance decay: motion sustains sound
     const rate = 1 - (1 - DRAIN_MIN) * Math.min(1, player.speed / DRAIN_FAST_SPEED);
-    for (let k = this.resonance.length - 1; k >= 0; k--) {
-      const r = this.resonance[k];
-      r.left -= dt * rate;
-      if (r.left <= 0) {
-        this.resonance.splice(k, 1);
-        // contract's {type:'resonance-end', poiId, type} has a duplicate key; the POI type is `poiType`
-        events.push({ type: 'resonance-end', poiId: r.poiId, poiType: r.type });
-      } else r.strength = r.left / RESONANCE_SECONDS;
-    }
+    this._drain(dt * rate, events);
 
     const physical = events.slice();
     const iced = !!(this.physics && this.physics.ice);

@@ -14,9 +14,9 @@
 `MAP_SIZE` goes from 256 to **384 cells**: 15.4 km at 40 m a cell, about 90 s to cross on foot. The note rate per second of walking is unchanged, so the music behaves the same. There is simply more country to play.
 
 ### 2. The chain becomes a held thread
-- **The problem.** Today every chain artefact must resonate at once inside 90 s. That forces chains into small areas.
+- **The problem.** Today every chain artefact must resonate at once inside 90 s (now 150 s or more, per glen). That forces chains into small areas.
 - **The change.** When a chain artefact wakes, every chain artefact still resonating has its resonance renewed. The chord is held as long as you keep adding to it.
-- **The result.** Only each leg has to fit inside 90 s, not the whole chain. Legs can span the sheet, and the concord (all links ringing together) builds across the walk like a crescendo.
+- **The result.** Only each leg has to fit inside the resonance (150 s or more), not the whole chain. Legs can span the sheet, and the concord (all links ringing together) builds across the walk like a crescendo.
 - **Exploration is free.** Non-chain artefacts do not renew the thread.
 
 ### 3. Explorability rules

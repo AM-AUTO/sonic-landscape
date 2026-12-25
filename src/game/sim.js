@@ -2,7 +2,7 @@
  * Game simulation. Pure JS, no DOM. Fixed-step: call step(input, 1/60).
  * See docs/CONTRACTS.md section 2 and docs/CONTRACTS-V3.md for GameState / Event shapes; deviations are noted inline.
  */
-import { COVER, GRID_CELLS, DAY_SECONDS, RESONANCE_SECONDS, LEVEL_BPM, CELL_METERS, dayPhase, seasonOf, startTimeOf } from '../world/codes.js';
+import { COVER, GRID_CELLS, DAY_SECONDS, resonanceSeconds, LEVEL_BPM, CELL_METERS, dayPhase, seasonOf, startTimeOf } from '../world/codes.js';
 import { createPlayer, stepPlayer, settlePlayer, popStone, MAX_SPEED } from './player.js';
 import { Ground } from './features.js';
 import { PoiSystem, centre, gestureOf, solidsOf, ORBIT_FLING } from './pois.js';
@@ -205,7 +205,7 @@ export class Game {
       let best = -1, bestD = Infinity;
       for (let i = 0; i < pois.length; i++) {
         const p = pois[i];
-        if (p.type !== type || p === bothy) continue;
+        if (p.type !== type || p === bothy || p.high) continue;
         const e = k[p.id];
         if (e && (e.woken || e.learned.includes(gestureOf(p)))) continue;
         const d = Math.hypot(pl.x - pc[i].x, pl.y - pc[i].y);
@@ -276,6 +276,7 @@ export class Game {
       events: [],
       proximity: [],
       resonance: this.pois.resonance,
+      resonanceSeconds: this.pois.seconds,                 // the full length of a wake on this sheet
       gesture: null,                        // nearest gesture under way (or near): {poiId,type,kind,progress,primed}
       form: 0,                              // chain types woken so far this level (monotonic)
       awake: [],                            // [{poiId,type,t}] every POI woken this level: the map keeps its mark
@@ -327,17 +328,21 @@ export class Game {
       const c = cp[i];
       let rem = 0;
       for (let r = 0; r < res.length; r++) {
-        if (res[r].type === c.type) { const v = res[r].strength * RESONANCE_SECONDS; if (v > rem) rem = v; }
+        if (res[r].type === c.type) { const v = res[r].strength * this.pois.seconds; if (v > rem) rem = v; }
       }
       c.remaining = rem;
+      c.held = rem > 0 && this.pois.lastKey() === c.type;          // the last key awake: it is not counting down
       const idx = this._chainIdx[i];
       c.count = idx.length;
       if (!doNearest) continue;
-      let best = -1, bestD = Infinity;
+      let best = -1, bestD = Infinity, bestHigh = true;
       for (let j = 0; j < idx.length; j++) {
+        // a `high` place counts for its key, but the arrows send nobody up to it while there is an easier one
+        const high = !!pois[idx[j]].high;
+        if (high && !bestHigh) continue;
         const q = pc[idx[j]];
         const d = Math.hypot(q.x - p.x, q.y - p.y);
-        if (d < bestD) { bestD = d; best = idx[j]; }
+        if (d < bestD || (bestHigh && !high)) { bestD = d; best = idx[j]; bestHigh = high; }
       }
       if (best < 0) { c.nearest = null; continue; }
       const q = pc[best];
@@ -465,7 +470,7 @@ export class Game {
     const marks = s.rule === 'blank' ? this.rules.surveyed(s) : -1;
     for (let i = 0; i < cp.length; i++) cp[i].resonating = marks >= 0 ? marks > i : this.pois.isResonating(cp[i].type);
     this._updateChainExtras(false);
-    if (marks >= 0) { s.form = marks; for (let i = 0; i < cp.length; i++) cp[i].remaining = cp[i].resonating ? RESONANCE_SECONDS : 0; }
+    if (marks >= 0) { s.form = marks; for (let i = 0; i < cp.length; i++) cp[i].remaining = cp[i].resonating ? resonanceSeconds(this.level) : 0; }
     this._stepGate(cp, dt, events);
     if (s.gateOpen && !s.levelComplete && world.gate) {
       const gc = gateCentre(world.gate);

@@ -189,7 +189,7 @@ export default {
     yield;
     T.loch({ x: 162, y: 191, rx: 9, ry: 8, angle: 0.5, level: 117.6, depth: 3, kind: 'lochan' });      // Loch Righ Mòr
     yield;
-    T.loch({ x: 318, y: 287, rx: 5, ry: 3.2, angle: 0.9, depth: 3, kind: 'lochan' });                   // Loch an t-Siob
+    T.loch({ x: 330, y: 318, rx: 5, ry: 3.2, angle: 0.9, depth: 3, kind: 'lochan' });                   // Loch an t-Siob, under the Paps
     const keep = [...T.avoidAlong(track, 6), { x: 162, y: 191, r: 24 }, { x: 200, y: 230, r: 12 }];
     yield;
     yield* T.steps.lochans({ count: 46, area: { x0: 112, y0: 160, x1: 226, y1: 228 }, rmin: 1.4, rmax: 4.2, avoid: keep, depth: 1.5, prefer: 'low', tries: 8, aspect: 2 });
@@ -263,12 +263,15 @@ export default {
   // the Gulf's maelstrom: tangential and inward; orbit it on the skim, slingshot off it
   physics: { whirl: { x: 150, y: 62, r: 45, strength: 7 } },
 
+  resonance: 230,           // seconds a woken place lasts here: over four times the longest leg
+
   spawn: { x: 211, y: 31 },
   pois: [
     // chain 1: skim the moss lochan
     { id: 'loch-righ-mor', type: 'lochan', name: 'Loch Righ Mòr', x: 162, y: 191, onWater: true, hint: 'A black lochan in the moss. Tak a lang rin an skite ower it.' },
     // chain 2: strike the cairn on the shoulder of the Paps
-    { id: 'carn-an-oir', type: 'cairn', name: "Càrn Gualainn an Òir", x: 294, y: 299, hint: "A cairn on the Pap's shouther. Come doun aff the tap an dunt it." },   // * name
+    { id: 'carn-an-oir', type: 'cairn', high: true, name: "Càrn Gualainn an Òir", x: 294, y: 299, hint: "A cairn on the Pap's shouther. Come doun aff the tap an dunt it." },   // * name
+    { id: 'carn-sgrioba', type: 'cairn', name: "Càrn na Sgrìoba", x: 232, y: 322, hint: 'A cairn whaur her slide rins oot. Tak a rin an dunt it.' },   // * name
     { id: 'clach-na-caillich', type: 'stone', name: 'Clach na Caillich', x: 206, y: 46, hint: 'Her stane abune the coire. Chap it three times tae hear her washin.' },            // * name
     { id: 'glengarrisdale', type: 'bothy', name: 'Glengarrisdale', x: 150, y: 156, hint: 'A bothy on the wast shore. Haud SHIFT at the door an bide.' },
     { id: 'cruib', type: 'bothy', name: 'Cruib', x: 202, y: 230, hint: 'A bothy on Loch Tarbert. Stop by the door twa seconds.' },
@@ -277,7 +280,7 @@ export default {
     { id: 'sgriob-caillich', type: 'stone', name: "The Cailleach's Tub", x: 170, y: 44, onWater: true, form: 'whirlpool', hint: "The auld wife's washtub. Ride the birl in an let it fling ye." },
     { id: 'trig-an-oir', type: 'trig', name: 'Beinn an Òir', x: 300, y: 292, hint: 'The Pap o gowd. Row aw the wey roond the pillar.' },
     { id: 'summit-shiantaidh', type: 'summit', name: 'Beinn Shiantaidh', x: 337, y: 262, hint: 'The holy Pap. Touch the tap, syne let yersel gang doun.' },
-    { id: 'loch-an-t-siob', type: 'lochan', name: 'Loch an t-Siob', x: 318, y: 287, hint: 'A lochan atween twa Paps. Come at it fast an skite it.' },
+    { id: 'loch-an-t-siob', type: 'lochan', name: 'Loch an t-Siob', x: 330, y: 318, hint: 'A lochan ablow the Paps. Come at it fast an skite it.' },
   ],
   gate: { x: 174, y: 383, chain: ['lochan', 'cairn'], name: 'Caolas Ìle' },
 
