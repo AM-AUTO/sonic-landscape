@@ -174,7 +174,8 @@ export class Sequencer {
     for (let i = list.length - 1; i >= 0; i--) {
       const c = list[i];
       if (t < c.t0) continue;
-      return t < c.t1 ? { part: c.part, index: c.index, levelId: c.levelId, p: (t - c.t0) / (c.t1 - c.t0) } : null;
+      // (a hair of grace at the end: a null between two parts would tell the screen that the finale is over)
+      return t < c.t1 + 0.1 ? { part: c.part, index: c.index, levelId: c.levelId, p: Math.min(1, (t - c.t0) / (c.t1 - c.t0)) } : null;
     }
     return null;
   }

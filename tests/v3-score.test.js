@@ -671,7 +671,7 @@ test('the finale tells the sheets where it is, part by part, and only during it'
   const mid = score.finaleCue(cues[2].t0 + 1.5);
   assert.deepEqual(Object.keys(mid).sort(), ['index', 'levelId', 'p', 'part']);
   assert.ok(mid.part === 'cameo' && mid.index === 2 && Math.abs(mid.p - 0.5) < 1e-6);
-  assert.equal(score.finaleCue(cues[cues.length - 1].t1 + 0.1), null);
+  assert.equal(score.finaleCue(cues[cues.length - 1].t1 + 0.2), null);
   // HOME starts on the first bar of its tune, and the sheets are logged where the cue is
   const first = score.logList.find((e) => e.kind === 'theme' && e.stated && e.t >= cues[8].t0 - 0.02);
   assert.ok(first && Math.abs(first.t - cues[8].t0) < 0.02);

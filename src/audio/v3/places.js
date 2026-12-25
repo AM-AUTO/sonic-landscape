@@ -317,7 +317,7 @@ export class Places {
       pan: clamp((q.dx / d) * clamp(d / 12, 0, 1), -1, 1) * 0.95,
       cutoff: 450 * Math.pow(2, 4.2 * (0.5 - 0.5 * clamp(q.dy / d, -1, 1))),
       // far away it thins slowly; inside the last seventy cells it swells fast, so that arriving can be heard
-      level: 0.1 + 0.5 * Math.pow(near, 2) + 0.75 * close,
+      level: 0.14 + 0.46 * Math.pow(near, 2) + 0.75 * close,
     };
   }
 
