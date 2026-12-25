@@ -166,6 +166,15 @@ export default {
     T.label(128, 96, 'Gualainn na Cailliche', 'feature');   // * the hag's shoulder
     yield;
     T.label(352, 22, 'Bealach Dubh', 'glen');
+
+    // Her shoulder runs down to the moor in an even apron. This glen is played by ear, steering straight at the
+    // sound, so the cairn has to be reachable that way from every side.
+    yield;
+    const top = 530, up = 6.5, over = 14;      // metres at the cairn; metres per cell below it and above it
+    for (let y = 30; y <= 126; y++) for (let x = 65; x <= 161; x++) {
+      const d = Math.max(0, Math.hypot(x - 113, y - 78) - 9), i = y * S + x;
+      T.height[i] = Math.min(Math.max(T.height[i], top - up * d), top + over * d);
+    }
   }),
 
   cover: { treeline: 380, woodDensity: 0.05, woodMin: 300, bogFlatness: 0.05, bogMax: 400, bogAmount: 0.3, snowline: 450, rockline: 540, rockAmount: 0.4, cragSlope: 0.62, cragJitter: 0.14, cragStrata: 0.2, screeMinH: 420, streamThreshold: 1900, riverThreshold: 5200, fallDrop: 16 },
@@ -188,7 +197,7 @@ export default {
     // the rite: cross a lochan, ring the erratic, strike her cairn
     { id: 'lochan-gaineamhach', type: 'lochan', name: 'Lochan Gaineamhach', x: 154, y: 218, hint: 'Ice on the peat-black watter. Rin ontae it an slide across.' },
     { id: 'clach-cailliche', type: 'stone', name: 'Clach na Cailliche', x: 292, y: 172, hint: 'A granite stane fell oot her creel. Chap it three times.' },
-    { id: 'carn-gualainn', type: 'cairn', name: 'Càrn na Gualainn', x: 114, y: 78, hint: 'Her cairn on the shouther. Come at it fast an dunt it.' },
+    { id: 'carn-gualainn', type: 'cairn', name: 'Càrn na Gualainn', x: 113, y: 78, hint: 'Her cairn on the shouther. Come at it fast an dunt it.' },
     // the rest of the moor
     { id: 'trig-bhric', type: 'trig', name: 'Beinn a\' Bhric', x: 80, y: 58, hint: "The hinds' hill. Birl aw the wey roond the pillar." },
     { id: 'bothy-ba', type: 'bothy', name: "Black Mount Viaduct", x: 54, y: 284, form: 'viaduct', hint: "Row alang aneath the airches an hear them ring." },

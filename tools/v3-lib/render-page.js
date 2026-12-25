@@ -10,7 +10,7 @@ import { Recorder, RecordShow, compactRoute, PLAYBACK_SECONDS, ALBUM_SECONDS, AL
 
 const SR = 44100, UPDATE = 0.05, DT = 1 / 60;
 // after level-complete: main.js lets the cadence ring, then plays the record (the sim is frozen meanwhile), then the run-out
-const RECORD_DELAY = 2.2, RUN_OUT = 6;
+const RECORD_DELAY = 2.2, RUN_OUT = 14;
 const MAX_TAIL = RECORD_DELAY + ALBUM_SECONDS + ALBUM_TAIL + RECORD_HOLD + RUN_OUT;
 let REC = null;
 
