@@ -77,3 +77,32 @@ Problem: the gate opened with the last chain POI, so the last key section was sk
 - FORM (SCORE): 'opening' plays the last key section, rising, with the noise riser timed to opensAt. Open = the peak, on the downbeat.
 - THE RECORD (SCORE + PHYSICS): crossing the gate no longer starts the run-out. The record plays over the PEAK. Playback seconds = max(14, whatever completes 8 bars of peak heard in total), cap 28, in whole bars; PHYSICS asks audio for it via audio.recordSeconds(state) with 14 as fallback. The run-out comes in its last 4 bars or the next screen. Skipping still works at any time.
 - RENDER: 'opening' shows contours igniting outward from the last POI toward the gate, arriving when p = 1.
+
+# Round 4: landmarks are places, and three glens break the rule
+From a blind critique: "Landmarks are map pins... you touch an icon; you never enter a place" and "every level is the same errand".
+
+## Structures (PHYSICS builds the ground, RENDER draws it, SCORE plays it)
+Every chain POI, and as many optional ones as fit, becomes a structure 16-30 cells across (64-120 px), carved into world.height/cover/colliders at build time. The stone rolls INTO it. Each has parts, and each part is a note or a hit.
+world.structures = [{poiId, type, form, x, y, r, heading, parts:[{id, kind:'stone'|'wall'|'step'|'islet'|'lip'|'bank'|'door', x, y, r|x2,y2, z, note}]}]   note = index into the track's scale, low to high along the line of play.
+Event {type:'part', poiId, structure:type, part:id, kind, note, power, n}   n = how many different parts hit this visit. state.structures[poiId] = {hits:[ids in order], broken:[ids], done}.
+Hits stay hit: broken or moved parts stay that way, are saved, and show on the map and the record.
+- trig      a banked bowl round the pillar, like a velodrome: swing up the banking, thrown out of the gap at the lip.
+- cairn     a field of 6-9 cairns set like skittles: go through them; each one that falls is a pitch and stays down.
+- lochan    islets and tuned rings in a line: each skip rings one.
+- waterfall a stepped flume 20+ cells long: every step a note, the lip a real launch.
+- bothy     a roofless walled room with a door: rolling in slows time and the walls knock; roof drawn only while you are outside.
+- stone     a circle of 8-12 stones: ricochet inside it. The order you hit them becomes a loop that keeps playing for the rest of the track.
+- crag      a narrow gully with two rock walls, played by bouncing side to side downhill.
+- summit    a cut ramp off the top into the longest fall line on the sheet.
+One form per glen found nowhere else (replaces one chain or optional POI's standard form):
+corryvreckan the whirlpool: a spiral you ride inwards and are flung out of · cruachan the dam: a spillway into a turbine drum · lyon the Fortingall yew: a split hollow trunk, in one side and out the other · cuillin the Pinnacle: a narrow fin ridden along its edge · rannoch the viaduct: its arches ring as you pass under · cairngorm the wind scoop: a snow bowl that lifts you · coe the Devil's Staircase: tight banked switchbacks · nevis the wire at Steall: a sagging line across the gorge.
+The old gesture still counts as a way to wake a POI; the structure should make it happen naturally. The approach stays open from several sides.
+
+## Three glens break the errand
+- CUILLIN: THE MAP LIES. The rock is magnetic. Near it the arrows, grid references and printed contours drift from the truth, by up to 40 degrees and a few cells, and settle when a chain POI wakes. Real slope and the stone's behaviour are always honest; the player learns to trust the feel and the sound.
+- RANNOCH: BY EAR. Night, and no key box, arrows or landmark names. Each sleeping POI sends its own motif, panned and louder as you approach, and the stone's lamp leans toward the nearest. Names print once found. Fallback: the map screen shows a rough circle after 60 s without progress.
+- CAIRNGORM: THE BLANK SHEET. Whiteout. The sheet starts empty and prints itself where the stone rolls. No chain: the three "keys" are 15%, 30% and 45% of the sheet's height bands surveyed (rolling along or across contours counts), so sections still advance. Structures are optional and print large areas at once.
+state.rule = 'normal'|'lies'|'ear'|'blank', state.survey = 0..1 (blank only), and chainProgress stays valid for all four so audio form logic is unchanged.
+
+## Climbs
+Longest unavoidable spell under 5 cells/s: 6 s, on every track. Median speed 5.5+ on every track (coe was 3.7 in one telemetry run). While climbing, height itself plays: event {type:'climb', band, dir, grade} at each index contour and a continuous state.climb 0..1 that builds tension and releases at a crest.
