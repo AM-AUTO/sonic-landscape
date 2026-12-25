@@ -19,8 +19,8 @@ export const CHANNELS = Object.freeze({
   swell:  { gain: 0.9,  reverb: 0.07, delay: 0.0,  grain: 0.0,  duck: false },  // the written noise climb: dry, so its cut is a cut
   whistle: { gain: 1.3, reverb: 0.45, delay: 0.22, grain: 0.05, duck: false },  // the second lead: breath and bowed metal, high up
   place:  { gain: 0.85, reverb: 0.3,  delay: 0.14, grain: 0.06, duck: false },  // the parts of the landmarks
-  ring:   { gain: 0.6,  reverb: 0.35, delay: 0.3,  grain: 0.04, duck: false },  // the stone circle's loop
-  beacon: { gain: 1.1,  reverb: 0.06, delay: 0.0,  grain: 0.0,  duck: false },  // Rannoch's calls: dry, so that they can be placed
+  ring:   { gain: 1.45, reverb: 0.35, delay: 0.3,  grain: 0.04, duck: false },  // the stone circle's loop
+  beacon: { gain: 1.8,  reverb: 0.04, delay: 0.0,  grain: 0.0,  duck: false },  // Rannoch's calls: dry, so that they can be placed
   grain:  { gain: 0.8,  reverb: 0.35, delay: 0.12, grain: 0.0,  duck: false },  // the granular cloud's return
   harm:   { gain: 0.4,  reverb: 0.22, delay: 0.1,  grain: 0.04, duck: false },
   ground: { gain: 0.38,  reverb: 0.14, delay: 0.04, grain: 0.02, duck: false },
@@ -34,6 +34,9 @@ const CLEAR = { pad: [165, -3.5], drone: [90, -3], comp: [150, -3] };
 /** the bass gets out of the kick's way: down 7.5 dB in 2 ms, back over about 120 ms */
 const DUCKED = ['bass', 'acid'];
 const KICK_DUCK = 0.42, KICK_HOLD = 0.035, KICK_RELEASE = 0.04;
+/** what steps back while somewhere is calling (Rannoch is played by ear): everything but the calls and what the stone strikes */
+const UNHUSHED = ['beacon', 'place', 'ring', 'grain', 'swell'];
+const HUSH = 0.42;
 
 export class Rig {
   constructor(engine, voices, { seed = 1 } = {}) {
@@ -66,8 +69,10 @@ export class Rig {
       then(new BiquadFilterNode(ctx, { type: 'peaking', frequency: 310, Q: 0.9, gain: dip }));
     }
     if (DUCKED.includes(name)) { side = new GainNode(ctx, { gain: 1 }); then(side); }
+    let hush = null;
+    if (!UNHUSHED.includes(name)) { hush = new GainNode(ctx, { gain: 1 }); then(hush); }
     tail.connect(this.ch[name].input);
-    return { input: gate, side };
+    return { input: gate, side, hush };
   }
 
   /** a written cut: shut (0) or open (1) a whole channel at time t */
@@ -76,6 +81,15 @@ export class Rig {
     if (this.trace) this.trace.push({ t, gate: name, value });
     if (!g || !g.setTargetAtTime) return;
     this.safe(() => { const at = Math.max(t, this.ctx.currentTime); g.cancelScheduledValues(at); g.setTargetAtTime(value, at, 0.006); });
+  }
+
+  /** the music steps back from a note of a call, so that its side and its brightness can be heard */
+  hush(t, dur) {
+    for (const name of Object.keys(this.inp)) {
+      const g = this.inp[name] && this.inp[name].hush && this.inp[name].hush.gain;
+      if (!g || !g.setTargetAtTime) continue;
+      this.safe(() => { g.setTargetAtTime(HUSH, t - 0.03 > this.ctx.currentTime ? t - 0.03 : t, 0.01); g.setTargetAtTime(1, t + dur, 0.09); });
+    }
   }
 
   /** side-chain from a kick at time t: the bass drops, and the grains dip a little */

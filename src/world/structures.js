@@ -253,7 +253,9 @@ const FORMS = {
     }
     const q = partsIn(F);
     // one skip apart at a good roll, with open water between
-    for (let k = 0; k < 5; k++) q.d('islet', (k - 2) * 5.2 * s, (k & 1 ? 0.5 : -0.5) * s, 1.3, { z: 0.3 });
+    for (let k = 0; k < 5; k++) q.d('islet', (k - 2) * 5.2 * s, (k & 1 ? 0.5 : -0.5) * s, 1.9, { z: 0.3 });
+    // two rings off to the sides, for a stone that comes across the line
+    for (const [u, v] of [[-2.6, 4.4], [2.6, -4.4]]) q.d('islet', u * s, v * s, 1.8, { z: 0.3 });
     // this water throws a skipping stone high and keeps its speed
     return { parts: q.parts, line: [-19 * s, 19 * s], fx: { skim: { x: F.cx, y: F.cy, r: 15 * s, speed: 5, loss: 0.1, hop: 11 } } };
   },
@@ -270,7 +272,7 @@ const FORMS = {
       let z = 0;
       for (const k of steps) z += rise * (1 - smooth((u - (k - 0.7)) / 1.4));
       z += 0.35 * s * smooth((u + 1.8 * s) / (1.8 * s)) * (1 - smooth(u / (2.6 * s)));   // the kicker at the lip
-      z -= 1.6 * s * smooth(u / (2.6 * s));
+      z -= 2.6 * s * smooth(u / (2.6 * s));
       z -= 0.08 * Math.max(0, u - 2.6 * s);
       return h0 + z * C;
     };
@@ -286,8 +288,9 @@ const FORMS = {
     for (const k of steps) q.l('step', k, -half, k, half, 0, { z: 0.4 });
     q.l('lip', 0, -half, 0, half, 0, { z: 0.6 });
     q.d('islet', 5.2 * s, 0, 2.4 * s, { z: 0.2 });
-    const [x, y] = L.at(-5 * s, 0);
-    return { parts: q.parts, x, y, line: [u0 - 1, 14 * s], origin: L };
+    const [x, y] = L.at(-5 * s, 0), [ax, ay] = L.at(-16 * s, 0), [bx, by] = L.at(0, 0);
+    // the burn has hold of a stone that runs down it, and sends it off the lip at a lick
+    return { parts: q.parts, x, y, line: [u0 - 1, 14 * s], origin: L, fx: { rails: [{ ax, ay, bx, by, speed: 24, catch: 5, down: true }] } };
   },
 
   // a roofless room: two doors, walls that knock
@@ -311,7 +314,7 @@ const FORMS = {
   // a ring of nine stones round the stone, on a shallow dish
   circle(w, { F, s }) {
     const P = plane(w.h, w.cover, F.cx, F.cy, 11 * s, 7);
-    const R = 7.3 * s, dish = 1.15 * s * CELL_METERS;
+    const R = 7.3 * s, dish = 0.75 * s * CELL_METERS;
     sculpt(w, F, R + 9, disc(R + 1), (u, v, x, y) => {
       const t = Math.hypot(u, v) / R;
       return P.a + P.bx * (x - F.cx) + P.by * (y - F.cy) + 0.4 * dish - (t < 1 ? dish * (1 - t * t) : 0);
@@ -450,20 +453,28 @@ const FORMS = {
 
   // Cuillin: the Pinnacle. A narrow fin ridden along its edge, rock teeth alternating along it.
   pinnacle(w, { F, s }) {
-    const C = CELL_METERS, u0 = -13 * s, u1 = 13 * s;
-    // the edge runs from the ground at its head to the ground at its foot, so both ends can be rolled on to
-    const top = heightAt(w.h, ...F.at(u0 - 3, 0)), foot = heightAt(w.h, ...F.at(u1 + 3, 0));
-    const crest = (u) => top + (foot - top) * clamp((u - u0 + 3) / (u1 - u0 + 6), 0, 1);
-    sculpt(w, F, 14 * s + 8, capsule(u0, u1, 4.5 * s), (u, v) => crest(u) - 1.3 * s * C * smooth((Math.abs(v) - 1.7 * s) / (2.6 * s)) * smooth((u - u0) / (3 * s)) * smooth((u1 - u) / (3 * s)), 5);
-    pave(w, F, 14 * s + 6, capsule(u0, u1, 4.5 * s), COVER.ROCK);
+    const C = CELL_METERS, u0 = -13 * s, u1 = 13 * s, v0 = -23 * s, v1 = 21 * s;
+    // one even, gentle grade through the middle's own height, whatever the ridge does: both ends can be ridden
+    const h0 = heightAt(w.h, F.cx, F.cy);
+    const g = clamp((heightAt(w.h, ...F.at(v0, 0)) - heightAt(w.h, ...F.at(v1, 0))) / (v1 - v0), -0.25 * C, 0.25 * C);
+    const crest = (u) => h0 - g * clamp(u, v0, v1);
+    const flare = (u) => 2.4 * s + 3 * s * smooth((Math.abs(u) - 7 * s) / (6 * s));          // half width: open mouths
+    const groove = (v) => -0.3 * s * C * (1 - smooth(Math.abs(v) / (1.5 * s)));
+    sculpt(w, F, v1 + 14 * s, capsule(v0, v1, 6 * s), (u, v) => crest(u) + groove(v)
+      - 1.2 * s * C * smooth((Math.abs(v) - flare(u)) / (2.6 * s)) * smooth((u - u0) / (3 * s)) * smooth((u1 - u) / (3 * s)), 5);
+    pave(w, F, v1 + 14 * s, capsule(v0, v1, 6 * s), COVER.ROCK);
     const q = partsIn(F);
     for (let k = -2; k <= 2; k++) q.l('step', k * 4.6 * s, -2 * s, k * 4.6 * s, 2 * s, 0, { z: 0.4 });
     for (let k = 0; k < 4; k++) {
       const u = (k - 1.5) * 5.4 * s, side = k & 1 ? -1 : 1;
-      q.l('wall', u - 1.1 * s, side * 2.1 * s, u + 1.1 * s, side * 1.6 * s, 0.3, { z: 1, solid: true, e: 0.8, kick: 2.5, face: 'crag' });
+      q.l('wall', u - 1.1 * s, side * 2.8 * s, u + 1.1 * s, side * 2.3 * s, 0.3, { z: 1, solid: true, e: 0.8, kick: 2.5, face: 'crag' });
     }
-    const [ax, ay] = F.at(u0, 0), [bx, by] = F.at(u1, 0);
-    return { parts: q.parts, line: [-18 * s, 18 * s], fx: { rails: [{ ax, ay, bx, by, speed: 15, catch: 4 }] } };
+    // chockstones in the two mouths: whatever comes up the flare knocks on one
+    for (const u of [-11.5, 11.5]) for (const v of [-3.2, 3.2]) q.d('bank', u * s, v * s, 2.2 * s, { z: 1 });
+    // and the fallen blocks at its foot, for a stone that comes at it slantwise
+    for (const u of [-8.5, 8.5]) for (const v of [-8, 8]) q.d('bank', u * s, v * s, 2.4 * s, { z: 1 });
+    const [ax, ay] = F.at(u0 - 2, 0), [bx, by] = F.at(u1 + 2, 0);
+    return { parts: q.parts, line: [-18 * s, 18 * s], fx: { rails: [{ ax, ay, bx, by, speed: 21, catch: 3, reach: 2.8, cos: 0.82 }] } };
   },
 
   // Rannoch: the viaduct. A long run of arches, each ringing as the stone goes under.
@@ -490,9 +501,9 @@ const FORMS = {
     });
     pave(w, F, R + 4, disc(R + 1), COVER.SNOW);
     const q = partsIn(F);
-    for (let k = 0; k < 8; k++) { const a = (k * TAU) / 8; q.d('bank', Math.cos(a) * R * 0.74, Math.sin(a) * R * 0.74, 3.2 * s, { z: 1 }); }
-    q.d('lip', 0, 0, 2.8 * s, { z: 0.2 });
-    return { parts: q.parts, line: [-R - 6, R + 6], fx: { lift: { x: F.cx, y: F.cy, r: 2.8 * s, vz: 13, boost: 3 } } };
+    for (let k = 0; k < 8; k++) { const a = (k * TAU) / 8; q.d('bank', Math.cos(a) * R * 0.66, Math.sin(a) * R * 0.66, 4 * s, { z: 1 }); }
+    q.d('lip', 0, 0, 3.8 * s, { z: 0.2 });
+    return { parts: q.parts, line: [-R - 6, R + 6], fx: { lift: { x: F.cx, y: F.cy, r: 3.8 * s, vz: 13, boost: 3 } } };
   },
 
   // Coe: the Devil's Staircase. Tight banked switchbacks down off the top.

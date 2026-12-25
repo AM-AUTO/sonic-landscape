@@ -311,7 +311,6 @@ async function startLevel(index) {
   ui.screen = away || document.hidden ? 'pause' : 'play';
   if (ui.screen === 'pause') ui.selected = 0;
   const lvl = game.level;
-  if (BANNER.rule[lvl.rule]) tips.push({ at: 4, text: BANNER.rule[lvl.rule], dur: 7 });
   say(fmt(BANNER.levelStart.title, { name: lvl.name.toUpperCase() }), { kind: 'artefact', sub: fmt(BANNER.levelStart.sub, { subtitle: lvl.subtitle || '' }), dur: 5, now: true });
   // one box at the start; the rest comes a line at a time, once the stone is moving
   const first = index === 0 && !game.progress.completed.includes(lvl.id);
@@ -505,7 +504,9 @@ function startRecord() {
   stepRecord(0, false);
 }
 function stepRecord(dt, skip) {
-  const r = show_.update(dt, skip);
+  let cue = null;
+  if (show_.album) { try { cue = audio?.finaleCue?.() ?? null; } catch (err) { console.error('audio.finaleCue', err); } }
+  const r = show_.update(dt, skip, cue);
   ui.record = r.ui;
   playbackNow = r.playback;
   if (r.done) endRecord();

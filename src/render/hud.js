@@ -255,6 +255,13 @@ function drawChain(ctx, st, R) {
   }
 }
 
+/** The one plain line each rule glen is taught by: under its title card, and again on the map. */
+export const RULE_LINE = Object.freeze({
+  blank: 'THE SHEET IS BLANK. ROLLING PRINTS IT.',
+  ear: 'NO SIGNS TONIGHT. FOLLOW THE CALLS.',
+  lies: 'THE ROCK IS MAGNETIC. THE MAP LIES: TRUST THE SLOPE.',
+});
+
 // ---- banner layout (exported so tests/text.test.js can check the real text against the real boxes)
 /** Widths and line limits of the three banner kinds. Text that needs more lines than allowed is cut, so tests forbid it. */
 export const BANNER_BOX = Object.freeze({
@@ -301,7 +308,7 @@ export function artefactLayout(title, sub) {
   return { text, lines, spacing, titleW, subT, subLines, subLinesAll, subW, bw, bh };
 }
 
-function drawMessage(ctx, ui, R) {
+function drawMessage(ctx, st, ui, R) {
   const msg = ui && ui.message;
   const rem = ui && ui.messageT;
   if (!msg || !(rem > 0)) return;
@@ -337,12 +344,30 @@ function drawMessage(ctx, ui, R) {
   } else if (kind === 'artefact') {
     const { text, lines, spacing, subLines, bw, bh } = artefactLayout(msg, ui.messageSub);
     let left = Math.min(text.length, Math.floor(elapsed * 40) + 1);   // typewriter reveal across all lines
-    const x = Math.round(SCREEN_W / 2 - bw / 2), y0 = foot(bh);
-    panel(ctx, x, y0, bw, bh, { fill: PAL.paper, inner: null });
-    rect(ctx, x + 1, y0 + 1, bw - 2, 2, fade ? PAL.rock : PAL.magenta);
+    // the title card takes the rule with it, and hangs from the top so the first roll is in clear view
+    const name = st && st.world && st.world.level && String(st.world.level.name).toUpperCase();
+    const title = !!name && text === name;
+    const rule = title ? RULE_LINE[ruleOf(st)] : null;
+    const rl = rule ? wrapText(rule, BANNER_BOX.artefactMax - 16, {}) : [];
+    const w = rl.length ? Math.max(bw, Math.max(...rl.map((l) => measureText(l, {}))) + 16) : bw;
+    const h = bh + (rl.length ? rl.length * 10 + 5 : 0);
+    const x = Math.round(SCREEN_W / 2 - w / 2);
+    let y0 = foot(h);
+    if (title) {
+      if (elapsed < 0.05 || R.titleAt == null) R.titleAt = 'top';
+      const sy = R.stoneScreen ? R.stoneScreen.y : SCREEN_H / 2;
+      if (R.titleAt === 'top' && sy < STRIP_H + h + 16) R.titleAt = 'foot';
+      y0 = R.titleAt === 'top' ? STRIP_H + 3 : SCREEN_H - h - 3;
+    }
+    panel(ctx, x, y0, w, h, { fill: PAL.paper, inner: null });
+    rect(ctx, x + 1, y0 + 1, w - 2, 2, fade ? PAL.rock : PAL.magenta);
     // end ticks
     rect(ctx, x + 5, y0 + 8, 3, 1, fade ? PAL.rock : PAL.magenta);
-    rect(ctx, x + bw - 8, y0 + 8, 3, 1, fade ? PAL.rock : PAL.magenta);
+    rect(ctx, x + w - 8, y0 + 8, 3, 1, fade ? PAL.rock : PAL.magenta);
+    if (rl.length) {
+      hline(ctx, x + 8, y0 + bh, w - 16, PAL.magenta);
+      rl.forEach((l, i) => drawText(ctx, l, SCREEN_W / 2, y0 + bh + 4 + i * 10, col, { align: 'center' }));
+    }
     lines.forEach((l, i) => {
       const shown = l.slice(0, Math.max(0, left));
       left -= l.length + 1;
@@ -568,7 +593,7 @@ export function drawHud(ctx, st, ui, R) {
   const banner = !held && !!(ui && ui.message && ui.messageT > 0);
   const resting = !!(st.player && st.player.resting);
   const prompt = !banner && !resting && (!ui || ui.screen == null || ui.screen === 'play') ? activeGesture(st) : null;
-  if (banner) drawMessage(ctx, ui, R);              // the banner takes the key bar's place while it speaks
+  if (banner) drawMessage(ctx, st, ui, R);              // the banner takes the key bar's place while it speaks
   else {
     if (rule === 'blank') drawSurvey(ctx, st);
     else if (rule !== 'ear') drawChain(ctx, st, R);         // by ear there is no key box and no arrow

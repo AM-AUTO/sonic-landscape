@@ -419,11 +419,11 @@ function rail(p, input, segs, h) {
     const t = ((p.x - s.ax) * dx + (p.y - s.ay) * dy) / L2;
     if (t < 0 || t > 1) continue;
     const ox = s.ax + dx * t - p.x, oy = s.ay + dy * t - p.y, off = Math.hypot(ox, oy);
-    if (off > 1.3) continue;
+    if (off > (s.reach || 1.3)) continue;
     const L = Math.sqrt(L2);
     let tx = dx / L, ty = dy / L;
     const along = (p.vx * tx + p.vy * ty) / sp;
-    if (Math.abs(along) < 0.8) continue;
+    if (Math.abs(along) < (s.cos || 0.8)) continue;
     if (along < 0) { if (s.down) continue; tx = -tx; ty = -ty; }      // a chute only runs the one way
     if (Math.abs(input.iy * tx - input.ix * ty) > 0.7) return;          // leaning off it
     let turn = Math.atan2(ty + oy * 0.35, tx + ox * 0.35) - Math.atan2(p.vy, p.vx);

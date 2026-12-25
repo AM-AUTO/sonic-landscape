@@ -447,7 +447,7 @@ export class Game {
     }
 
     // --- artefacts: the places first, then the gestures (a place played through wakes its landmark)
-    const wakes = this.structures.update(s.t, dt, p, x0, y0, events);
+    const wakes = this.structures.update(s.t, dt, p, x0, y0, events, input);
     for (const w of wakes) this.pois.wake(w.poiId, w.power, s.t, events);
     this.pois.update(s.t, dt, p, events);
     for (let i = 0; i < events.length; i++) {

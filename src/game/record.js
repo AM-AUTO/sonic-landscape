@@ -18,6 +18,7 @@ export const PLAYBACK_SECONDS = 14;
 export const PLAYBACK_MAX = 28;       // the music may ask for longer, to hear its peak out
 export const ALBUM_SECONDS = 28;      // all the sheets, one after another
 export const ALBUM_TAIL = 4;          // then the held note
+export const ALBUM_CUE_MAX = 90;      // with a finale to follow the screen waits for it, but never past this
 export const RECORD_HOLD = 1.6;       // the finished sheet sits
 export const ROUTE_POINTS = 300;
 export const ROUTE_MARKS = 64;
@@ -174,8 +175,10 @@ export function cleanRoute(route) {
  * The record screen's clock. For one track: new RecordShow({ rec }). After the last: new RecordShow({ album:
  * [{ levelId, route }] }) plays every sheet in turn and then holds while the last note sounds.
  *
- * update(dt, skip) -> { done, ui: {u, seconds, sample, rec, album?}, playback: {u, seconds, sample, marksPassed} }
+ * update(dt, skip, cue) -> { done, ui: {u, seconds, sample, rec, album?}, playback: {u, seconds, sample, marksPassed} }
  * In the album the screen's u runs over the sheets alone; the sound's u also covers the held note after them.
+ * `cue` is what the finale's music is playing right now (audio.finaleCue()), or null. Once one has been heard the
+ * album stays up until it falls silent again; if none ever comes (muted, blocked) the usual length stands.
  */
 export class RecordShow {
   constructor({ rec = null, album = null, seconds = PLAYBACK_SECONDS } = {}) {
@@ -193,9 +196,11 @@ export class RecordShow {
     }
   }
 
-  update(dt, skip = false) {
+  update(dt, skip = false, cue = null) {
     this.t += dt;
-    if (skip || this.t >= this.seconds + RECORD_HOLD) this.done = true;
+    if (this.album && cue) this.cued = true;
+    const over = this.cued ? !cue || this.t >= ALBUM_CUE_MAX : this.t >= this.seconds + RECORD_HOLD;
+    if (skip || over) this.done = true;
     const u = clamp(this.t / this.seconds, 0, 1);
     let sample, screenU = u;
     if (this.album) {

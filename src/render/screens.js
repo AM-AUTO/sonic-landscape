@@ -13,6 +13,7 @@ import { iconSprite, gateSprite, padlockSprite, symbolSprite, blit, artCanvas, M
 import { ARTEFACT_NAMES, POI_TYPES, CELL_PX } from '../world/codes.js';
 import { gridRef, bearingDeg } from './hud.js';
 import { gatePlacement } from './mapbake.js';
+import { RULE_LINE } from './hud.js';
 import { ROMAN, TITLE, SELECT, PAUSE, NOTES, COMPLETE, MAP, fmt } from '../text.js';
 import { TITLE_SCENE, THUMB, drawPanel, TITLE_VARIANTS, TITLE_DEFAULT, TITLE_LAYOUT } from './panels.js';
 
@@ -52,7 +53,7 @@ function levelList(ui) {
   // the tracklist is built from the level files; main.js always supplies ui.levels (= LEVELS)
   return (ui.levels || []).map((l, i) => ({
     id: l.id, name: l.name, gaelic: l.gaelic, gridLetters: l.gridLetters, accent: accentNameOf(l),
-    subtitle: l.subtitle || (ROMAN[i] + '.'), chain: (l.gate && l.gate.chain) || l.chain || [],
+    subtitle: l.subtitle || (ROMAN[i] + '.'), chain: (l.gate && l.gate.chain) || l.chain || [], rule: l.rule || null,
   }));
 }
 
@@ -179,8 +180,9 @@ function select(env) {
   drawText(ctx, String(lv.name).toUpperCase(), cx, 130, unlocked ? PAL.snow : PAL.rock, { align: 'center', font: 'small', spacing: 1 });
   hline(ctx, rx + 10, 141, rw - 20, PAL.dusk);
   // gate chain: the OS symbols on little paper tiles
-  drawText(ctx, SELECT.chainHeading, rx + 10, 146, PAL.rock, { font: 'small', spacing: 1 });
-  const chain = lv.chain || [];
+  // the blank sheet has no key: its errand is to be printed
+  drawText(ctx, lv.rule === 'blank' ? 'PRINT THE SHEET: 45%' : SELECT.chainHeading, rx + 10, 146, PAL.rock, { font: 'small', spacing: 1 });
+  const chain = lv.rule === 'blank' ? [] : lv.chain || [];
   let ix = rx + 10;
   chain.forEach((type) => {
     rect(ctx, ix - 1, 154, 10, 10, unlocked ? PAL.paper : PAL.paper2);
@@ -256,7 +258,8 @@ function mapScreen(env) {
   }
   drawText(ctx, lv.gridLetters || '', sx + 3, sy + 3, PAL.ink, { font: 'small', spacing: 1 });
   const know = (state && state.knowledge) || {};
-  const chain = (state && state.chainProgress) || [];
+  const rule = ruleOf(state || { world: w });
+  const chain = rule === 'blank' ? [] : (state && state.chainProgress) || [];
   const chainTypes = new Set(chain.map((c) => c.type));
   const resIds = new Set(((state && state.resonance) || []).map((r) => r.poiId).filter(Boolean));
   const pois = w.pois || [];
@@ -276,11 +279,11 @@ function mapScreen(env) {
 
   // every POI on the sheet, with what the walker knows about it
   const pulse = Math.floor(t * 2.5) & 1;
-  const byEar = ruleOf(state || { world: w }) === 'ear';
+  const byEar = rule === 'ear';
   for (const poi of pois) {
     const spr = symbolSprite(poi.type);
     const kn = know[poi.id];
-    if (byEar && !(kn && (kn.woken || kn.heard > 0))) continue;          // by ear, the sheet shows only what you have met
+    if (byEar && !(kn && kn.woken)) continue;                             // by ear no sleeper is placed: only what you woke
     const rv0 = state && state.rule === 'blank' && state.reveal;
     if (rv0 && !rv0.data[Math.floor(poi.y / rv0.cell) * rv0.w + Math.floor(poi.x / rv0.cell)]) continue;
     const cxp = mx + poi.x * f, cyp = my + poi.y * f;
@@ -320,7 +323,7 @@ function mapScreen(env) {
   }
   // gate
   const gp = gatePlacement(w);
-  if (gp) {
+  if (gp && !(byEar && !(state && state.gateOpen))) {
     const gs = symbolSprite('gate');
     const mapPx = w.size * CELL_PX;
     const X = Math.round(mx + (gp.x / mapPx) * n - 1), Y = Math.round(my + (gp.y / mapPx) * n - 3);
@@ -375,6 +378,8 @@ function mapScreen(env) {
 
   // the key: what has to sound together
   let ky = 105 + ho;
+  if (rule === 'blank') ky = mapSurvey(ctx, state, ix0, iw, rx + rw - 6, ky);
+  else {
   // "KEY · WAUKEN THEGITHER": the first word in magenta, the rest in the legend brown
   const [keyWord, ...keyRest] = MAP.keyHeading.split(' ');
   const keyW = drawText(ctx, keyWord, ix0, ky, PAL.magenta, { font: 'small', spacing: 1 });
@@ -403,12 +408,20 @@ function mapScreen(env) {
     drawText(ctx, stat, rx + rw - 6, ky + 1, PAL.ink, { font: 'small', align: 'right' });
     ky += 9;
   }
+
+  }
   hline(ctx, rx + 5, ky, rw - 10, PAL.grid);
+  if (RULE_LINE[rule]) {                                          // the glen's one rule, said again
+    const lines = wrapText(RULE_LINE[rule], iw, { font: 'small' });
+    lines.forEach((l, i) => drawText(ctx, l, ix0, ky + 3 + i * 7, PAL.magenta, { font: 'small' }));
+    ky += 5 + lines.length * 7;
+    hline(ctx, rx + 5, ky, rw - 10, PAL.grid);
+  }
 
   // what has been learned, per place
   const footTop = 177;
   let ly = ky + 3;
-  drawText(ctx, MAP.learned, ix0, ly, PAL.magenta, { font: 'small', spacing: 1 });
+  if (ly + 14 < footTop) drawText(ctx, MAP.learned, ix0, ly, PAL.magenta, { font: 'small', spacing: 1 });
   ly += 8;
   const learnedLines = [];
   for (const poi of pois) {
@@ -452,6 +465,22 @@ function mapScreen(env) {
   const nx = sx + sw - 12, ny = sy + 14;
   pline(ctx, nx, ny + 8, nx, ny, PAL.ink); pline(ctx, nx, ny, nx - 2, ny + 3, PAL.ink); pline(ctx, nx, ny, nx + 2, ny + 3, PAL.ink);
   drawText(ctx, 'N', nx, ny - 8, PAL.ink, { font: 'small', align: 'center' });
+}
+
+/** The blank sheet's errand on the map: how much is printed, and its three marks. */
+function mapSurvey(ctx, state, x, w, right, y) {
+  const have = clamp((state && state.survey) || 0, 0, 1), top = 0.45;
+  drawText(ctx, 'SURVEYED', x, y, PAL.magenta, { font: 'small', spacing: 1 });
+  drawText(ctx, Math.round(have * 100) + '%', right, y, PAL.ink, { font: 'small', align: 'right' });
+  const by = y + 9;
+  rect(ctx, x, by, w, 5, PAL.paper2);
+  rect(ctx, x, by, Math.round(w * Math.min(1, have / top)), 5, PAL.magenta);
+  for (const k of [0.15, 0.3, 0.45]) {
+    const X = x + Math.round((w - 1) * k / top);
+    rect(ctx, X, by - 2, 1, 9, have >= k ? PAL.ink : PAL.rock);
+    drawText(ctx, Math.round(k * 100) + '%', Math.min(X, right), by + 9, have >= k ? PAL.ink : PAL.contourIdx, { font: 'small', align: k >= top ? 'right' : 'center' });
+  }
+  return by + 17;
 }
 
 // =================================================================== notes

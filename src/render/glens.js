@@ -5,6 +5,7 @@
  */
 import { PAL_U32 as U } from './palette.js';
 import { lieAt } from '../game/rules.js';
+import { ROLE } from './sheet.js';
 import { SCREEN_W as SW, SCREEN_H as SH, CELL_PX } from '../world/codes.js';
 
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
@@ -94,8 +95,8 @@ export function createPrint() {
 
 export function createDrift() {
   const src = new Uint32Array(SW * SH), B = 16, GW = SW / B + 2, GH = Math.ceil(SH / B) + 2;
-  const gx = new Float32Array(GW * GH), gy = new Float32Array(GW * GH);
-  return function drift(fb, camX, camY, clock, lie, baked) {
+  const gx = new Float32Array(GW * GH), gy = new Float32Array(GW * GH), gs = new Float32Array(GW * GH);
+  return function drift(fb, camX, camY, clock, lie, baked, lut) {
     if (!(lie.strength > 0.02 || lie.settled < 1)) return;
     src.set(fb);
     const ox = camX - (camX & (B - 1)), oy = camY - (camY & (B - 1)), fx = camX - ox, fy = camY - oy;
@@ -104,19 +105,35 @@ export function createDrift() {
       // the sim's shift, a turn of the print with it, and a slow crawl so the eye catches it lying
       gx[j * GW + i] = q.dx * CELL_PX + q.strength * 5 * Math.sin(wy / 17 + clock * 0.35) + q.angle * 9 * Math.sin(wy / 23);
       gy[j * GW + i] = q.dy * CELL_PX + q.strength * 4 * Math.sin(wx / 19 - clock * 0.27) - q.angle * 9 * Math.sin(wx / 23);
+      gs[j * GW + i] = q.strength;
     }
+    const W = baked.W, lvl = baked.lvl, kind = baked.lvlKind, bright = lut[ROLE.IDX], line = lut[ROLE.LINE], ground = lut[ROLE.BASE];
     for (let y = 0; y < SH; y++) {
-      const v = (y + fy) / B, j = v | 0, tv = v - j;
+      const v = (y + fy) / B, j = v | 0, tv = v - j, wy = camY + y;
       for (let x = 0; x < SW; x += 2) {
         const u = (x + fx) / B, i = u | 0, tu = u - i, a = j * GW + i, c = a + GW;
         const dx = Math.round((gx[a] + (gx[a + 1] - gx[a]) * tu) * (1 - tv) + (gx[c] + (gx[c + 1] - gx[c]) * tu) * tv);
         const dy = Math.round((gy[a] + (gy[a + 1] - gy[a]) * tu) * (1 - tv) + (gy[c] + (gy[c + 1] - gy[c]) * tu) * tv);
+        // how much the false print holds the heavy ink: all of it while the lie is strong, none once it settles
+        const hold = ((gs[a] + (gs[a + 1] - gs[a]) * tu) * (1 - tv) + (gs[c] + (gs[c + 1] - gs[c]) * tu) * tv - 0.2) / 0.35 * 16;
         const Y = y + dy < 0 ? 0 : y + dy >= SH ? SH - 1 : y + dy;
+        const apart = dx * dx + dy * dy > 5;
         for (let k = x; k < x + 2; k++) {
           const X = k + dx < 0 ? 0 : k + dx >= SW ? SW - 1 : k + dx;
-          // a second plate that disagrees: the line the print drew, over where it drew it
-          const wx = camX + k - dx, wy = camY + y - dy;
-          fb[y * SW + k] = (k + y) & 1 && dx * dx + dy * dy > 5 && wx >= 0 && wy >= 0 && wx < baked.W && wy < baked.W && baked.lvlKind[wy * baked.W + wx] === 2 && baked.lvl[wy * baked.W + wx] ? U.magenta : src[Y * SW + X];
+          let col = src[Y * SW + X];
+          const wx = camX + k, sx = camX + X, sy = camY + Y;
+          if (apart && wx >= 0 && wy >= 0 && wx < W && wy < W && sx >= 0 && sy >= 0 && sx < W && sy < W) {
+            const o = wy * W + wx, f = sy * W + sx;
+            if (!(lvl[o] | lvl[f] | lvl[f + 1])) { fb[y * SW + k] = col; continue; }      // open ground on both prints
+            const lying = BAYER[((wy & 3) << 2) | (wx & 3)] < hold;
+            // which print is loud here: the false one (two pixels wide) or the true
+            const loud = lying ? (lvl[f] ? kind[f] : sx + 1 < W && lvl[f + 1] && kind[f + 1] === 2 ? 2 : 0) : lvl[o] ? kind[o] : 0;
+            const faint = lying ? lvl[o] : lvl[f];
+            if (loud) col = loud === 2 ? bright : line;
+            else if (faint && ((wx + wy) & 1)) col = U.steel;
+            else if (lvl[f]) col = ground;                             // wipe the copy's own heavy line where it has gone quiet
+          }
+          fb[y * SW + k] = col;
         }
       }
     }

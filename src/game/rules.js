@@ -29,13 +29,15 @@ const smooth = (t) => { t = clamp01(t); return t * t * (3 - 2 * t); };
 
 /** How far the sheet lies at (x,y). `lie` is state.lie. */
 export function lieAt(lie, x, y) {
-  let s = 0.3;                                             // the whole island is a bit off
+  let s = 0.6;                                             // the whole island is well off
   for (const m of lie.sources) s += smooth(1 - Math.hypot(x - m.x, y - m.y) / m.r);
   s = clamp01(s) * (1 - lie.settled);
   for (const w of lie.woken) s *= smooth(Math.hypot(x - w.x, y - w.y) / LIE_SETTLE);
+  // which way it leans changes slowly across the island; over most of it the lean is the full amount
+  const lean = Math.max(-1, Math.min(1, 3 * Math.sin(x * 0.021 - y * 0.027 + 1.3)));
   return {
     strength: s,
-    angle: LIE_ANGLE * s * Math.sin(x * 0.021 - y * 0.027 + 1.3),
+    angle: LIE_ANGLE * s * lean,
     dx: LIE_SHIFT * s * Math.sin(x * 0.047 + y * 0.031),
     dy: LIE_SHIFT * s * Math.cos(x * 0.029 - y * 0.043 + 0.7),
   };

@@ -22,7 +22,7 @@ import { COVER, CELL_PX, GRID_CELLS, SCREEN_W, SCREEN_H, seasonOf } from '../wor
 import { PAL, PAL_U32 as U, tintAt, BAYER8, PAL_NAMES } from './palette.js';
 import { buildSheetSteps, palettesFor, createBlitter, bankThreshold, paintCollar, paintLabels, ROLE } from './sheet.js';
 import { createLasting } from './lasting.js';
-import { paintLamp, lampTables } from './lamp.js';
+import { paintLamp, lampTables, paintEarLamp } from './lamp.js';
 import { albumPos } from './album.js';
 import { LEVELS } from '../world/levels/index.js';
 import { createRecordScreen } from './recordscreen.js';
@@ -164,11 +164,28 @@ export function createRenderer(canvas) {
     R.groove.reset(R.baked.W);
     R.travel.reset(R.baked);
   }
+  /** the world with every built place's footing turned back to open ground, borrowed from just outside it */
+  function unbuilt(world) {
+    const N = world.size, cover = world.cover.slice();
+    for (const st of world.structures || []) {
+      const rad = Math.ceil(st.r * 1.5 + 4);
+      for (let y = Math.max(0, Math.floor(st.y - rad)); y <= Math.min(N - 1, st.y + rad); y++) for (let x = Math.max(0, Math.floor(st.x - rad)); x <= Math.min(N - 1, st.x + rad); x++) {
+        const dx = x - st.x, dy = y - st.y, d = Math.hypot(dx, dy);
+        if (d > rad) continue;
+        const k = (2 * rad - d + 1) / (d || 1);
+        const mx = Math.max(0, Math.min(N - 1, Math.round(st.x + (d ? dx * k : 2 * rad)))), my = Math.max(0, Math.min(N - 1, Math.round(st.y + dy * k)));
+        cover[y * N + x] = world.cover[my * N + mx];
+      }
+    }
+    return { ...world, cover };
+  }
+
   function* overviewSteps(world, pal, revealed) {
     const contourEvery = (world.contourInterval || 10) * 5;
-    const mini = bakeOverview(world, 48, { contourEvery, revealed });
+    const shown = world.level && world.level.rule === 'ear' ? unbuilt(world) : world;
+    const mini = bakeOverview(shown, 48, { contourEvery, revealed });
     yield;
-    const bigMap = bakeOverview(world, 188, { contourEvery, grid: true, revealed });
+    const bigMap = bakeOverview(shown, 188, { contourEvery, grid: true, revealed });
     yield;
     reprint(mini, world, pal);
     yield;
@@ -717,7 +734,7 @@ export function createRenderer(canvas) {
   }
 
   const S0 = {};
-  const structs = createStructures(), keep = createKeep(), airKeep = createKeep(34), wakes = createWakes(), print = createPrint(), drift = createDrift();
+  const structs = createStructures(), keep = createKeep(), airKeep = createKeep(34), wakes = createWakes(), print = createPrint(), drift = createDrift(), earLamp = {};
   const sopts = {};
   let builtFor = null;
   const structured = (id) => { const l = R.world.structures; if (l) for (let i = 0; i < l.length; i++) if (l[i].poiId === id) return true; return false; };
@@ -804,7 +821,7 @@ export function createRenderer(canvas) {
     R.blit(fb, R.sheet, camX, camY, o);
     const lut = rule === 'blank' ? survey.day : pal[ph.phase];
 
-    if (rule === 'lies' && state.lie) drift(fb, camX, camY, R.clock, state.lie, R.baked);
+    if (rule === 'lies' && state.lie) drift(fb, camX, camY, R.clock, state.lie, R.baked, lut);
     // ---- what the woken places have done to the map
     if (state.player) R.lasting.paint(fb, { world: R.world, sheet: R.sheet, baked: R.baked, awake: awakeOf(state), camX, camY, clock: R.clock, night, lut, still: !!dim, lamps: lampsFor(lut, near) });
     // ---- sound made visible
@@ -836,13 +853,14 @@ export function createRenderer(canvas) {
     if (rule === 'blank' && state.player && !dim) { print.update(state, R.clock); print.paint(fb, R.baked, camX, camY, R.clock); }
     sopts.shown = rule === 'blank' ? print.printed : null;
     if (!dim) R.travel.paint(fb, camX, camY, R.clock, night);        // light runs along the map's lines, so it passes under the built places
-    if (!dim && near === 'night' && state.player) {                                   // the stone's own lamp
+    if (!dim && state.player && rule === 'ear') {                                     // the beam leans to the nearest sleeper
+      const L = state.lamp || { x: 0, y: 0 }, ease = Math.min(1, dt * 3);
+      S0.lx = (S0.lx || 0) + (L.x - (S0.lx || 0)) * ease; S0.ly = (S0.ly || 0) + (L.y - (S0.ly || 0)) * ease;
+      earLamp.baked = R.baked; earLamp.camX = camX; earLamp.camY = camY; earLamp.x = ppx; earLamp.y = ppy; earLamp.dx = S0.lx; earLamp.dy = S0.ly; earLamp.t = R.clock;
+      paintEarLamp(fb, earLamp);
+    } else if (!dim && near === 'night' && state.player) {                            // the stone's own lamp
       lamp.world = R.world; lamp.camX = camX; lamp.camY = camY; lamp.x = ppx; lamp.y = ppy;
-      if (rule === 'ear') {
-        const L = state.lamp || { x: 0, y: 0 }, tx = L.x * 22, ty = L.y * 22;     // it leans to the nearest sleeper
-        S0.lx = (S0.lx || 0) + (tx - (S0.lx || 0)) * Math.min(1, dt * 3); S0.ly = (S0.ly || 0) + (ty - (S0.ly || 0)) * Math.min(1, dt * 3);
-        lamp.x = Math.round(ppx + S0.lx); lamp.y = Math.round(ppy + S0.ly);
-      } lamp.r = 33; lamp.t = R.clock; lamp.tables = lampsFor(lut, near).night;
+      lamp.r = 33; lamp.t = R.clock; lamp.tables = lampsFor(lut, near).night;
       paintLamp(fb, lamp);
     }
     structs.paint('ground', sopts);

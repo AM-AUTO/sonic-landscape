@@ -1,6 +1,7 @@
 /**
  * screen 'record': the run played back over the whole sheet (see playback.js), and after VIII all eight sheets.
  */
+import { REVEAL_RADIUS } from '../game/rules.js';
 import { PAL, PAL_U32 as U, PAL_RGB, PAL_NAMES } from './palette.js';
 import { SCREEN_W as SW, SCREEN_H as SH } from '../world/codes.js';
 import { drawText, measureText } from './font.js';
@@ -105,11 +106,14 @@ export function createRecordScreen({ R, ctx, fb, fbImg }) {
     for (let y = 0; y < 14; y++) for (let x = 0; x < 30; x++) put(fb, ox + half - 15 + x, oy + half - 7 + y, x === 0 || y === 0 || x === 29 || y === 13 ? U.ink : y < 4 ? acc : U.paper);
   }
 
+  /** on a blank sheet the record is only as big as what was printed */
+  function pressed(level, route, pre, size, n) { return level && level.rule === 'blank' ? play.printMask(pre, route, size, n, REVEAL_RADIUS) : pre; }
+
   function prepareSingle(rec) {
     const route = normaliseRoute(rec);
     if (!route || !R.sheet) return null;
     const thumb = R.thumb || thumbSheet(R.world, SIDE);
-    return { rec, key: R.world, n: route.x.length, route, thumb, pre: play.prepare(route, thumb, R.world.size, SIDE), pal: R.pal, f: 0, quiet: quietOf(R.pal) };
+    return { rec, key: R.world, n: route.x.length, route, thumb, pre: pressed(R.world.level, route, play.prepare(route, thumb, R.world.size, SIDE), R.world.size, SIDE), pal: R.pal, f: 0, quiet: quietOf(R.pal) };
   }
 
   function blackout() {
@@ -245,7 +249,7 @@ export function createRecordScreen({ R, ctx, fb, fbImg }) {
       if (!sheet) continue;
       it.sheet = sheet;
       it.wait = quietOf(sheet.pal);
-      it.pre = it.route ? play.prepare(it.route, sheet.thumb, sheet.size, n) : uncut(sheet, n);
+      it.pre = it.route ? pressed(it.level, it.route, play.prepare(it.route, sheet.thumb, sheet.size, n), sheet.size, n) : uncut(sheet, n);
       break;
     }
     blackout();
@@ -255,7 +259,7 @@ export function createRecordScreen({ R, ctx, fb, fbImg }) {
       where.push([ox, oy]);
       if (!it.sheet) { folded(it.level, ox, oy, n); continue; }
       const route = it.route || NO_ROUTE;
-      const [sx, sy] = play.drawSheet(fb, { thumb: it.sheet.thumb, pal: it.sheet.pal, pre: it.pre, route, f, ox, oy, t, done: T.pressed && it.route ? 1 : 0, lift: true, wait: it.wait });
+      let [sx, sy] = play.drawSheet(fb, { thumb: it.sheet.thumb, pal: it.sheet.pal, pre: it.pre, route, f, ox, oy, t, done: T.pressed && it.route ? 1 : 0, lift: true, wait: it.wait });
       if (T.run[i] != null && it.route) {
         const r = it.route, q = T.run[i];
         let k = 1;
@@ -283,7 +287,7 @@ export function createRecordScreen({ R, ctx, fb, fbImg }) {
     const s = sheetOf(level, n);
     if (!s) return false;
     let pre = s.pre;
-    if (!pre || s.src !== src) { pre = s.pre = play.prepare(route, s.thumb, s.size, n); s.src = src; s.img = null; }
+    if (!pre || s.src !== src) { pre = s.pre = pressed(level, route, play.prepare(route, s.thumb, s.size, n), s.size, n); s.src = src; s.img = null; }
     if (!s.img) {
       const buf = new Uint32Array(SW * SH);
       play.drawSheet(buf, { thumb: s.thumb, pal: s.pal, pre, route, f: 1, ox: 0, oy: 0, t: 0, done: 0 });

@@ -206,7 +206,7 @@ export default {
   spawn: { x: 192, y: 4 },
   pois: [
     // the rite: ricochet, strike, skim Coruisk, ring the stone
-    { id: 'crag-pinnacle', type: 'crag', name: "The Cìoch Pinnacle", x: 58, y: 270, form: 'pinnacle', bearing: 1.5708, exact: true, hint: "A blade o gabbro. Ride its edge an dinnae faw." },
+    { id: 'crag-pinnacle', type: 'crag', name: "The Cìoch Pinnacle", x: 58, y: 276, form: 'pinnacle', bearing: 1.5708, exact: true, hint: "A blade o gabbro. Ride its edge an dinnae faw." },
     { id: 'cairn-caillich', type: 'cairn', name: 'Beinn na Caillich', x: 326, y: 130, hint: "The auld wife's muckle cairn. Tak a rin an dunt it." },
     { id: 'loch-coruisg', type: 'lochan', name: 'Loch Coruisg', x: 162, y: 300, hint: 'Black watter in the rig. Come at it fast an skite ower.' },
     { id: 'clach-choruisg', type: 'stone', name: 'Clach Choruisg', x: 132, y: 198, hint: 'The compass birls by this stane. Chap it three times.' },   // * name

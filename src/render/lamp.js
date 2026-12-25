@@ -66,3 +66,28 @@ export function paintLamp(fb, o) {
     }
   }
 }
+
+const BAY4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+
+/**
+ * Rannoch's only guide: an amber beam from the stone toward the nearest sleeper. One warm hue in three dithered
+ * steps, longest along the lean and short behind, with every contour inside it struck bright.
+ * o: { baked, camX, camY, x, y (stone, screen px), dx, dy (lean, 0..1 long), t }
+ */
+export function paintEarLamp(fb, o) {
+  const { baked, camX, camY, x: sx, y: sy, t } = o;
+  const len = Math.hypot(o.dx, o.dy), ux = len > 0.05 ? o.dx / len : 0, uy = len > 0.05 ? o.dy / len : 0, k = Math.min(1, len);
+  const reach = 22 + 68 * k, W = baked.W, R = Math.ceil(Math.max(reach, 26)), pulse = Math.floor(t * 3) % 3;
+  for (let y = Math.max(0, sy - R); y <= Math.min(SH - 1, sy + R); y++) for (let x = Math.max(0, sx - R); x <= Math.min(SW - 1, sx + R); x++) {
+    const px = x - sx, py = y - sy, a = px * ux + py * uy, c = py * ux - px * uy;
+    const near = Math.hypot(px, py) / 24;                               // a small pool round the stone
+    const beam = a > 0 ? Math.hypot(a / reach, c / (7 + a * 0.42)) : 9;  // the cone, widening with distance
+    const e = Math.min(near, beam);
+    if (e >= 1) continue;
+    const step = e < 0.45 ? 0 : e < 0.75 ? 1 : 2;
+    const i = y * SW + x, wx = x + camX, wy = y + camY;
+    if (wx >= 0 && wy >= 0 && wx < W && wy < W && baked.lvl[wy * W + wx]) { fb[i] = step === 0 ? U.snow : step === 1 ? U.lamp : U.flame; continue; }
+    const band = beam < 1 && ((Math.floor(a / 9) - pulse) % 3 + 3) % 3 === 0 ? 2 : 0;     // the light runs outward: this way
+    if (BAY4[((y & 3) << 2) | (x & 3)] < (step === 0 ? 9 : step === 1 ? 6 : 3) + band) fb[i] = step === 0 ? U.flame : U.ember;
+  }
+}

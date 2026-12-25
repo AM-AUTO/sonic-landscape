@@ -32,7 +32,7 @@ Chance varies written material; it does not replace it. Random must differ per r
 | I | Corryvreckan | A mixolydian | root | 80 | warm, wobbling FM pads, slow swung breakbeat, tape hiss | the whirlpool pulls you into orbit |
 | II | Cruachan | F# minor | minor 3rd | 120 | hypnotic machine techno; hollow mountain, turbine pump | dam spillway: long fast chutes |
 | III | Glen Lyon | D, suspended | 5th | 60 | prepared FM piano, hammer noise, detuned pairs, frozen grains | frozen river: ice, halfpipe glen walls |
-| IV | The Cuillin | F lydian | MAJOR 3rd | 120 | bright metallic FM funk, clipped gabbro percussion | magnetic rock bends heading AND pitch |
+| IV | The Cuillin | F lydian | MAJOR 3rd | 120 | bright metallic FM funk, clipped gabbro percussion | the rock is magnetic and the map lies near it (arrows, grid refs, contours drift and the pitch with them); slope and stone stay honest |
 | V | Rannoch | E aeolian | 4th | 90 | sparse broken electro, rail ticks, PSG echoes far off | iced lochans; vast momentum runs |
 | VI | Cairngorm | Bb lydian | major 7th | 60, no kit | beatless granular white-out, sub, ghost chords | wind shoves the stone |
 | VII | Glen Coe | G minor | 9th | 160 | drill breaks against slow, lyrical strings; acid bass | steep walls, big air |

@@ -107,6 +107,11 @@ test('the record screen clock: one track, then the whole album with its held not
   const route = compactRoute(madeRun());
   const all = new RecordShow({ album: LEVELS.map((l, i) => ({ levelId: l.id, route: i === 2 ? null : route })) });
   assert.equal(all.seconds, 32);
+  // with a finale to follow, the album stays up for as long as it is being played, and ends when it falls silent
+  const heard = new RecordShow({ album: LEVELS.map((l) => ({ levelId: l.id, route })) });
+  for (let t = 0; t < 49; t += 0.5) assert.ok(!heard.update(0.5, false, t < 1.5 ? null : { part: 'late', p: 0 }).done, 'still playing at ' + t);
+  assert.ok(heard.update(0.1, false, null).done, 'the last chord has rung out');
+  assert.ok(new RecordShow({ album: [{ levelId: LEVELS[0].id, route }] }).update(1, true, { part: 'home' }).done, 'skippable');
   const ids = new Set();
   for (let t = 0; t < 28; t += 0.5) ids.add(all.update(0.5).ui.sample.levelId);
   assert.equal(ids.size, 8);

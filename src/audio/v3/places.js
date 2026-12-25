@@ -280,7 +280,7 @@ export class Places {
       const solo = this.seq.bothy, still = this.seq.stripped;
       for (let k = 0; k < 8; k++) {
         const note = this.loop.notes[this.loopK++ % this.loop.notes.length];
-        const v = (k % 4 === 0 ? 0.42 : 0.26) * (solo ? 0.35 : still ? 0.6 : 1);
+        const v = (k % 4 === 0 ? 0.62 : 0.42) * (solo ? 0.35 : still ? 0.6 : 1);
         info.add(k * 2, (t) => this.strike('lithophone', this.midiOf(note), t, v, { pan: k % 2 ? 0.55 : -0.55, ch: 'ring', long: 0.45 }));
       }
     }
@@ -312,11 +312,12 @@ export class Places {
 
   /** where a call comes from: pan is east/west, brightness north/south, level the distance */
   static bearing(q) {
-    const d = Math.max(1e-6, q.d), near = clamp(1 - d / 420, 0, 1);
+    const d = Math.max(1e-6, q.d), near = clamp(1 - d / 420, 0, 1), close = clamp(1 - d / 75, 0, 1);
     return {
       pan: clamp((q.dx / d) * clamp(d / 12, 0, 1), -1, 1) * 0.95,
       cutoff: 450 * Math.pow(2, 4.2 * (0.5 - 0.5 * clamp(q.dy / d, -1, 1))),
-      level: 0.14 + 0.86 * Math.pow(near, 1.5),
+      // far away it thins slowly; inside the last seventy cells it swells fast, so that arriving can be heard
+      level: 0.1 + 0.5 * Math.pow(near, 2) + 0.75 * close,
     };
   }
 
@@ -368,6 +369,7 @@ export class Places {
         this.trace(t, midi, 'call:' + q.type, 0.6, Places.bearing(q).pan);
         this.rig.safe(() => {
           const out = this.line(q.id).input, f = hz(midi);
+          this.rig.hush(t, Math.max(0.13, len * sd * 0.55));
           this.tone(out, t, { type: 'square', f, level: 0.16, attack: 0.008, hold: len * sd * 0.3, decay: 0.25 });
           this.tone(out, t, { type: 'triangle', f: f * 2.003, level: 0.14, attack: 0.008, decay: len * sd * 0.6 });
           this.tone(out, t, { type: 'noise', level: 0.12, decay: 0.05, filter: { f: 6000, q: 0.8 } });

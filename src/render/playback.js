@@ -122,6 +122,23 @@ export function createPlayback() {
   }
 
   /**
+   * The blank sheet's record holds only what was printed: a disc of the survey's reach along the route (cells),
+   * ragged at the edge. 1 = printed. Everything else stays white paper, so no two pressings look alike.
+   */
+  function printMask(pre, route, worldSize, n, reach) {
+    const mask = new Uint8Array(n * n), r = reach * n / worldSize;
+    for (let i = 0; i < route.x.length; i++) {
+      const cx = route.x[i] * n / worldSize, cy = route.y[i] * n / worldSize;
+      for (let y = Math.max(0, Math.floor(cy - r)); y <= Math.min(n - 1, cy + r); y++) for (let x = Math.max(0, Math.floor(cx - r)); x <= Math.min(n - 1, cx + r); x++) {
+        const d = Math.hypot(x - cx, y - cy);
+        if (d < r - 2 || (d <= r && ((x * 3 + y * 5) & 3) < (r - d) * 2)) mask[y * n + x] = 1;
+      }
+    }
+    pre.mask = mask;
+    return pre;
+  }
+
+  /**
    * Draw the sheet with `route` played to fraction f (0..1) into fb at (ox,oy). Returns the stone's screen point.
    * done: 0..1 how far into "finished record" (groove inked, marks settled).
    */
@@ -143,6 +160,7 @@ export function createPlayback() {
           c = age < 0.007 ? U.snow : age < 0.018 ? U.flame : age < 0.032 ? U.ember : age < 0.05 ? U.magenta : day[ROLE.IDX];
           if (done >= 1 && ((((x + y) >> 3) - Math.floor(t * 6)) & 15) === 0) c = U.magenta;      // the finished disc keeps turning
         } else c = age < 0.004 ? day[ROLE.LINE] : day[r];
+        if (pre.mask && !pre.mask[k]) c = U.snow;                              // never printed: white paper, pressed or not
         const g = groove[k];
         if (g >= 0 && g <= f) {
           const h = f - g;
@@ -236,6 +254,6 @@ export function createPlayback() {
       }
       return best == null ? u : best;
     },
-    prepare, drawSheet, stone, disc,
+    prepare, printMask, drawSheet, stone, disc,
   };
 }
