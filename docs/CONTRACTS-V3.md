@@ -106,3 +106,24 @@ state.rule = 'normal'|'lies'|'ear'|'blank', state.survey = 0..1 (blank only), an
 
 ## Climbs
 Longest unavoidable spell under 5 cells/s: 6 s, on every track. Median speed 5.5+ on every track (coe was 3.7 in one telemetry run). While climbing, height itself plays: event {type:'climb', band, dir, grade} at each index contour and a continuous state.climb 0..1 that builds tension and releases at a crest.
+
+# Round 5: the one-off place is the way out
+From the third blind critique: "players learn that the unusual thing is optional and the stock thing counts."
+
+## The last key (PHYSICS)
+- In every glen except Cairngorm, the one-off form is the final chain key. It sleeps, visibly, until the others are awake, then stirs (event {type:'form-stirs', poiId}) and calls the player. Waking it starts the opening. Replace an existing chain key where the chain would otherwise get longer than it is now.
+- It must be reachable by the straight-line bearing test (12/32 failures at most) and sit so that the gate is a natural run-out from it. Each one's own motion throws the stone toward the gate.
+- Before it stirs it can still be played; it just doesn't count yet.
+- Cairngorm keeps the survey. Its wind scoop prints a large area and is placed on the natural route between the second and third marks.
+
+## Rolling (PHYSICS)
+- Climbing: no kicks. Beat help becomes continuous torque that swells with the beat; the speed trace must not saw. Run-up speed is the main way over steep ground.
+- Hop: keeps horizontal speed as it is, never raises it. Extra speed comes only from a slope or a lip.
+- Crags: deflect along the wall, no push into a contact, and never more than 3 wall hits in 5 s without a way out. This includes the pocket at the south foot of the Pinnacle.
+- Flat ground: shallow bowls, bog drag, wind lanes. No stretch over 6 s at near-constant speed.
+
+## Seeing it (RENDER)
+- The stone is never hidden: anything in front of it is cut away or dithered, its outline is drawn on top, and particles stay off its silhouette.
+- Structures vary by site: plan, number of parts, state of ruin, material. No two of a type look the same.
+- High ground: mute texture and minor contours within 12 cells of the stone; thin the rain over structures; rainbow contours pass under structures.
+- The gesture prompt is a small moving diagram with its Scots word.
