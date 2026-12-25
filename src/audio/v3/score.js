@@ -23,7 +23,7 @@ export const MIX = Object.freeze({
   cruachan:     { level: 0.84, gains: { comp: 1.7, drums: 0.92, bass: 0.85, lead: 1.1 }, tape: { hiss: 0.08, crackle: 0.04, wow: 0.05 } },
   lyon:         { level: 1, tape: { hiss: 0.16, crackle: 0.12, wow: 0.2 } },
   rannoch:      { level: 1, gains: { comp: 1.4, bass: 0.9 }, tape: { hiss: 0.14, crackle: 0.22, wow: 0.18 } },
-  cairngorm:    { level: 1, gains: { lead: 1.9, pad: 0.85 }, tape: { hiss: 0.2, crackle: 0, wow: 0.1 } },
+  cairngorm:    { level: 1, gains: { lead: 1.8, pad: 0.7 }, tape: { hiss: 0.2, crackle: 0, wow: 0.1 } },
   coe:          { level: 1, bright: 0.1, tape: { hiss: 0.08, crackle: 0.16, wow: 0.08 } },
   cuillin:      { level: 0.84, gains: { lead: 1.9, drums: 0.85, bass: 0.8, comp: 1.3 }, bright: 0.25, tape: { hiss: 0.05, crackle: 0.03, wow: 0.04 } },
   nevis:        { level: 0.89, tape: { hiss: 0.24, crackle: 0.3, wow: 0.35 } },
@@ -202,6 +202,11 @@ export class Score {
       fx.delay.setTone(fx0.tone || (this.track.id === 'cuillin' ? 5200 : this.track.id === 'cairngorm' ? 2000 : 3200), t);
     });
     this.restore(t, S);
+    // the air above 7 kHz follows the arc: nearly shut while wandering, open at the climax
+    const brittle = this.track.id === 'rannoch' ? 0.15 : 0;
+    this.air = { wander: 0.1, runout: 0.15, peak: 0.75 }[name] ?? Math.min(0.6, 0.12 + 0.4 * (S.bright || 0.4));
+    this.air = Math.min(1, this.air + brittle + (S.violent ? 0.2 : 0));
+    this.rig.kitAir(this.air, t);
     const crunch = fx0.crunch || 0;
     const lift = (MIX[this.track.id] || {}).bright || 0;
     this.rig.fmCC('comp', { crunch: crunch, bright: Math.min(1, 0.35 + lift + 0.35 * (S.bright || 0.4)) }, t);
@@ -446,7 +451,9 @@ export class Score {
     const still = seq.stillT;
     const strip = still > 2 && seq.section !== 'runout';
     const solo = seq.bothy;
-    const trim = db(fin(S.trim, 0) - (strip ? 3 : 0)) * mix.level;
+    // a written breakdown drops well under the music around it
+    const inBrk = !!(seq.grain && now >= seq.grain.from && now < seq.grain.to);
+    const trim = db(fin(S.trim, 0) - (strip ? 3 : 0) - (inBrk ? 4 : 0)) * mix.level;
     const t = now + 0.01;
     const lv = (name, mul, tc) => rig.level(name, CHANNELS[name].gain * mul * ((mix.gains && mix.gains[name]) || 1), t, tc);
 
@@ -464,7 +471,7 @@ export class Score {
     // the stone is not part of the arrangement: it follows the section level only gently
     // on the record the journey itself is the lead voice
     const grain = seq.grain && now >= seq.grain.from && now < seq.grain.to ? (now - seq.grain.from) / (seq.grain.to - seq.grain.from) : -1;
-    const front = p.racing ? 1.5 : (0.38 + 0.4 * s * s + 0.18 * s) * (solo ? 0.15 : 1) * (strip ? 0.45 : 1) * Math.pow(trim, 0.35) * (grain >= 0 ? 1.9 : 1);
+    const front = p.racing ? 1.5 : (0.38 + 0.4 * s * s + 0.18 * s) * (solo ? 0.15 : 1) * (strip ? 0.45 : 1) * Math.pow(trim, 0.65) * (grain >= 0 ? 1.9 : 1);
     lv('harm', front, 0.15);
     lv('ground', front, 0.15);
     lv('drone', trim * (strip ? 0.6 : 1) * (solo ? 0.35 : 1), 0.4);
@@ -493,8 +500,12 @@ export class Score {
       const vz = fin(p.vz, 0);
       if (vz > 0.6) this.dir = -1; else if (vz < -0.6) this.dir = 1;
       const moving = speed > 0.25;
+      // the grain rate runs the whole written range: 4/s barely moving to 80/s flat out
+      const R = rig.V.Stylus && rig.V.Stylus.rateFor;
       st.drive({
-        rate: moving ? spin * 2.7 : 0,
+        rate: !moving ? 0 : R ? R(clamp((spin - 1) / 17, 0, 1)) : spin * 3.6,
+        top: clamp(0.6 * (this.air ?? 0.3) + 0.35 * e, 0, 1),
+        scatter: -1,
         pos: clamp((fin(p.elevation, 0) - elev.min) / Math.max(1, elev.max - elev.min), 0, 1),
         dir: this.dir,
         slip: clamp(fin(p.slip, p.sliding ? 1 : 0), 0, 1),
@@ -507,8 +518,9 @@ export class Score {
     const bed = mix.tape;
     if (rig.tape) {
       const k = (strip ? 1.45 : 1) * (seq.section === 'peak' ? 0.6 : 1) * (solo ? 0.7 : 1);
-      const key = track.id + ':' + k;
-      if (key !== this.tapeKey) { this.tapeKey = key; rig.safe(() => rig.tape.set({ hiss: Math.min(1, bed.hiss * k), crackle: Math.min(1, bed.crackle * k), wow: bed.wow }, t)); }
+      const top = this.air ?? 0.3;
+      const key = track.id + ':' + k + ':' + top;
+      if (key !== this.tapeKey) { this.tapeKey = key; rig.safe(() => rig.tape.set({ hiss: Math.min(1, bed.hiss * k), crackle: Math.min(1, bed.crackle * k), wow: bed.wow, top }, t)); }
     }
     const phys = this.level && this.level.physics;
     const wind = track.wind ? (S.wind ?? 0.5) * 0.5 : phys && phys.wind ? 0.14 : 0;
@@ -530,7 +542,7 @@ export class Score {
       if (!this.graining) { c.freeze(true, t); this.graining = true; this.log({ t, kind: 'grains' }); }
       c.play({
         pos: 0.95 - 0.5 * u, spray: 0.05 + 0.3 * u, size: 0.25 * Math.pow(0.06, u), density: 4 * Math.pow(20, u),
-        pitch: 0, pitchSpray: 12 * u, scale: [0, 7], reverse: 0.2 + 0.3 * u, spread: 0.5 + 0.5 * u, level: 0.8 + 0.4 * u, attack: 0.01,
+        pitch: 0, pitchSpray: 12 * u, scale: [0, 7], reverse: 0.2 + 0.3 * u, spread: 0.5 + 0.5 * u, level: 0.45 + 0.3 * u, attack: 0.01,
       }, t);
     });
   }

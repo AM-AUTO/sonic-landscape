@@ -56,14 +56,14 @@ export default {
   drums: {},
   sections: {
     // no dim intro: the whole white-out is already there, and a choir names the tune across it
-    wander: { pad: 0.8, pad2: 0.5, bright: 0.35, bass: ['sub'], theme: 'full', wind: 0.7, fx: { size: 14, delay: '1/2', fb: 0.6, crunch: 0 }, trim: -5 },
+    wander: { pad: 0.8, pad2: 0.5, bright: 0.35, bass: ['sub'], theme: 'full', wind: 0.7, fx: { size: 14, delay: '1/2', fb: 0.6, crunch: 0 }, trim: -8 },
     // the pads thin to a single bowed line and the sub: nearer, emptier
     key1: { lead: 'theme2', pad: 0.45, pad2: 0, bright: 0.25, bass: ['breathe'], theme: 'full', comp: 'far', wind: 0.35,
       swell: { at: 4, bars: 3, every: 16 }, fx: { size: 10, delay: '1/2', fb: 0.55, crunch: 0 }, trim: -8.5 },
     key2: { lead: 'theme3', pad: 0.85, pad2: 0.8, bright: 0.55, bass: ['sub'], theme: 'full', comp: 'far', counter: false, wind: 0.85,
-      brk: { at: 4, bars: 2, every: 16, keep: ['theme'], after: { double: -12 } }, fx: { size: 14, delay: '1/2', fb: 0.62, crunch: 0.05 }, trim: -3.5 },
-    key3: { pad: 0.85, pad2: 0.8, bright: 0.55, bass: ['sub'], theme: 'full', comp: 'far', wind: 0.9, fx: { size: 14, delay: '1/2', fb: 0.65, crunch: 0.05 }, trim: -3 },
-    peak: { pad: 1, pad2: 1, bright: 0.9, bass: ['sub'], theme: 'full', double: 12, comp: 'far', wind: 1, fx: { size: 14, delay: '1/2', fb: 0.68, crunch: 0.15 }, trim: -0.5 },
+      brk: { at: 4, bars: 2, every: 16, keep: ['theme'], after: { double: -12 } }, fx: { size: 14, delay: '1/2', fb: 0.62, crunch: 0.05 }, trim: -5 },
+    key3: { pad: 0.85, pad2: 0.8, bright: 0.55, bass: ['sub'], theme: 'full', comp: 'far', wind: 0.9, fx: { size: 14, delay: '1/2', fb: 0.65, crunch: 0.05 }, trim: -4 },
+    peak: { pad: 1, pad2: 1, bright: 0.9, bass: ['sub'], theme: 'full', double: 12, comp: 'far', wind: 1, fx: { size: 14, delay: '1/2', fb: 0.68, crunch: 0.15 }, trim: 0 },
     runout: { pad: 0.6, pad2: 0.5, bright: 0.2, bass: ['sub'], theme: 'fragment', wind: 0.4, fx: { size: 14, delay: '1/2', fb: 0.6, crunch: 0 }, trim: -9 },
   },
   // surprise: early in the peak everything but the A stops for two bars; it comes back a quarter-tone flat against it

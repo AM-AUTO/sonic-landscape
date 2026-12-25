@@ -25,12 +25,12 @@ const railway = [[96, 383], [110, 336], [148, 288], [194, 252], [238, 208], [262
 
 export default {
   id: 'rannoch',
-  index: 3,
+  index: 4,
   name: 'Rannoch Moor',
   gaelic: 'Mòinteach Raineach',
   gridLetters: 'NN',
   gridOrigin: [26, 70],
-  subtitle: 'IV. The Muir',
+  subtitle: 'V. The Muir',
   seed: 1101,
   designVersion: 2,
   contourInterval: 10,

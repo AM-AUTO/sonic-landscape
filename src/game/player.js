@@ -24,7 +24,7 @@ import { COVER, CELL_METERS } from '../world/codes.js';
 export const BALL_RADIUS = 0.55;      // visual / rolling radius, cells
 export const WALL_RADIUS = 0.42;      // collision radius against rock (so one-cell gaps stay open)
 export const PLAYER_RADIUS = WALL_RADIUS;
-export const GRAVITY = 50;            // cells/s² (level physics.gravity multiplies it)
+export const GRAVITY = 44;            // cells/s² (level physics.gravity multiplies it)
 export const VEX = 1;                 // vertical exaggeration of the heightfield
 export const MAX_SPEED = 30;
 export const MAX_SUBSTEP = 0.18;      // cells moved per substep, at most
@@ -39,6 +39,8 @@ export const AIR_CONTROL = 1.6;       // cells/s² of lean in the air
 export const RAIL_CATCH = 6;          // the railway takes hold of a stone running along it
 export const RAIL_ACCEL = 9;
 export const RAIL_SPEED = 22;
+export const FAST = 20;                // above this the air takes hold hard
+export const FAST_DRAG = 0.09;
 export const DRAG = 0.0035;           // quadratic drag
 export const RUN_EASE = 0.75;         // share of rolling resistance a stone at a run has shed
 
@@ -57,13 +59,14 @@ export const BEAT_KICK = 2;         // cells/s
 export const SKIM_SPEED = 5.5;        // over deep water
 export const SKIM_SPEED_SHALLOW = 6.5;
 export const SKIM_LOSS = 0.18;
-export const SKIM_HOP = 5.2;          // vertical speed of the first skip
+export const SKIM_HOP = 7;          // vertical speed of the first skip
+export const SKIM_HOP_MIN = 4.2;        // a skip is always seen and heard apart from the last
 export const SKIM_HOP_DECAY = 0.75;
 export const SINK_SECONDS = 1.6;      // sink -> spat out ashore
 export const SPIT_SPEED = 5;          // cells/s it comes out with, the way it was going
 
 const LAUNCH_LOOKAHEAD = 0.12;        // s
-const LAUNCH_MARGIN = 0.12;           // cells the ground must fall below the ballistic path
+const LAUNCH_MARGIN = 0.09;           // cells the ground must fall below the ballistic path
 const LAUNCH_GRACE = 0.1;             // s a launched stone may still ride the lip before it counts as landed
 const DEG = 180 / Math.PI;
 
@@ -274,7 +277,9 @@ function startSink(p, world, events) {
   const hx = sp > 0.3 ? p.vx / sp : Math.cos(p.heading), hy = sp > 0.3 ? p.vy / sp : Math.sin(p.heading);
   const [tx, ty] = shoreAhead(world, p.x, p.y, hx, hy) || findShore(world, p.x, p.y);
   p.sunk = true; p.airborne = false; p.z = 0; p.vzAir = 0; p.airTime = 0; p._airSaid = false; p._hopped = false;
-  p._sink = { t: 0, tx, ty, x0: p.x, y0: p.y, hx, hy };
+  // spat out the way it washes, so up the bank and never straight back in
+  const d = Math.hypot(tx - p.x, ty - p.y);
+  p._sink = { t: 0, tx, ty, x0: p.x, y0: p.y, hx: d > 0.3 ? (tx - p.x) / d : hx, hy: d > 0.3 ? (ty - p.y) / d : hy };
   p._skims = 0;
   events.push({ type: 'sink' });
 }
@@ -505,7 +510,7 @@ function substep(p, world, input, h, env, events) {
       const Tx = 1.4 * dx, Ty = 1.4 * dy;                 // torque / R
       let ux = p.vx - p._sx, uy = p.vy - p._sy;
       const u = Math.hypot(ux, uy);
-      const lim = surface.mu * N;
+      const lim = surface.mu * N / Math.sqrt(1 + s2);    // horizontal part of μN
       let done = false;
       if (u < 0.08) {
         const fx = dx - (2 / 7) * gtx, fy = dy - (2 / 7) * gty, f = Math.hypot(fx, fy);
@@ -532,7 +537,8 @@ function substep(p, world, input, h, env, events) {
         const fall = sp > 0.5 ? clamp((-(gx * p.vx + gy * p.vy) / sp - 0.02) / 0.12, 0, 1) : 0;
         // a stone running downhill barely feels the ground; on the level it soon does
         const ease = 1 - RUN_EASE * fall * clamp((sp - 4.5) / 5, 0, 1);
-        const dec = (surface.crr * crrScale * ease + surface.visc * crrScale * sp + DRAG * sp * sp) * h;
+        const dec = (surface.crr * crrScale * ease + surface.visc * crrScale * sp + DRAG * sp * sp
+          + FAST_DRAG * Math.max(0, sp - FAST) ** 2) * h;
         const k = Math.max(0, sp - dec) / sp;
         p.vx *= k; p.vy *= k; p._sx *= k; p._sy *= k;
       }
@@ -616,7 +622,7 @@ function substep(p, world, input, h, env, events) {
       const k = help.lift / sp;
       p.vx *= k; p.vy *= k; p._sx *= k; p._sy *= k; sp = help.lift;
     }
-    const flat = !p.airborne || -p.vzAir < 0.75 * sp;
+    const flat = p._skims > 0 || !p.airborne || -p.vzAir < 0.75 * sp;   // its own skips are always shallow enough
     // a skimming stone stays skimming through the shallows while it has the legs
     const can = sp >= need || (p._skims > 0 && sp >= need * 0.85 && p.cover === COVER.DEEP);
     if (can && flat && !p.grip && (p._skims > 0 || sp >= need)) {
@@ -625,7 +631,8 @@ function substep(p, world, input, h, env, events) {
       p.vx *= 1 - loss; p.vy *= 1 - loss; p._sx *= 1 - loss; p._sy *= 1 - loss;
       if (p.airborne && p._airSaid) { p._airSaid = false; }
       p.airborne = true; p.airTime = 0; p._hopped = false; p._hopT = -1; p._grace = 0;
-      p.vzAir = Math.max(1.1, SKIM_HOP * Math.pow(SKIM_HOP_DECAY, n - 1));
+      // on forgiving water the skips are short and quick, so a small lochan still holds two
+      p.vzAir = help ? SKIM_HOP_MIN : Math.max(SKIM_HOP_MIN, SKIM_HOP * Math.pow(SKIM_HOP_DECAY, n - 1));
       p._za = H + 0.001;
       events.push({ type: 'skim', n, speed: Math.hypot(p.vx, p.vy) });
     } else if (p.cover === COVER.DEEP) {

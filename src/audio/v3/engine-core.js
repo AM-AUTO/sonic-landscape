@@ -1,7 +1,7 @@
 /**
  * DSP of the lean v3 engine's two worklets (no AudioWorklet globals: Node can import this).
  *   space:  16-line feedback delay network (the reverb) + stereo ping-pong tape delay, one processor
- *   master: mono below 120 Hz, fast limiter, soft ceiling
+ *   master: mono below 120 Hz, width governor, fast limiter, soft ceiling, look-ahead true-peak limiter (1.3 ms late)
  */
 const TAU = Math.PI * 2;
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
@@ -172,14 +172,75 @@ export function delayProcess(s, inL, inR, outL, outR, sendL, sendR, n, time, fb,
 
 // ------------------------------------------------------------------ master
 export const CEILING = 0.87;          // sample peak; keeps inter-sample peaks under -1 dBFS
-/** side gain above the mono crossover: the width the old engine's stereo grain cloud used to add */
-const WIDTH = 1.35;
+/**
+ * Width governor. The voices, the noise beds and the reverb are all wide at source (several are side-heavy), so the master
+ * holds the side signal under a share of the mid in two bands: it only ever narrows. Side/mid ceilings in dB of energy.
+ */
+const SPLIT = 1600, WIDE_LO = -4, WIDE_HI = -9.5;
+/** true-peak limiter after the soft clip: ceiling before the final 0.95 gain, look-ahead window, interpolator half-length */
+const TP_CEIL = 0.875, HOLD = 48, TAPS = 12, DELAY = TAPS + HOLD - 2;
+const PHASES = [0.25, 0.5, 0.75].map((f) => Float64Array.from({ length: 2 * TAPS }, (_, k) => {
+  const x = k - TAPS + 1 - f;
+  return (Math.sin(Math.PI * x) / (Math.PI * x)) * (0.54 + 0.46 * Math.cos((Math.PI * x) / TAPS));
+}));
 const KNEE = 0.55, THRESH = Math.pow(10, -3 / 20);
 
 export function createMasterState(sr, monoHz = 120) {
-  const s = { sr, gain: 1, rel: 1 - Math.exp(-1 / (0.06 * sr)), z: [0, 0, 0, 0] };
+  const s = {
+    sr, govern: true, width: 1, gain: 1, rel: 1 - Math.exp(-1 / (0.06 * sr)), z: [0, 0, 0, 0],
+    // governor: split filters, band energies (mid, side) and the two side gains
+    split: 1 - Math.exp((-TAU * SPLIT) / sr), sLp: 0, mLp: 0, em: [0, 0], es: [0, 0], gs: [1, 1],
+    // true-peak stage
+    dL: new Float32Array(128), dR: new Float32Array(128), qv: new Float64Array(64), qi: new Int32Array(64), qh: 0, qt: 0,
+    box: new Float64Array(HOLD).fill(1), sum: HOLD, held: 1, n: 0, hot: 0, tpRel: 1 - Math.exp(-1 / (0.04 * sr)),
+  };
   setMonoLow(s, monoHz);
   return s;
+}
+/** once a block: move each side gain towards what keeps side/mid under its ceiling (fast to narrow, slow to open) */
+function governor(s, e, n) {
+  const slow = 1 - Math.exp(-n / (0.12 * s.sr));
+  return [WIDE_LO, WIDE_HI].map((db, b) => {
+    s.em[b] += slow * (e[b] / n - s.em[b]); s.es[b] += slow * (e[b + 2] / n - s.es[b]);
+    const limit = Math.pow(10, db / 10) * s.em[b];
+    const want = !s.govern || s.es[b] <= limit ? 1 : Math.sqrt(limit / s.es[b]);
+    return s.gs[b] + (want - s.gs[b]) * (1 - Math.exp(-n / ((want < s.gs[b] ? 0.03 : 0.25) * s.sr)));
+  });
+}
+/** gain that keeps the signal between and at the samples under the ceiling, DELAY samples late, ramped over HOLD */
+function truePeakStage(s, L, R, n) {
+  const { dL, dR, qv, qi, box } = s;
+  let { qh, qt, sum, held, hot } = s;
+  for (let i = 0; i < n; i++) {
+    const t = s.n++;
+    dL[t & 127] = L[i]; dR[t & 127] = R[i];
+    const x = Math.abs(L[i]), y = Math.abs(R[i]);
+    if (x > 0.45 || y > 0.45) hot = 2 * TAPS;          // below this no overshoot can reach the ceiling
+    let pk = 0;
+    if (hot > 0) {
+      hot--;
+      const c = t - TAPS;
+      pk = Math.max(Math.abs(dL[c & 127]), Math.abs(dR[c & 127]));
+      for (const h of PHASES) {
+        let a = 0, b = 0;
+        for (let k = 0; k < 2 * TAPS; k++) { const j = (c + k - TAPS + 1) & 127; a += h[k] * dL[j]; b += h[k] * dR[j]; }
+        pk = Math.max(pk, Math.abs(a), Math.abs(b));
+      }
+    }
+    const r = pk > TP_CEIL ? TP_CEIL / pk : 1;
+    // minimum of the last HOLD gains (monotonic queue), exponential release, then a box average as the attack ramp
+    while (qt !== qh && qv[(qt - 1) & 63] >= r) qt = (qt - 1) | 0;
+    qv[qt & 63] = r; qi[qt & 63] = t; qt = (qt + 1) | 0;
+    if (qi[qh & 63] <= t - HOLD) qh = (qh + 1) | 0;
+    const low = qv[qh & 63];
+    held = low < held ? low : held + (low - held) * s.tpRel;
+    const slot = t % HOLD;
+    sum += held - box[slot]; box[slot] = held;
+    if (slot === 0) { sum = 0; for (let k = 0; k < HOLD; k++) sum += box[k]; }
+    const g = Math.min(1, sum / HOLD);
+    L[i] = dL[(t - DELAY) & 127] * g; R[i] = dR[(t - DELAY) & 127] * g;
+  }
+  s.qh = qh; s.qt = qt; s.sum = sum; s.held = held; s.hot = hot;
 }
 /** two biquads: 4th-order Butterworth high-pass for the side signal */
 export function setMonoLow(s, hz) {
@@ -194,21 +255,33 @@ const clip = (x) => {
   return x < 0 ? -y : y;
 };
 export function masterProcess(s, inL, inR, outL, outR, n) {
-  const [[b0, b1, a1, a2], [c0, c1, d1, d2]] = s.co, z = s.z, rel = s.rel;
-  let g = s.gain;
+  const [[b0, b1, a1, a2], [c0, c1, d1, d2]] = s.co, z = s.z, rel = s.rel, k = s.split;
+  const e = [0, 0, 0, 0], next = s.gs.slice();
+  let g = s.gain, sLp = s.sLp, mLp = s.mLp;
+  // the governor acts on the energies of the previous blocks; its gains ramp across this one
+  const from = s.gs, to = s.target || s.gs, stepLo = (to[0] - from[0]) / n, stepHi = (to[1] - from[1]) / n;
+  let gLo = from[0], gHi = from[1];
   for (let i = 0; i < n; i++) {
     const l = inL ? inL[i] : 0, r = inR ? inR[i] : 0;
     const mid = (l + r) * 0.5, side = (l - r) * 0.5;
-    // transposed direct form II, b2 = b0
+    // mono below the crossover: high-pass the side (transposed direct form II, b2 = b0)
     const y1 = b0 * side + z[0]; z[0] = b1 * side - a1 * y1 + z[1]; z[1] = b0 * side - a2 * y1;
     const y2 = c0 * y1 + z[2]; z[2] = c1 * y1 - d1 * y2 + z[3]; z[3] = c0 * y1 - d2 * y2;
-    let L = mid + y2 * WIDTH, R = mid - y2 * WIDTH;
-    // limiter: instant attack, 60 ms release, linked; no look-ahead
+    sLp += k * (y2 - sLp); mLp += k * (mid - mLp);
+    const sHi = y2 - sLp, mHi = mid - mLp;
+    e[0] += mLp * mLp; e[1] += mHi * mHi; e[2] += sLp * sLp; e[3] += sHi * sHi;
+    gLo += stepLo; gHi += stepHi;
+    const wide = (sLp * gLo + sHi * gHi) * s.width;
+    let L = mid + wide, R = mid - wide;
+    // level limiter: instant attack, 60 ms release, linked
     const pk = Math.max(Math.abs(L), Math.abs(R));
     const want = pk > THRESH ? Math.pow(THRESH / pk, 0.9) : 1;
     g = want < g ? g + (want - g) * 0.2 : g + (want - g) * rel;
     outL[i] = clip(L * g); outR[i] = clip(R * g);
   }
-  s.gain = g;
-  for (let k = 0; k < 4; k++) if (Math.abs(z[k]) < 1e-20) z[k] = 0;
+  s.gain = g; s.sLp = sLp; s.mLp = mLp;
+  next[0] = gLo; next[1] = gHi; s.gs = next;
+  s.target = governor(s, e, n);
+  truePeakStage(s, outL, outR, n);
+  for (let j = 0; j < 4; j++) if (Math.abs(z[j]) < 1e-20) z[j] = 0;
 }

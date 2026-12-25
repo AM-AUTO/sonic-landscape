@@ -116,7 +116,8 @@ const DETECT = {
 
   skim(s, c) {
     const { p, d, need } = c, k = s.d;
-    const near = d <= need.radius;
+    // the first track's water forgives: a wider reach, and skips from pool to pool add up
+    const near = d <= need.radius * (c.easy ? 1.35 : 1);
     if (c.iced) {
       if (near && !p.airborne && isWater(p.cover) && p.speed >= 3) {
         k.dist = (k.dist || 0) + p.speed * c.dt; k.off = 0;
@@ -135,13 +136,13 @@ const DETECT = {
         k.count = (k.count || 0) + 1; k.off = 0; k.speed = e.speed;
         s.n = Math.min(k.count, need.skips); s.progress = clamp01(k.count / need.skips);
         if (k.count >= need.skips) { s.reset(); return { done: clamp01(0.3 + e.speed / 16) }; }
-      } else if ((e.type === 'sink' || e.type === 'splash') && near) {
+      } else if ((e.type === 'sink' || (e.type === 'splash' && !p.airborne && !p._skims)) && near) {
         const best = (k.count || 0) / need.skips;
         s.reset();
         return { miss: clamp01(best) };
       }
     }
-    if (k.count && !p.airborne && !isWater(p.cover) && (k.off = (k.off || 0) + c.dt) > 0.5) {
+    if (k.count && !p.airborne && !isWater(p.cover) && (k.off = (k.off || 0) + c.dt) > (c.easy ? 1.8 : 0.5)) {
       const best = k.count / need.skips;
       s.reset();
       return { miss: clamp01(best) };
@@ -333,6 +334,7 @@ export class PoiSystem {
 
     const physical = events.slice();
     const iced = !!(this.physics && this.physics.ice);
+    const easy = !!(this.world.level && this.world.level.index === 0);
     for (let i = 0; i < this.pois.length; i++) {
       const st = this.ps[i];
       const c = this.centres[i];
@@ -347,7 +349,7 @@ export class PoiSystem {
       if (t < st.fullUntil) { if (st.progress || st.primed) st.reset(); continue; }
       const need = poi.need ? needOf(poi) : NEED[kind];
       const before = st.n, wasPrimed = st.primed;
-      const out = DETECT[kind](st, { poi, p: player, x: c.x, y: c.y, d, t, dt, need, events: physical, iced });
+      const out = DETECT[kind](st, { poi, p: player, x: c.x, y: c.y, d, t, dt, need, events: physical, iced, easy });
       if (out && out.done !== undefined) {
         const steps = kind === 'orbit' ? 8 : kind === 'ring' ? need.hits : kind === 'skim' ? need.skips : 4;
         events.push({ type: 'gesture', poi, kind, progress: 1, n: steps });
@@ -427,8 +429,8 @@ export class PoiSystem {
       const c = this.centres[i];
       out.push({
         poiId: poi.id, x: c.x, y: c.y, r: 16,
-        speed: Math.max(2.5, (first ? 4.2 : 4.6) - 0.6 * misses), loss: first ? 0.1 : 0.12,
-        lift: first && misses >= 2 ? 7.5 : 0,
+        speed: Math.max(2.5, (first ? 4.2 : 4.6) - 0.6 * misses), loss: first ? 0.07 : 0.12,
+        lift: first ? 7.5 : 0,            // the first water anyone meets throws even a tired stone across
       });
     }
     return out;

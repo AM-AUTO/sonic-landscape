@@ -14,7 +14,7 @@ export const ORCHESTRA = Object.freeze({
   corryvreckan: { mallet: fm('glassEP'), lead: fm('glassEP', 0.6), held: STR, warm: fm('glassEP', 0.5), kit: 'dusty', low: 0 },
   cruachan:     { mallet: fm('metalPluck'), lead: fm('brass', 0.5), held: fm('turbine', 0.34), warm: fm('hollowOrgan', 0.4), kit: 'electro', low: 0 },
   lyon:         { mallet: KEYS, lead: KEYS, held: STR, warm: KEYS, kit: 'gabbro', low: -12 },
-  rannoch:      { mallet: fm('droplet', 0.44), lead: PSG, held: fm('darkPad', 0.4), warm: fm('glassEP', 0.42), kit: 'electro', low: 0 },
+  rannoch:      { mallet: fm('droplet', 0.44), lead: PSG, held: fm('darkPad', 0.4), warm: fm('glassEP', 0.42), kit: 'broken', low: 0 },
   cairngorm:    { mallet: fm('bell', 0.34), lead: fm('choir', 0.5), held: fm('darkPad', 0.45), warm: fm('choir', 0.45), kit: null, low: -12 },
   coe:          { mallet: PSG, lead: STR, held: STR, warm: fm('reed', 0.42), kit: 'drill', low: 0 },
   cuillin:      { mallet: fm('clank', 0.44), lead: fm('metalPluck', 0.55), held: fm('brass', 0.3), warm: fm('chipLead', 0.34), kit: 'gabbro', low: 0 },

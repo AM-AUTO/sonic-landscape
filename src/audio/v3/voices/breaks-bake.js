@@ -245,7 +245,8 @@ function scatter(x, wrap) {
   return y;
 }
 
-const SIDE = 1.45;                               // cymbals' side signal against their share of the loop
+const SIDE = 1.2;                                // cymbals' side signal against their share of the loop
+const SIDE_HIT = 0.36;                           // a one-shot cymbal is all cymbal: far less, or it turns inside out
 /** how much clean 7..14 kHz sizzle each drum throws: [level, decay s, stereo] */
 const TOP = { kick: [0.1, 0.004, 0], snare: [0.55, 0.06, 0], ghost: [0.22, 0.03, 0], hat: [0.6, 0.03, 1], open: [0.6, 0.14, 1], ride: [0.34, 0.2, 1], rim: [0.3, 0.012, 1], tom: [0.12, 0.02, 0], crash: [0.6, 0.45, 1] };
 
@@ -262,7 +263,8 @@ function sizzle(l, r, i0, kind, level, rng, wrap) {
     let j = i0 + i;
     if (wrap) { while (j >= n) j -= n; while (j < 0) j += n; } else if (j >= n) break;
     // driven noise through two first-order high-passes (about 7 kHz)
-    const a = Math.max(-1, Math.min(1, (rng() * 2 - 1) * 2.2)), b = wide ? Math.max(-1, Math.min(1, (rng() * 2 - 1) * 2.2)) : a;
+    // the two sides share most of their noise: wide, not hollow
+    const a = Math.max(-1, Math.min(1, (rng() * 2 - 1) * 2.2)), b = wide ? 0.78 * a + 0.62 * Math.max(-1, Math.min(1, (rng() * 2 - 1) * 2.2)) : a;
     const env = e * (i < 8 ? i / 8 : 1);
     y1 = 0.42 * (y1 + a - x1); x1 = a; y2 = 0.42 * (y2 + b - x2); x2 = b;
     l[j] += y1 * env; r[j] += y2 * env;
@@ -357,17 +359,21 @@ export function* bakeBreakGen({ seed = 1, bpm = 90, kit = 'dusty', kick: kickOpt
     events.push({ t, kind, v });
     yield;
     const g = LEVEL[kind] * Math.pow(v, 1.35) * (kind === 'hat' || kind === 'ghost' ? k.hats : 1);
-    add(voice(kind), Math.round(t * sr), g, SEND[kind], 1 + (rng() - 0.5) * 0.02 - (1 - v) * 0.02, WIDE[kind] || 0);
+    const hit = voice(kind);
+    yield;
+    add(hit, Math.round(t * sr), g, SEND[kind], 1 + (rng() - 0.5) * 0.02 - (1 - v) * 0.02, WIDE[kind] || 0);
     sizzle(topL, topR, Math.round(t * SR), kind, g, topRng, true);
     // the snare wires answer the kick
     if (kind === 'kick' && name !== 'electro') burst(mix, sr, rng, Math.round((t + 0.004) * sr), { fc: 3600, q: 0.8, amp: 0.05 * v, decay: 0.035 });
   }
+  yield;
   const wet = room(roomIn, k.roomT, true);
   for (let i = 0; i < n; i++) mix[i] += wet[i] * k.room * 2.2;
   yield;
   // the cymbals' share of the loop's peak, before the cartridge rescales it
   const before = peakOf(mix);
   const loop = toCartridge(mix, k, { loop: true });
+  yield;
   const loopSide = scatter(cym, true);
   for (let i = 0; i < n; i++) loopSide[i] *= (SIDE * 0.96) / before;
 
@@ -381,15 +387,17 @@ export function* bakeBreakGen({ seed = 1, bpm = 90, kit = 'dusty', kick: kickOpt
     const w = room(b, k.roomT, false);
     for (let i = 0; i < b.length; i++) b[i] += w[i] * k.room * 1.4 * (SEND[kind] || 0.5);
     fadeTail(b, Math.round(0.05 * sr));
+    yield;
     const level = 0.55 + 0.45 * Math.min(1, LEVEL[kind] / 0.8);
     const side = WIDE[kind] ? scatter(b, false) : new Float32Array(b.length);
-    if (WIDE[kind]) { const s = (SIDE * WIDE[kind] * level * 0.96) / peakOf(b); for (let i = 0; i < side.length; i++) side[i] *= s; }
+    if (WIDE[kind]) { const s = (SIDE_HIT * WIDE[kind] * level * 0.96) / peakOf(b); for (let i = 0; i < side.length; i++) side[i] *= s; }
     sides.push(side);
     shots.push(toCartridge(b, { ...k, comp: k.comp * 0.4 }, { loop: false, gain: level }));
     const tl = new Float32Array(b.length * 2), tr = new Float32Array(b.length * 2);
     sizzle(tl, tr, 0, kind, level, topRng, false);
     tops.push([tl, tr]);
   }
+  yield;
   const total = loop.length + shots.reduce((a, s) => a + s.length, 0) + 2;
   const data = new Float32Array(total);
   const side = new Float32Array(total), top = [new Float32Array(total * 2), new Float32Array(total * 2)];

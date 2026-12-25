@@ -16,6 +16,7 @@ export const CHANNELS = Object.freeze({
   kitp:   { gain: 0.6, reverb: 0.2,  delay: 0.1,  grain: 0.03, duck: false },
   tex:    { gain: 0.8,  reverb: 0.4,  delay: 0.05, grain: 0.05, duck: true },
   drone:  { gain: 0.8,  reverb: 0.45, delay: 0.06, grain: 0.06, duck: true },   // the common tone, so a cut can leave it
+  swell:  { gain: 0.9,  reverb: 0.07, delay: 0.0,  grain: 0.0,  duck: false },  // the written noise climb: dry, so its cut is a cut
   grain:  { gain: 0.8,  reverb: 0.35, delay: 0.12, grain: 0.0,  duck: false },  // the granular cloud's return
   harm:   { gain: 0.4,  reverb: 0.22, delay: 0.1,  grain: 0.04, duck: false },
   ground: { gain: 0.38,  reverb: 0.14, delay: 0.04, grain: 0.02, duck: false },
@@ -168,9 +169,16 @@ export class Rig {
     if (k === undefined) {
       const v = this.safe(() => new this.V.Breaks(this.engine, this.inp[chName], this.bakeOpts(name, bpm)));
       k = { name, v };
+      if (v && v.air && this.airLevel !== undefined) this.safe(() => v.air(this.airLevel, this.ctx.currentTime));
       this.kits.set(key, k);
     }
     return k;
+  }
+
+  /** how far the clean air above the drums is open (0 shut .. 1 wide), for every kit */
+  kitAir(level, t) {
+    this.airLevel = level;
+    for (const k of this.kits.values()) if (k && k.v && k.v.air) this.safe(() => k.v.air(level, t));
   }
 
   hit(kit, name, t, vel, opts) {
@@ -272,10 +280,11 @@ export class Rig {
         src.connect(bp); bp.connect(g);
         let tail = g;
         if (typeof StereoPannerNode === 'function') { const p = new StereoPannerNode(ctx, { pan: side }); g.connect(p); tail = p; }
-        tail.connect(this.inp.tex.input);
+        tail.connect(this.inp.swell.input);
         bp.frequency.setValueAtTime(f0 * detune, t); bp.frequency.exponentialRampToValueAtTime(f1 * detune, end);
-        g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak * 0.16, t + 0.08);
-        g.gain.exponentialRampToValueAtTime(peak, end - 0.01); g.gain.linearRampToValueAtTime(0, end + 0.05);
+        const top = peak * 3.2;      // by its last second it is the loudest thing above 3 kHz
+        g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(top * 0.12, t + 0.08);
+        g.gain.exponentialRampToValueAtTime(top, end - 0.01); g.gain.linearRampToValueAtTime(0, end + 0.03);
         src.start(t, off); src.stop(end + 0.08);
         src.onended = () => { try { tail.disconnect(); } catch (e) { /* gone */ } };
       }

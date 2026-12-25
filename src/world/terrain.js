@@ -27,6 +27,8 @@ export function levelScale(levelDef) {
 }
 
 export function buildWorld(levelDef) {
+  const ready = primed.get(levelDef.id);
+  if (ready) { primed.delete(levelDef.id); return withAccessors({ ...ready, level: levelDef }); }
   const k = levelScale(levelDef);
   const A = k === 1 ? S : levelDef.authoredSize;
   const { T, state } = createSculptKit(levelDef, A);
@@ -358,6 +360,20 @@ export function buildWorld(levelDef) {
     pois, gate, spawn, zones,
     features: { waterfalls, spotHeights, labels, paths: featPaths },
     stats: { repairs },
+  };
+  return withAccessors(world);
+}
+
+/**
+ * A world built elsewhere (in a worker, see game/worldworker.js) arrives as plain data. Primed here, the next
+ * buildWorld of that level takes it and costs nothing.
+ */
+const primed = new Map();
+export function primeWorld(levelDef, data) { primed.set(levelDef.id, data); }
+
+function withAccessors(world) {
+  const h = world.height, cover = world.cover;
+  Object.assign(world, {
     heightAt(x, y) {
       x = x < 0 ? 0 : x > S - 1 ? S - 1 : x;
       y = y < 0 ? 0 : y > S - 1 ? S - 1 : y;
@@ -383,7 +399,7 @@ export function buildWorld(levelDef) {
       const c = world.coverAt(x, y);
       return c !== COVER.CRAG && c !== COVER.DEEP;
     },
-  };
+  });
   return world;
 }
 

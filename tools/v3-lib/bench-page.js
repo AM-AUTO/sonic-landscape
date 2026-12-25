@@ -12,7 +12,7 @@ const factory = async (which) => (which === 'old'
 /** a voice class that does nothing, to price the real one */
 const Stub = new Proxy(class {}, { construct: () => new Proxy({}, { get: (t, k) => (k === 'sync' ? () => Promise.resolve() : k === 'then' ? undefined : () => {}) }) });
 
-window.bench = async ({ engine: which, mode = 'peak', level = 'cruachan', seconds = 20, seed = 1, upload = null, stub = [], sync = true }) => {
+window.bench = async ({ engine: which, mode = 'peak', level = 'cruachan', seconds = 20, seed = 1, upload = null, stub = [], sync = true, diag = null }) => {
   const make = await factory(which);
   const ctx = new OfflineAudioContext(2, 44100 * seconds, 44100);
   const engine = await make(ctx, { seed });
@@ -39,6 +39,13 @@ window.bench = async ({ engine: which, mode = 'peak', level = 'cruachan', second
   let fatal = null;
   const tick = (k) => { if (!score) return; const a = performance.now(); score.update(state(k)); updateMs += performance.now() - a; };
   tick(0);
+  if (diag) {
+    if (diag.rwet !== undefined) engine.fx.reverb.setWet(diag.rwet, 0);
+    if (diag.dwet !== undefined) engine.fx.delay.setWet(diag.dwet, 0);
+    if (diag.width !== undefined) engine.masterNodes.master.port.postMessage({ width: diag.width, govern: false });
+  }
+  const solo = () => { if (diag && diag.only) for (const [n, c] of engine.channels) if (!diag.only.includes(n)) c.input.disconnect(); };
+  solo();
   if (score) await voices.syncV3(ctx);
   const at = (k) => {
     if (k * 0.05 >= seconds - 0.01) return;

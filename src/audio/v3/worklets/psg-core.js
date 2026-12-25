@@ -126,9 +126,9 @@ function render(st, outL, outR, i0, i1) {
         const fb2 = (st.lfsr2 & 1) ^ ((st.lfsr2 >> 3) & 1);
         st.lfsr2 = (st.lfsr2 >> 1) | (fb2 << 15);
       }
-      // white noise has a register per side and keeps its full band; the pitched (periodic) kind stays centred
+      // white noise gets a second register on one side (mostly shared: wide, not hollow) and keeps its full band; the pitched (periodic) kind stays centred
       const y = (st.nMode ? (st.nOut > 0 ? 1 : -0.066) : st.nOut) * n.amp * 0.18;
-      nl = y * 0.707; nr = st.nMode ? nl : (st.lfsr2 & 1 ? 1 : -1) * n.amp * 0.127;
+      nl = y * 0.707; nr = st.nMode ? nl : 0.78 * nl + (st.lfsr2 & 1 ? 0.079 : -0.079) * n.amp;
     }
     st.lpL += st.lpA * (l - st.lpL); st.lpR += st.lpA * (r - st.lpR);
     const sl = st.lpL + nl, sr = st.lpR + nr;

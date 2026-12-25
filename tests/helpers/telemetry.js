@@ -4,7 +4,7 @@ import { Autopilot, planChainRoute } from '../../src/game/autopilot.js';
 import { CELL_METERS } from '../../src/world/codes.js';
 
 const DT = 1 / 60;
-export const BPM = [80, 120, 60, 90, 60, 160, 120, 80];   // the album's tempi: the autopilot leans to them
+export const BPM = { corryvreckan: 80, cruachan: 120, lyon: 60, cuillin: 120, rannoch: 90, cairngorm: 60, coe: 160, nevis: 80 };   // the autopilot leans to them
 const FELT = new Set(['cross', 'land', 'hit', 'skim', 'zone', 'gesture', 'poi']);
 export const felt = (e) => FELT.has(e.type) || (e.type === 'contour' && e.major);
 
@@ -21,7 +21,7 @@ export function telemetry({ levels, buildWorld, index, world, maxSeconds = 600, 
   let t = 0, air = 0, over10 = 0, max = 0, crawl = 0, crawlMax = 0, crawlAt = '', last = 0, gap = 0, gapAt = 0, over20 = 0;
   while (t < maxSeconds && !game.state.levelComplete && !ap.done) {
     const inp = ap.input(game.state);
-    if (beat) inp.beat = ((t * BPM[index % BPM.length]) / 60) % 1;
+    if (beat) inp.beat = ((t * (BPM[levels[index].id] || 90)) / 60) % 1;
     game.step(inp, DT); t += DT;
     const v = p.speed;
     speeds.push(v);

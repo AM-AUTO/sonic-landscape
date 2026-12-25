@@ -14,12 +14,12 @@ const toBidean = [[172, 145], [170, 172], [172, 204], [176, 238], [186, 270], [1
 
 export default {
   id: 'coe',
-  index: 5,
+  index: 6,
   name: 'Glen Coe',
   gaelic: 'Gleann Comhann',
   gridLetters: 'NN',
   gridOrigin: [8, 62],
-  subtitle: 'VI. The Glen o Greetin',
+  subtitle: 'VII. The Glen o Greetin',
   seed: 3303,
   designVersion: 2,
   contourInterval: 20,

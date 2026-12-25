@@ -24,7 +24,7 @@ import { LAYOUT } from '../src/render/screens.js';
 
 const SW = 384;
 const MINIMAP_LEFT = 330;                 // frame of the minimap, top right; centred banners must stop short of it
-const SUBTITLES = ['I. The Plaid', 'II. The Well', 'III. The Stane Hoose', 'IV. The Muir', 'V. The Heich Grund', 'VI. The Glen o Greetin', 'VII. The Black Rig', 'VIII. Hamecomin'];
+const SUBTITLES = ['I. The Plaid', 'II. The Well', 'III. The Stane Hoose', 'IV. The Black Rig', 'V. The Muir', 'VI. The Heich Grund', 'VII. The Glen o Greetin', 'VIII. Hamecomin'];
 const small = { font: 'small' };
 
 /** The plain instruction the game would show for a POI. */
@@ -204,13 +204,14 @@ test('fit: HUD key bar (short labels, km, seconds, bealach cell)', () => {
   assert.deepEqual(bad, []);
 });
 
-test('fit: HUD top strip shows all four items for every level (desktop width)', () => {
+test('fit: HUD top strip shows ref, height and speed for every level (desktop width)', () => {
   const bad = [];
   LEVELS.forEach((lv, i) => {
     const w = worlds[i];
     const st = { world: w, level: lv, player: { x: 120, y: 120, heading: 0, elevation: lv.elevation.max } };
     const L = stripLayout(st, null);
-    if (L.use.length < 4) bad.push(`${lv.id}: strip drops ${['ref', 'alt', 'brg', 'time'].filter((k) => !L.use.includes(k))} (needs ${L.widths.ref + L.widths.alt + L.widths.brg + L.widths.time + 24}px of ${L.rEnd - L.limit})`);
+    // the little time-of-day mark is the one thing a long name may crowd out
+    if (!['ref', 'alt', 'spd'].every((k) => L.use.includes(k))) bad.push(`${lv.id}: strip keeps only ${L.use} in ${L.rEnd - L.limit}px`);
   });
   assert.deepEqual(bad, []);
   assert.ok(STRIP_H > 0);

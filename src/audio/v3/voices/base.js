@@ -20,7 +20,7 @@ export function loadV3Worklets(ctx) {
  * Level-match trims, one per voice (measured with tools/v3-voices.mjs: vel 0.8 into a default channel lands near -18 dBFS
  * RMS at the destination on typical material).
  */
-export const TRIM = { fm: 1, psg: 1.5, breaks: 1.9, acid: 2.2, stylusHarm: 1.05, stylusGround: 1.05, cloud: 1, strings: 0.95, keys: 1.2, tape: 1 };
+export const TRIM = { fm: 1, psg: 1.5, breaks: 1.9, acid: 2.2, stylusHarm: 1.05, stylusGround: 1.05, cloud: 1.5, strings: 0.95, keys: 1.2, tape: 1 };
 
 const num = (v, d) => (Number.isFinite(v) ? v : d);
 

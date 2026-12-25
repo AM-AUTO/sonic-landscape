@@ -129,7 +129,7 @@ const { url, close } = await startServer(root, 0, {
 });
 const { chromium } = await loadPlaywright();
 const browser = await chromium.launch({ executablePath: findChromium(), args: ['--autoplay-policy=no-user-gesture-required'] });
-const errors = [];
+const errors = []; let curJob = '';
 let page = null, used = 0;
 /** a fresh page every few jobs: finished offline contexts are not reclaimed quickly enough otherwise */
 async function freshPage() {
@@ -137,7 +137,7 @@ async function freshPage() {
   if (page) await page.close();
   used = 0;
   page = await browser.newPage();
-  page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(m.text()); });
+  page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(curJob + ': ' + m.text()); });
   page.on('pageerror', (e) => errors.push(String(e)));
   await page.goto(`${url}/tools/v3-voices.html`);
   await page.waitForFunction(() => window.v3, null, { timeout: 15000 });
@@ -154,7 +154,7 @@ try {
   }
   console.log('job'.padEnd(20), 'peak   rms    crest  centroid  DC       NaN  <80%  >5k%  render×RT setup ms');
   for (const name of [...jobs, ...Object.keys(data)]) {
-    let timing = null;
+    let timing = null; curJob = name;
     if (!data[name]) timing = await (await freshPage()).evaluate(([n, r]) => window.v3.render(n, r), [name, real]);
     const d = data[name];
     if (!d) continue;

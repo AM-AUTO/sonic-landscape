@@ -6,7 +6,7 @@ import { chord as c } from './chord.js';
 export default {
   id: 'rannoch', bpm: 90, swing: 0.55, lazy: 0.006, human: 0.002,
   tonic: 'E', scale: [4, 6, 7, 9, 11, 0, 2],
-  kit: 'electro', signature: 'broken',
+  kit: 'broken', signature: 'broken',
   chords: {
     main: [
       c('Em(add9)', 2, 'E2 B2 F#3 G3 B3', 'E1', 'G3 B3 F#4'),
@@ -72,20 +72,20 @@ export default {
   },
   sections: {
     // one square wave says the whole tune to an empty moor; a rail ticks
-    wander: { pad: 0, bright: 0.6, drums: ['rail', 'rail2'], theme: 'full', fx: { size: 1.3, delay: '3/8', fb: 0.6, crunch: 0.45, damp: 14000, tone: 7500 }, trim: -5 },
+    wander: { pad: 0, bright: 0.6, drums: ['rail', 'rail2'], theme: 'full', fx: { size: 1.3, delay: '3/8', fb: 0.6, crunch: 0.45, damp: 14000, tone: 7500 }, trim: -6.5 },
     // struck metal has it; cold pads and a bass, still no kit
     key1: { lead: 'theme2', pad: 0.8, bright: 0.6, bass: ['e1'], drums: ['rail', 'rail2'], comp: 'blip', theme: 'full',
       swell: { at: 8, bars: 4, every: 16 }, fx: { size: 1.6, delay: '3/8', fb: 0.55, crunch: 0.45, damp: 14000, tone: 7000 }, trim: -5.5 },
     // the kit at last, dry and hard
     key2: { lead: 'theme3', pad: 0.8, pad2: 0.6, bright: 0.75, bass: ['e1', 'e2'], drums: ['broken', 'broken2'], fills: ['fill1', 'fill2'], comp: 'blip', counter: true, theme: 'full',
       brk: { at: 8, bars: 2, every: 16, keep: ['bass'], after: { seq: 0.5 } }, fx: { size: 1.2, delay: '3/16', fb: 0.45, crunch: 0.5, damp: 13000, tone: 6500 }, trim: -3 },
-    key3: { chords: 'bridge', lead: 'theme2', pad: 0.85, pad2: 0.8, bright: 0.8, bass: ['e2'], drums: ['broken2', 'wide2'], fills: ['fill1', 'fill2'], comp: 'blip', counter: true, theme: 'full', fx: { size: 1.2, delay: '3/16', fb: 0.5, crunch: 0.5, damp: 13000, tone: 6500 }, trim: -2.5 },
-    peak: { pad: 1, pad2: 1, bright: 1, bass: ['e2', 'e1'], drums: ['wide', 'wide2'], fills: ['fill1', 'fill2'], comp: 'blip', counter: true, theme: 'full', fx: { size: 1.4, delay: '3/16', fb: 0.55, crunch: 0.55, damp: 15000, tone: 8000 }, trim: -1 },
+    key3: { chords: 'bridge', lead: 'theme3', pad: 0.85, pad2: 0.8, bright: 0.8, bass: ['e2'], drums: ['broken2', 'wide2'], fills: ['fill1', 'fill2'], comp: 'blip', counter: true, theme: 'full', brk: { at: 8, bars: 2, every: 16, keep: ['bass'], after: { seq: 0.5 } }, fx: { size: 1.2, delay: '3/16', fb: 0.5, crunch: 0.5, damp: 13000, tone: 6500 }, trim: -2.5 },
+    peak: { pad: 1, pad2: 1, bright: 1, bass: ['e2', 'e1'], drums: ['wide', 'wide2'], fills: ['fill1', 'fill2'], comp: 'blip', counter: true, theme: 'full', fx: { size: 1.4, delay: '3/16', fb: 0.55, crunch: 0.55, damp: 15000, tone: 8000 }, trim: 0 },
     runout: { pad: 0.6, bright: 0.4, bass: ['far'], drums: ['rail'], theme: 'fragment', fx: { size: 2, delay: '3/8', fb: 0.65, crunch: 0.2, damp: 9000, tone: 4000 }, trim: -8 },
   },
   seq: { notes: 'E4 B3 G4 F#4 B3' },
   // surprise: early in the peak everything soft goes; bare dry squares play the whole arrangement; then it all slams back
-  surprise: { kind: 'square', at: 1, bars: 6 },
+  surprise: { kind: 'square', at: 1, bars: 4 },
   a: { midi: 57, voice: 'psg', every: 1, step: 0, len: 3, vel: 0.3, again: [8] },
   layers: {
     lochan: { kind: 'echo', voice: 'fm', patch: 'glassEP', vel: 0.3, bars: ['~ . . . . . . . . . 0 . . . . .', '~ . . . 2 . . . . . . . 1 . . .'] },

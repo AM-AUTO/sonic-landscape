@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { COVER, MAP_SIZE, CELL_METERS } from '../src/world/codes.js';
 import { Rng } from '../src/core/rng.js';
-import { createPlayer, stepPlayer, settlePlayer, GRAVITY, VEX, MAX_SPEED } from '../src/game/player.js';
+import { createPlayer, stepPlayer, settlePlayer, gripPace, GRAVITY, VEX, MAX_SPEED } from '../src/game/player.js';
 import { DT, IDLE, GRIP, roll, makeTestWorld, mkGame, run, teleport } from './helpers/simworld.js';
 
 /** Step a bare stone over a world. */
@@ -38,7 +38,7 @@ test('a sphere rolling down an incline takes 5/7 of gravity along the slope', ()
 
 test('leaning hard down a steep scree slope breaks the grip: it slips and the spin runs ahead', () => {
   let worst = 0, spun = false;
-  sim(incline(2.2, COVER.SCREE), 40, 128, { v: [1, 0], input: roll(1), seconds: 0.6, each: (p) => {
+  sim(incline(3, COVER.SCREE), 40, 128, { v: [1, 0], input: roll(1), seconds: 0.6, each: (p) => {
     worst = Math.max(worst, p.slip);
     if (p.slip > 0.2 && Math.abs(p.spin.y * p.radius - p.vx) > 0.4) spun = true;
   } });
@@ -68,14 +68,15 @@ test('energy never grows without input in a smooth bowl', () => {
   assert.ok(last < e0, 'and friction takes some');
 });
 
-test('lean on flat heather reaches ~7 cells/s in about two seconds and coasts for a few', () => {
+test('lean on flat heather gets going at a walk-on pace and coasts a good way', () => {
   const world = makeTestWorld({ coverFn: () => COVER.MOOR });
-  let at7 = null;
-  sim(world, 20, 128, { input: roll(1), seconds: 4, each: (p, t) => { if (at7 === null && p.speed >= 7) at7 = t; } });
-  assert.ok(at7 !== null && at7 > 1 && at7 < 2.6, 't to 7 = ' + at7);
+  let at6 = null;
+  const lean = sim(world, 20, 128, { input: roll(1), seconds: 6, each: (p, t) => { if (at6 === null && p.speed >= 6) at6 = t; } }).p;
+  assert.ok(at6 !== null && at6 > 1 && at6 < 2.4, 't to 6 = ' + at6);
+  assert.ok(lean.speed > 6.5 && lean.speed < 8.5, 'leaning alone is not fast: ' + lean.speed);
   let stop = null;
-  sim(world, 20, 128, { v: [7, 0], seconds: 8, each: (p, t) => { if (stop === null && p.speed < 0.3) stop = t; } });
-  assert.ok(stop > 2.5 && stop < 5.5, 'coast ' + stop);
+  sim(world, 20, 128, { v: [7, 0], seconds: 9, each: (p, t) => { if (stop === null && p.speed < 0.3) stop = t; } });
+  assert.ok(stop > 3.5 && stop < 7, 'coast ' + stop);
 });
 
 test('ground: path is fastest, bog drags, ice hardly grips', () => {
@@ -83,30 +84,85 @@ test('ground: path is fastest, bog drags, ice hardly grips', () => {
   const path = top(COVER.PATH), moor = top(COVER.MOOR), bog = top(COVER.BOG), snow = top(COVER.SNOW);
   assert.ok(path >= moor && moor > snow && snow > bog, JSON.stringify({ path, moor, snow, bog }));
   const ice = sim(makeTestWorld({ coverFn: () => COVER.DEEP }), 20, 128, { input: roll(1), seconds: 1.5, env: { physics: { ice: true } } }).p;
-  assert.ok(!ice.sunk && ice.slip > 0.6 && ice.speed < 3, `ice: spins to get going, v=${ice.speed} slip=${ice.slip}`);
+  assert.ok(!ice.sunk && ice.slip > 0.6 && ice.speed < 4.5, `ice: spins to get going, v=${ice.speed} slip=${ice.slip}`);
 });
 
-test('a long steep descent reaches 16–24 cells/s', () => {
-  const { p } = sim(incline(0.6, COVER.MOOR), 20, 128, { input: roll(1), seconds: 6 });
-  assert.ok(p.speed > 16 && p.speed < 24.5, 'v=' + p.speed);
-  assert.ok(p.speed <= MAX_SPEED);
+test('the mountain is the engine: a descent far outruns anything leaning on the flat can do', () => {
+  const flat = sim(makeTestWorld({ coverFn: () => COVER.MOOR }), 20, 128, { input: roll(1), seconds: 4 }).p.speed;
+  const { p } = sim(incline(0.2, COVER.MOOR), 20, 128, { input: roll(1), seconds: 3 });
+  assert.ok(p.speed > 16 && p.speed < 27, 'v=' + p.speed);
+  assert.ok(p.speed > 2.2 * flat, `${p.speed} v ${flat}`);
+  const long = sim(incline(0.6, COVER.MOOR), 20, 128, { input: roll(1), seconds: 6 }).p;
+  assert.ok(long.speed <= MAX_SPEED);
 });
 
 test('momentum is real: leaning sideways carves, it does not turn on a sixpence', () => {
   const world = makeTestWorld({ coverFn: () => COVER.PATH });
   const { p } = sim(world, 40, 128, { v: [10, 0], input: roll(0, 1), seconds: 0.5 });
-  assert.ok(p.vx > 7, 'keeps going east: ' + p.vx);
+  assert.ok(p.vx > 6, 'keeps going east: ' + p.vx);
   assert.ok(p.vy > 1 && p.vy < 7, 'bends south: ' + p.vy);
 });
 
-test('grip climbs any passable slope at about 2.2 cells/s and brakes hard', () => {
-  for (const [slope, cover] of [[0.3, COVER.MOOR], [1.0, COVER.SCREE], [2.4, COVER.BOG], [1.5, COVER.SNOW]]) {
+test('grip climbs any passable slope, slower the steeper, and brakes hard', () => {
+  const speeds = [];
+  for (const [slope, cover] of [[0.1, COVER.MOOR], [0.6, COVER.MOOR], [1.0, COVER.SCREE], [2.4, COVER.BOG], [1.5, COVER.SNOW]]) {
     const up = makeTestWorld({ heightFn: (x) => 100 + CELL_METERS * slope * x, coverFn: () => cover });
     const { p } = sim(up, 40, 128, { input: roll(1, 0, { grip: true }), seconds: 2 });
-    assert.ok(p.vx > 2 && p.vx < 2.6, `slope ${slope}: ${p.vx}`);
+    assert.ok(Math.abs(p.vx - gripPace(slope)) < 0.2, `slope ${slope}: ${p.vx}`);
+    speeds.push(p.vx);
   }
+  assert.ok(speeds[0] > 3.6 && speeds[1] < speeds[0] && speeds[2] < speeds[1] && speeds[2] > 1.3, speeds.join(' '));
   const { p } = sim(makeTestWorld({}), 40, 128, { v: [14, 0], input: GRIP, seconds: 0.8 });
   assert.ok(p.speed < 0.1 && p.x - 40 < 5, `brake: v=${p.speed} d=${p.x - 40}`);
+});
+
+test('a run-up carries into the climb before the low gear takes over', () => {
+  const up = makeTestWorld({ heightFn: (x) => (x < 60 ? 100 : 100 + CELL_METERS * 0.5 * (x - 60)), coverFn: () => COVER.PATH });
+  let atFoot = 0, halfSecondUp = 0, footT = null;
+  sim(up, 52, 128, { v: [12, 0], input: (t, p) => roll(1, 0, { grip: p.x >= 60 }), seconds: 2, each: (p, t) => {
+    if (footT === null && p.x >= 60) { footT = t; atFoot = p.vx; }
+    if (footT !== null && Math.abs(t - footT - 0.25) < DT / 2) halfSecondUp = p.vx;
+  } });
+  assert.ok(halfSecondUp > 2 * gripPace(0.5), `${atFoot} -> ${halfSecondUp}`);
+});
+
+test('a lean-surge on the beat while climbing gives a real push; off the beat it does not', () => {
+  const up = makeTestWorld({ heightFn: (x) => 100 + CELL_METERS * 0.8 * x, coverFn: () => COVER.MOOR });
+  const climb = (beat) => {
+    const r = sim(up, 40, 128, { seconds: 2.4, input: (t) => ({ x: (t % 0.6) < 0.4 ? 1 : 0, y: 0, grip: true, hop: false, beat }) });
+    return { x: r.p.x - 40, surges: r.events.filter((e) => e.type === 'surge').length };
+  };
+  const on = climb(0.02), off = climb(0.5);
+  assert.ok(on.surges >= 2 && off.surges === 0, `${on.surges} ${off.surges}`);
+  assert.ok(on.x > off.x * 1.35, `on ${on.x} off ${off.x}`);
+});
+
+test('the pillar banks a fast swing and throws it out; a slow stone is left alone', () => {
+  const world = makeTestWorld({});
+  const env = { tethers: [{ x: 128, y: 128, r: 7.5 }] };
+  const turned = (v) => {
+    let a0 = null, last = 0, sweep = 0, max = 0;
+    sim(world, 128, 124.6, { v: [v, 0], env, seconds: 1.6, each: (p) => {
+      const a = Math.atan2(p.y - 128, p.x - 128);
+      if (a0 !== null) { let d = a - last; if (d > Math.PI) d -= 2 * Math.PI; else if (d < -Math.PI) d += 2 * Math.PI; sweep += d; }
+      a0 = a0 ?? a; last = a; max = Math.max(max, p.speed);
+    } });
+    return { deg: Math.abs(sweep) * 180 / Math.PI, max };
+  };
+  const fast = turned(8), slow = turned(3);
+  assert.ok(fast.deg > 180, 'swung ' + fast.deg);
+  assert.ok(fast.max > 8.5, 'winds up: ' + fast.max);
+  assert.ok(slow.deg < 100, 'slow goes by: ' + slow.deg);
+});
+
+test('a sinking stone is spat out still going roughly its way; a helped lochan skips a slower stone', () => {
+  const world = makeTestWorld({ coverFn: (x) => (x >= 60 && x < 72 ? COVER.DEEP : COVER.PATH) });
+  const sunk = sim(world, 57, 128, { v: [4, 0], seconds: 4.5 });
+  assert.ok(sunk.events.some((e) => e.type === 'sink') && sunk.events.some((e) => e.type === 'float'));
+  assert.ok(sunk.p.vx > 1.5 && sunk.p.x > 70, `spat on: x=${sunk.p.x} v=${sunk.p.vx}`);
+  const env = { skimHelp: [{ x: 66, y: 128, r: 14, speed: 3, loss: 0.07, lift: 7.5 }] };
+  const helped = sim(world, 57, 128, { v: [3.5, 0], env, seconds: 3 });
+  assert.ok(helped.events.filter((e) => e.type === 'skim').length >= 2 && !helped.events.some((e) => e.type === 'sink'));
 });
 
 test('hop: ~0.4 s of air on a tap, more when held; a landing on the beat kicks', () => {

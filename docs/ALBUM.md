@@ -23,8 +23,8 @@ Chance varies written material; it does not replace it. Random must differ per r
 ## How the tracks interrelate
 1. **The common tone.** Every track contains A. Its meaning changes, and that is the album's harmonic story.
 2. **Tempo ratios.** Every tempo relates to its neighbour by a simple ratio, so each gate is a metric modulation.
-3. **Timbre arc.** Warm FM + tape (I) → colder, sparser (III, IV) → pure granular white-out (V) → violence (VI) → metal and
-   light (VII) → everything, then one note (VIII).
+3. **Timbre arc.** Warm FM + tape (I) → machine (II) → colder, sparser (III) → metal and light (IV) → sparse and far off (V)
+   → pure granular white-out (VI) → violence (VII) → everything, then one note (VIII).
 4. **The Contour Motif** (scale degrees 0 2 4 1 3) is in every theme. Completed tracks return as ghosts in later ones.
 
 | # | Track | Key | A is | BPM | Idiom | Physics twist |
@@ -32,22 +32,22 @@ Chance varies written material; it does not replace it. Random must differ per r
 | I | Corryvreckan | A mixolydian | root | 80 | warm, wobbling FM pads, slow swung breakbeat, tape hiss | the whirlpool pulls you into orbit |
 | II | Cruachan | F# minor | minor 3rd | 120 | hypnotic machine techno; hollow mountain, turbine pump | dam spillway: long fast chutes |
 | III | Glen Lyon | D, suspended | 5th | 60 | prepared FM piano, hammer noise, detuned pairs, frozen grains | frozen river: ice, halfpipe glen walls |
-| IV | Rannoch | E aeolian | 4th | 90 | sparse broken electro, rail ticks, PSG echoes far off | iced lochans; vast momentum runs |
-| V | Cairngorm | Bb lydian | major 7th | 60, no kit | beatless granular white-out, sub, ghost chords | wind shoves the stone |
-| VI | Glen Coe | G minor | 9th | 160 | drill breaks against slow, lyrical strings; acid bass | steep walls, big air |
-| VII | The Cuillin | F lydian | MAJOR 3rd | 120 | bright metallic FM funk, clipped gabbro percussion | magnetic rock bends heading AND pitch |
+| IV | The Cuillin | F lydian | MAJOR 3rd | 120 | bright metallic FM funk, clipped gabbro percussion | magnetic rock bends heading AND pitch |
+| V | Rannoch | E aeolian | 4th | 90 | sparse broken electro, rail ticks, PSG echoes far off | iced lochans; vast momentum runs |
+| VI | Cairngorm | Bb lydian | major 7th | 60, no kit | beatless granular white-out, sub, ghost chords | wind shoves the stone |
+| VII | Glen Coe | G minor | 9th | 160 | drill breaks against slow, lyrical strings; acid bass | steep walls, big air |
 | VIII | Ben Nevis | A major | root, home | 80 → 160 | all of it, then one held A, then the needle lifts | thaw: rivers carry you |
 
-Modulations: 80→120 (3:2), 120→60 (half), 60→90 (3:2), 90→60, 60→160 (8:3), 160→120 (3:4), 120→80 (2:3), 80→160 (double).
+Modulations: 80→120 (3:2), 120→60 (half), 60→120 (double), 120→90 (3:4), 90→60 (2:3), 60→160 (8:3), 160→80 (half), 80→160 (double).
 
 ### Seeds (elaborate, don't discard). One bar per chord unless noted, loops of 4 or 8 bars
 - I: Aadd9 | G/A | D/A | Em9/A. Theme (16ths, '.'=rest/hold): `A4 . . C#5 . . E5 . . . B4 . D5 . . .` answered lower.
 - II: F#m9 (2 bars) | Dmaj7 | C#m7. Bass on F#1 offbeats. Sequence `F#3 A3 C#4 G#3 B3` in 5 against 4.
 - III: Dsus2 | Gmaj7 | D/F# | Asus4, two bars each. Theme `D4 . F#4 . A4 . . E4 . . G4 . . . . .`, the F# rare and precious.
-- IV: Em(add9) (2) | Cmaj7 | Am9 | Bm7 ... Theme falls: `B4 . . . G4 . . . D4 . . . F#4 . . A4`.
-- V: Bbmaj7#11 (4 bars) | Fmaj9/A (4) | Gm9 (4) | Bbmaj7#11 (4). Only fragments of `Bb D F C Eb`-shaped motif survive (use E natural, lydian).
-- VI: Gm9 | Ebmaj7#11 | Cm6 | D7sus4, 2 bars each at 160 so strings feel like 80. Theme (long notes) `G4 — Bb4 — D5 — A4 — C5`. Acid 303-like bass in 16ths.
-- VII: Fmaj7 | G/F | Em7 | Am9. Theme `F4 . A4 C5 . . G4 . Bn4 . . A4 . . . .` syncopated; A held at phrase end is the album's first true major-third arrival.
+- IV: Fmaj7 | G/F | Em7 | Am9. Theme `F4 . A4 C5 . . G4 . Bn4 . . A4 . . . .` syncopated; A held at phrase end is the album's first true major-third arrival.
+- V: Em(add9) (2) | Cmaj7 | Am9 | Bm7 ... Theme falls: `B4 . . . G4 . . . D4 . . . F#4 . . A4`.
+- VI: Bbmaj7#11 (4 bars) | Fmaj9/A (4) | Gm9 (4) | Bbmaj7#11 (4). Only fragments of `Bb D F C Eb`-shaped motif survive (use E natural, lydian).
+- VII: Gm9 | Ebmaj7#11 | Cm6 | D7sus4, 2 bars each at 160 so strings feel like 80. Theme (long notes) `G4 — Bb4 — D5 — A4 — C5`. Acid 303-like bass in 16ths.
 - VIII: Amaj9 | F#m9 | Dmaj9 | Esus4, then each earlier track's opening chord as a passing cameo. End: unison A, all octaves, decays, hiss, needle lift, silence.
 
 ## Track form (all tracks)

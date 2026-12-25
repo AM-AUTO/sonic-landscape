@@ -13,7 +13,7 @@ const BPM = { corryvreckan: 60, cruachan: 72, lyon: 68, rannoch: 64, cairngorm: 
 const STANZA = { corryvreckan: 4, cruachan: 4, lyon: 2, rannoch: 2, cairngorm: 2, coe: 4, cuillin: 4, nevis: 4 };
 
 test('one profile per level, roots and tempi follow the design (Eb G C D E A F# D)', () => {
-  assert.deepEqual(LEVEL_IDS, LEVELS.map((l) => l.id));
+  assert.deepEqual([...LEVEL_IDS].sort(), LEVELS.map((l) => l.id).sort());   // profiles belong to ids, not to places in the order
   for (const l of LEVELS) {
     const p = PROFILES[l.id];
     assert.ok(p, l.id);

@@ -62,7 +62,7 @@ test('grid events: crossing 25-cell lines, major at multiples of 5', () => {
   const g = mkGame({ spawn: { x: 20, y: 20 } });
   const ex = [];
   teleport(g, 20, 20, 12, 0);
-  run(g, roll(1), 12, ex);
+  run(g, roll(1), 16, ex);
   const gx = ex.filter((e) => e.type === 'grid' && e.axis === 'x');
   assert.deepEqual(gx.slice(0, 5).map((e) => e.line), [1, 2, 3, 4, 5]);
   assert.deepEqual(gx.slice(0, 5).map((e) => e.major), [false, false, false, false, true]);

@@ -95,7 +95,8 @@ test('orbit: once round the pillar; half way and away is a partial', () => {
 
 test('skim: two skips off the watter; one plop is a partial; on ice, slide across', () => {
   const water = (x) => (x >= 100 && x < 140 ? COVER.DEEP : COVER.PATH);
-  const mk = (level = {}) => mkGame({ coverFn: water, pois: [P('lochan', 104, 128)], spawn: { x: 60, y: 128 } }, level);
+  // past the first track: its water alone throws slow stones across (tests/round2)
+  const mk = (level = {}) => mkGame({ coverFn: water, pois: [P('lochan', 104, 128)], spawn: { x: 60, y: 128 } }, { index: 2, ...level });
   const g = mk(), evs = [];
   teleport(g, 95, 128.5, 15, 0); run(g, IDLE, 1.5, evs);
   assert.ok(full(evs, 'lochan'), 'skipped');
@@ -184,10 +185,8 @@ test('resonance drains at full rate at rest and a quarter rate rolling fast', ()
   const s0 = g.state.resonance[0].strength;
   run(g, IDLE, 9, evs);
   near(assert, (s0 - g.state.resonance[0].strength) * RESONANCE_SECONDS, 9, 0.2, 'at rest');
-  teleport(g, 20, 100, 14, 0);
   const s1 = g.state.resonance[0].strength;
-  run(g, roll(1), 8, evs);
-  assert.ok(g.player.speed > 8);
+  for (let i = 0; i < 8; i++) { teleport(g, 20, 100, 14, 0); run(g, roll(1), 1, evs); assert.ok(g.player.speed > 8); }
   near(assert, (s1 - g.state.resonance[0].strength) * RESONANCE_SECONDS, 8 * DRAIN_MIN, 0.7, 'rolling');
 });
 

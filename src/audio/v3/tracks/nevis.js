@@ -10,7 +10,7 @@ import V from './cairngorm.js';
 import VI from './coe.js';
 import VII from './cuillin.js';
 
-const cameo = (t, bars = 1) => ({ ...t.chords.main[0], bars, cameo: t.id, scale: t.chords.main[0].scale || t.scale });
+const cameo = (t, replay = false) => ({ ...t.chords.main[0], bars: 1, cameo: t.id, scale: t.chords.main[0].scale || t.scale, replay });
 const HOME = [
   c('Amaj9', 1, 'A2 E3 G#3 B3 C#4', 'A1', 'C#4 E4 G#4'),
   c('Fmaj7#5#9', 1, 'F2 C#3 E3 G#3 A3', 'F1', 'A3 C#4 G#4', { scale: [5, 8, 9, 11, 1, 2, 4] }),
@@ -26,7 +26,7 @@ export default {
     main: [...HOME, cameo(I), cameo(II), cameo(III), cameo(IV)],
     later: [...HOME, cameo(IV), cameo(V), cameo(VI), cameo(VII)],
     all: [...HOME, cameo(I), cameo(II), cameo(III), cameo(IV), cameo(V), cameo(VI), cameo(VII), HOME[3]],
-    replay: [cameo(I, 2), cameo(II, 2), cameo(III, 2), cameo(IV, 2), cameo(V, 2), cameo(VI, 2), cameo(VII, 2), ...HOME, ...HOME],
+    replay: [cameo(I, true), cameo(II, true), cameo(III, true), cameo(IV, true), cameo(V, true), cameo(VI, true), cameo(VII, true), ...HOME, ...HOME],
   },
   parts: {
     pad: { voice: 'strings', vel: 0.62, wobble: true },
@@ -86,14 +86,14 @@ export default {
     fill3: { slices: '2*2 2*2 2*3 2*3 2*4 2^2 2^4 2^5 2^7*2 . 2^9*3 . 2^12*6 . . .' },
   },
   sections: {
-    wander: { lead: 'theme2', pad: 0.8, pad2: 0.5, bright: 0.3, bass: ['pedal'], drums: ['thaw', 'thaw2'], fills: ['thaw2'], theme: 'full', fx: { size: 9, delay: '3/16', fb: 0.5, crunch: 0.1 }, trim: -8 },
+    wander: { lead: 'theme2', pad: 0.8, pad2: 0.5, bright: 0.3, bass: ['pedal'], drums: ['thaw', 'thaw2'], fills: ['thaw2'], theme: 'full', fx: { size: 9, delay: '3/16', fb: 0.5, crunch: 0.1 }, trim: -9 },
     key1: { pad: 0.85, pad2: 0.6, bright: 0.45, bass: ['walk'], drums: ['stride', 'thaw2'], fills: ['fill1'], comp: 'off', theme: 'full',
-      swell: { at: 4, bars: 4, every: 16 }, fx: { size: 6, delay: '3/16', fb: 0.48, crunch: 0.18 }, trim: -5 },
+      swell: { at: 4, bars: 4, every: 16 }, fx: { size: 6, delay: '3/16', fb: 0.48, crunch: 0.18 }, trim: -5.5 },
     key2: { chords: 'later', lead: 'theme3', pad: 0.9, pad2: 0.7, bright: 0.55, bass: ['walk', 'push'], drums: ['stride', 'stride2'], fills: ['fill1'], comp: 'sway', counter: true, theme: 'full',
-      brk: { at: 8, bars: 2, every: 16, keep: ['bass', 'theme'], after: { comp: 'drive' } }, fx: { size: 5, delay: '3/16', fb: 0.45, crunch: 0.22 }, trim: -3.5 },
+      swell: { at: 4, bars: 4, every: 16 }, brk: { at: 8, bars: 2, every: 16, keep: ['bass', 'theme'], after: { comp: 'drive' } }, fx: { size: 5, delay: '3/16', fb: 0.45, crunch: 0.22 }, trim: -3.5 },
     key3: { chords: 'later', lead: 'theme4', pad: 0.95, pad2: 0.8, bright: 0.65, bass: ['push'], drums: ['break2', 'stride2'], over: 'stride', fills: ['fill1', 'fill2'], comp: 'sway', counter: true, theme: 'full', fx: { size: 4.5, delay: '3/16', fb: 0.45, crunch: 0.28 }, trim: -3 },
     peak: { bpm: 160, augment: 2, chords: 'replay', pad: 1, pad2: 1, bright: 0.9, bass: ['run', 'push'], drums: ['cut1', 'cut2', 'cut3', 'cut5'], fills: ['fill2', 'fill3'], comp: 'drive', counter: true, theme: 'full', double: -12,
-      fx: { size: 4, delay: '1/4', fb: 0.4, crunch: 0.4 }, trim: -1 },
+      fx: { size: 4, delay: '1/4', fb: 0.4, crunch: 0.4 }, trim: -0.6 },
     runout: { pad: 0.8, pad2: 0.6, bright: 0.4, bass: ['pedal'], theme: null, fx: { size: 12, delay: '3/16', fb: 0.4, crunch: 0 }, trim: -8 },
   },
   // surprise: the peak replays the album, each record in its own voice with one bar of its own drums, then a hard cut

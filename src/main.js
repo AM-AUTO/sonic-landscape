@@ -19,6 +19,7 @@ import { serialize, deserialize, revealNote } from './game/progression.js';
 import { Autopilot, planChainRoute } from './game/autopilot.js';
 import { createInput } from './game/input.js';
 import { Recorder, RecordShow, compactRoute } from './game/record.js';
+import { primeWorld } from './world/terrain.js';
 import { createRenderer } from './render/renderer.js';
 import { setProfileFromWorld, warmProfile, hasProfile } from './render/panels.js';
 
@@ -103,6 +104,26 @@ function idleWarm(dt) {
   if (next != null) warmProfile(next);
 }
 
+/**
+ * On the last track, the other seven sheets are built ahead in a worker, so the closing record does not
+ * stall building them. Without workers the renderer builds them itself, as before.
+ */
+let worldWorker = null;
+const asked = new Set();
+function primeAlbum() {
+  try {
+    if (!worldWorker) {
+      worldWorker = new Worker(new URL('./game/worldworker.js', import.meta.url), { type: 'module' });
+      worldWorker.onmessage = (e) => primeWorld(LEVELS.find((l) => l.id === e.data.id), e.data.data);
+    }
+    for (const l of LEVELS.slice(0, -1)) {
+      if (asked.has(l.id)) continue;
+      asked.add(l.id);
+      worldWorker.postMessage(l.id);
+    }
+  } catch (err) { console.warn('no world worker', err); }
+}
+
 let autopilot = null;
 let recorder = null;           // the run being cut
 let show_ = null;              // the record being played back
@@ -148,6 +169,7 @@ function startLevel(index) {
   show_ = null; playbackNow = null; recordTimer = 0; ui.record = null;
   renderer.setWorld(game.world);
   setProfileFromWorld(index, game.world);
+  if (index === LEVELS.length - 1) primeAlbum();
   pendingEvents = [];
   accumulator = 0;
   ui.screen = 'play';
@@ -337,9 +359,13 @@ function openNotes() {
   ui.screen = 'notes';
 }
 
+/** Where the needle goes down: the first open track not yet finished, else the last open one. */
 function lastUnlocked() {
+  const { unlocked, completed } = game.progress;
+  const next = LEVELS.findIndex((l) => unlocked.includes(l.id) && !completed.includes(l.id));
+  if (next >= 0) return next;
   let last = 0;
-  LEVELS.forEach((l, i) => { if (game.progress.unlocked.includes(l.id)) last = i; });
+  LEVELS.forEach((l, i) => { if (unlocked.includes(l.id)) last = i; });
   return last;
 }
 

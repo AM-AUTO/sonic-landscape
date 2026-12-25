@@ -35,7 +35,12 @@ registerProcessor('v3-master', class extends AudioWorkletProcessor {
   constructor() {
     super();
     this.st = createMasterState(sampleRate);
-    this.port.onmessage = (e) => { if (e.data && e.data.monoLow) setMonoLow(this.st, e.data.monoLow); };
+    this.port.onmessage = (e) => {
+      const m = e.data || {};
+      if (m.monoLow) setMonoLow(this.st, m.monoLow);
+      if (m.width !== undefined) this.st.width = m.width;
+      if (m.govern !== undefined) this.st.govern = m.govern;
+    };
   }
   process(inputs, outputs) {
     const i = inputs[0], o = outputs[0];

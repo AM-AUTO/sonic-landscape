@@ -7,10 +7,12 @@ import { createStrings, stringsMessage, stringsProcess } from '../src/audio/v3/w
 import { createKeys, keysMessage, keysProcess, preparation } from '../src/audio/v3/worklets/keys-core.js';
 import { createAcid, acidMessage, acidProcess } from '../src/audio/v3/worklets/acid-core.js';
 import { createBreak, breakMessage, breakProcess } from '../src/audio/v3/worklets/break-core.js';
-import { createStylus, stylusMessage, stylusProcess, quantiseRate } from '../src/audio/v3/worklets/grain-core.js';
+import { createStylus, stylusMessage, stylusProcess, quantiseRate, grainSeconds, autoScatter } from '../src/audio/v3/worklets/grain-core.js';
 import { PATCHES } from '../src/audio/v3/voices/patches.js';
-import { bakeBreak, retrigPlan, KITS, HIT_KINDS } from '../src/audio/v3/voices/breaks-bake.js';
+import { bakeBreak, retrigPlan, kick, KICKS, KITS, HIT_KINDS } from '../src/audio/v3/voices/breaks-bake.js';
 import { bakeTones, bakeMaterials, MATERIAL_IDS } from '../src/audio/v3/voices/stylus-bake.js';
+import { createCloud, cloudMessage, cloudProcess, quantiseSemis } from '../src/audio/v3/worklets/cloud-core.js';
+import { mulberry32 } from '../src/core/rng.js';
 import { mtof } from '../src/audio/v3/worklets/util.js';
 import { fft } from '../tools/lib/wav.mjs';
 
@@ -225,4 +227,100 @@ test('stylus materials: every cover code has one and they differ', () => {
   const by = Object.fromEntries(c.map((x) => [x.name, x.c]));
   assert.ok(by.peat < by.wood && by.wood < by.gravel && by.water < by.ice && by.snow < by.heather, JSON.stringify(by));
   for (const m of mats) assert.ok(finite(m.data) && peak(m.data) <= 1);
+});
+
+// ------------------------------------------------------------------ cloud
+/** feed a cloud `sec` seconds of input (inp(i) or silence) with events already queued; returns [L, R] */
+function runCloud(st, sec, inp, from = 0) {
+  const n = Math.floor((sec * SR) / B) * B, L = new Float32Array(n), R = new Float32Array(n), a = new Float32Array(B);
+  for (let i = 0; i < n; i += B) {
+    if (inp) for (let k = 0; k < B; k++) a[k] = inp(from + i + k);
+    cloudProcess(st, inp ? a : null, inp ? a : null, L.subarray(i, i + B), R.subarray(i, i + B), from + i);
+  }
+  return [L, R];
+}
+const tone = (i) => 0.3 * Math.sin((2 * Math.PI * 220 * i) / SR) + 0.1 * Math.sin((2 * Math.PI * 337 * i) / SR);
+
+test('cloud: silent until played, grains replay the memory, seeded, bounded and released to silence', () => {
+  const go = (seed) => {
+    const st = createCloud(SR, { seed });
+    const [q] = runCloud(st, 2, tone);
+    assert.equal(peak(q), 0);
+    cloudMessage(st, { type: 'freeze', on: true, at: 0 });
+    cloudMessage(st, { type: 'play', p: { pos: 1, size: 0.1, density: 40, spread: 1 }, at: at(2) });
+    const [L, R] = runCloud(st, 2, null, at(2));
+    cloudMessage(st, { type: 'stop', release: 0.2, at: at(4) });
+    const [T] = runCloud(st, 1, null, at(4));
+    return { L, R, T };
+  };
+  const a = go(3), b = go(3), c = go(4);
+  assert.ok(finite(a.L) && finite(a.R) && rms(a.L, at(0.5)) > 0.03 && peak(a.L) < 1.2);
+  assert.ok(a.L.some((v, i) => Math.abs(v - a.R[i]) > 0.02), 'stereo');
+  assert.deepEqual(a.L, b.L);
+  assert.ok(a.L.some((v, i) => v !== c.L[i]), 'another seed differs');
+  assert.equal(peak(a.T, at(0.5)), 0);
+});
+
+test('cloud: pitch is quantised to the scale; an eroding loop loses pieces and ends', () => {
+  assert.equal(quantiseSemis(5.9, [0, 7]), 7);
+  assert.equal(quantiseSemis(-4, [0, 7]), -5);
+  assert.equal(quantiseSemis(13, [0, 7]), 12);
+  const st = createCloud(SR, { seed: 2 });
+  runCloud(st, 2, tone);
+  cloudMessage(st, { type: 'erode', len: 1, loss: 0.25, at: at(2) });
+  const [L] = runCloud(st, 7, null, at(2));
+  const pass = [0, 1, 2, 3, 5].map((k) => rms(L, at(k + 0.02), at(k + 0.98)));
+  assert.ok(pass[0] > 0.1 && pass[1] < pass[0] && pass[2] < pass[1] && pass[3] < pass[2], String(pass));
+  assert.equal(pass[4], 0);
+});
+
+// ------------------------------------------------------------------ kicks, the top layer, grain length
+test('kicks: four different ones, each with a click in front of its body', () => {
+  const len = new Set(), cen = [];
+  for (const type of KICKS) {
+    const k = kick(type, mulberry32(5));
+    assert.ok(finite(k) && peak(k) > 0.9 && peak(k) <= 1.0001, type);
+    len.add(k.length); cen.push(Math.round(centroid(k.subarray(0, 8192), 31200)));
+    // the first 5 ms hold far more 2..5 kHz than any later 5 ms
+    const click = (from) => {
+      let e = 0;
+      for (let f = 2200; f <= 4600; f += 200) {
+        let re = 0, im = 0;
+        for (let i = 0; i < 156; i++) { const w = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / 155), v = k[from + i] * w; re += v * Math.cos((2 * Math.PI * f * i) / 31200); im += v * Math.sin((2 * Math.PI * f * i) / 31200); }
+        e += re * re + im * im;
+      }
+      return e;
+    };
+    assert.ok(click(0) > 3 * click(1560), `${type}: no front (${click(0)} vs ${click(1560)})`);
+  }
+  assert.equal(new Set(cen).size, KICKS.length, String(cen));
+});
+
+test('breaks: the loop carries a stereo top layer above 7 kHz; kick and snare stay centred', () => {
+  const b = bakeBreak({ seed: 3, bpm: 120, kit: 'electro' });
+  assert.equal(b.topL.length, b.data.length * 2);
+  assert.ok(rms(b.topL, 0, b.loopLen * 2) > 0.005 && b.topL.some((v, i) => Math.abs(v - b.topR[i]) > 0.02));
+  const [off, n] = b.hits.snare;
+  assert.ok(rms(b.side, off, off + n) === 0, 'snare has no side signal');
+});
+
+test('stylus: grains shorten and scatter as they quicken; top opens the band above 7 kHz', () => {
+  assert.ok(Math.abs(grainSeconds(4) - 0.25) < 1e-6 && Math.abs(grainSeconds(80) - 0.015) < 1e-6);
+  assert.ok(grainSeconds(20) < grainSeconds(10) && autoScatter(4) === 0 && autoScatter(80) === 1);
+  const tones = bakeTones(SR), mats = bakeMaterials(SR);
+  const high = (top) => {
+    const st = createStylus(SR, { tones, mats });
+    stylusMessage(st, { type: 'harmony', midis: [45, 57, 61, 64, 71], at: 0 });
+    stylusMessage(st, { type: 'material', id: 1, at: 0 });
+    const o = [0, 1, 2, 3].map(() => new Float32Array(at(3) & ~127));
+    const p = { rate: 20, pos: 0.4, dir: 1, slip: 0, level: 0.8, air: 0, freeze: 0, top, scatter: -1 };
+    for (let i = 0; i < o[0].length; i += B) stylusProcess(st, o.map((x) => x.subarray(i, i + B)), i, p);
+    const g = o[2];
+    // energy of the second difference weights the top octave
+    let e = 0, t = 0;
+    for (let i = 2; i < g.length; i++) { const d = g[i] - 2 * g[i - 1] + g[i - 2]; e += d * d; t += g[i] * g[i]; }
+    assert.ok(o.every(finite) && o[2].some((v, i) => Math.abs(v - o[3][i]) > 0.01), 'stereo ground');
+    return e / t;
+  };
+  assert.ok(high(1) > 3 * high(0));
 });

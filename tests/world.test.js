@@ -6,7 +6,7 @@ import { buildWorld } from '../src/world/terrain.js';
 import { createNoise } from '../src/core/noise.js';
 import { COVER, POI_TYPES, MAP_SIZE as S } from '../src/world/codes.js';
 
-const ID_ORDER = ['corryvreckan', 'cruachan', 'lyon', 'rannoch', 'cairngorm', 'coe', 'cuillin', 'nevis'];
+const ID_ORDER = ['corryvreckan', 'cruachan', 'lyon', 'cuillin', 'rannoch', 'cairngorm', 'coe', 'nevis'];
 const worlds = new Map();
 const buildMs = new Map();
 function world(lv) {

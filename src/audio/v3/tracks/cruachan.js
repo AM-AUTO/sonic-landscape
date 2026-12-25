@@ -69,16 +69,16 @@ export default {
     // the machine is already running: kick, the figure in five, the pump; the tune arrives on the ninth bar
     wander: { pad: 0, pad2: 0, bright: 0.4, bass: ['dub'], drums: ['run', 'run2'], fills: ['fill1'], seq: 0.7, theme: 'full', stateAt: 8,
       swell: { at: 20, bars: 8, every: 32 }, brk: { at: 16, bars: 2, every: 32, keep: ['bass'], after: { comp: 'chug', drums: ['run2', 'skew'] } },
-      fx: { size: 3, delay: '3/16', fb: 0.5, crunch: 0.2 }, trim: -3.5 },
+      fx: { size: 3, delay: '3/16', fb: 0.5, crunch: 0.2 }, trim: -4 },
     // the kick stops: a hall inside the mountain, choir and organ, the tune in full
     key1: { lead: 'theme2', pad: 1, pad2: 0.7, bright: 0.3, bass: ['deep'], drums: ['hall'], fills: ['hall'], seq: 0.3, theme: 'full', counter: true,
-      fx: { size: 9, delay: '3/8', fb: 0.62, crunch: 0.1 }, trim: -7 },
+      fx: { size: 9, delay: '3/8', fb: 0.62, crunch: 0.1 }, trim: -8 },
     // the dub beat: a square wave has the tune now
     key2: { lead: 'theme3', pad: 0.6, bright: 0.55, bass: ['dub', 'pumped'], drums: ['skew', 'skew2'], fills: ['fill1', 'fill2'], seq: 0.8, comp: 'chug', theme: 'full',
-      fx: { size: 3.5, delay: '3/16', fb: 0.5, crunch: 0.3 }, trim: -3 },
+      fx: { size: 3.5, delay: '3/16', fb: 0.5, crunch: 0.3 }, trim: -3.5 },
     peak: { pad: 0.9, pad2: 0.6, bright: 0.85, bass: ['pumped', 'dub'], drums: ['drive', 'skew', 'drive', 'skew2'], fills: ['fill1', 'fill2', 'fill3'], seq: 1, comp: 'chug', counter: true, theme: 'full', double: -12,
-      swell: { at: 14, bars: 6, every: 24 }, fx: { size: 5, delay: '3/16', fb: 0.55, crunch: 0.35 }, trim: -1.2 },
-    runout: { pad: 0.7, lead: 'theme2', bright: 0.3, bass: ['deep'], drums: ['hall'], seq: 0.4, theme: 'fragment', fx: { size: 8, delay: '3/16', fb: 0.6, crunch: 0.1 }, trim: -8 },
+      swell: { at: 14, bars: 6, every: 24 }, fx: { size: 5, delay: '3/16', fb: 0.55, crunch: 0.35 }, trim: -0.3 },
+    runout: { pad: 0.7, lead: 'theme2', bright: 0.3, bass: ['deep'], drums: ['hall'], seq: 0.4, theme: 'fragment', fx: { size: 8, delay: '3/16', fb: 0.6, crunch: 0.1 }, trim: -9 },
   },
   // surprise: at the peak the kick goes and the figure carries it; it comes back three sixteenths late, stays wrong
   // for eight bars, then snaps back

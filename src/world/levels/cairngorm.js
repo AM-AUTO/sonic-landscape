@@ -93,12 +93,12 @@ function trail(T, pts, avoid = []) {
 
 export default {
   id: 'cairngorm',
-  index: 4,
+  index: 5,
   name: 'Cairngorm Plateau',
   gaelic: 'Am Monadh Ruadh',
   gridLetters: 'NJ',
   gridOrigin: [96, 98],
-  subtitle: 'V. The Heich Grund',
+  subtitle: 'VI. The Heich Grund',
   seed: 4404,
   designVersion: 2,
   contourInterval: 20,

@@ -788,7 +788,7 @@ export class Sequencer {
   partCameo(info) {
     const other = this.album && this.album[info.chord.cameo];
     if (!other || other.id === this.track.id) return;
-    const b = this.chordPos, replay = info.chordBars >= 2;
+    const b = this.chordPos, replay = !!info.chord.replay;
     const P = other.parts.theme;
     if (b < 2) this.playPhraseBar(info, melody([other.theme.call[0], other.theme.call[1]]), b, { part: P, vel: Math.min(1, P.vel * (replay ? 1.1 : 0.85)), role: 'ghost', opts: { bright: 0.6 } });
     if (replay) {

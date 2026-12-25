@@ -16,12 +16,12 @@ const glenPath = [[192, 4], [204, 40], [222, 90], [236, 138], [244, 188], [248, 
 
 export default {
   id: 'cuillin',
-  index: 6,
+  index: 3,
   name: 'The Cuillin',
   gaelic: 'An Cuilthionn',
   gridLetters: 'NG',
   gridOrigin: [40, 31],
-  subtitle: 'VII. The Black Rig',
+  subtitle: 'IV. The Black Rig',
   seed: 6616,
   designVersion: 2,
   contourInterval: 20,
@@ -133,7 +133,7 @@ export default {
   },
 
   // magnetic gabbro on the black ridge bends the heading (rad/s at the centre)
-  physics: { magnet: [{ x: 100, y: 164, r: 28, strength: 0.9 }, { x: 72, y: 230, r: 22, strength: -0.9 }, { x: 140, y: 120, r: 18, strength: 0.8 }] },
+  physics: { magnet: [{ x: 100, y: 164, r: 28, strength: 0.7 }, { x: 72, y: 230, r: 22, strength: -0.7 }, { x: 140, y: 120, r: 18, strength: 0.6 }] },
 
   spawn: { x: 192, y: 4 },
   pois: [
@@ -173,7 +173,7 @@ export default {
   },
 
   fieldNotes: [
-    "On Brìghde's day the auld wife gangs oot for firewid. A bricht day, an winter's lang yet.",
+    "A bricht hairst day, an the auld wife's oot gaitherin firewid. She means winter tae be lang.",
     'Stot aff the gabbro. Dunt her cairn. Syne skite ower Coruisk afore it fades.',
     "The black rock pu's ye sideweys. The compass winna settle.",
     'Black rig tae the wast, reid hills tae the east, an the glen atween.',

@@ -78,16 +78,16 @@ export default {
     // glass piano states the tune at once over a quiet tide; the break is a long way off
     wander: { pad: 0.8, pad2: 0.5, bright: 0.2, bass: ['pedal'], drums: ['tide', 'tide2'], fills: ['tide2'], theme: 'full', swell: { at: 20, bars: 4, every: 32 },
       brk: { at: 28, bars: 4, every: 32, keep: ['theme'], after: { seq: 0.5, drums: ['tide', 'lurch2'] } },
-      fx: { size: 10, delay: '3/16', fb: 0.55, crunch: 0.14, damp: 2600, tone: 1900 }, trim: -7 },
+      fx: { size: 10, delay: '3/16', fb: 0.55, crunch: 0.14, damp: 2600, tone: 1900 }, trim: -9 },
     // the organ takes it, the break arrives and lurches, the answer falls onto the bridge
     key1: { chords: ['main', 'bridge'], lead: 'theme2', pad: 0.6, pad2: 0.6, bright: 0.35, bass: ['walk', 'pedal'], drums: ['lurch1', 'lurch2'], fills: ['fill1'], comp: 'off', theme: 'full',
-      brk: { at: 12, bars: 2, every: 24, keep: ['bass'], after: { comp: 'sway', drums: ['lurch2', 'lurch3'] } },
-      fx: { size: 7, delay: '3/16', fb: 0.48, crunch: 0.22, damp: 3400, tone: 2400 }, trim: -3.5 },
+      swell: { at: 8, bars: 4, every: 24 }, brk: { at: 12, bars: 2, every: 24, keep: ['bass'], after: { comp: 'sway', drums: ['lurch2', 'lurch3'] } },
+      fx: { size: 7, delay: '3/16', fb: 0.48, crunch: 0.22, damp: 3400, tone: 2400 }, trim: -4.5 },
     // strings carry it, high and slow, over the chopped break
     key2: { chords: ['bridge', 'main'], lead: 'theme3', pad2: 0.8, bright: 0.45, bass: ['walk', 'push'], drums: ['lurch3', 'lurch4'], fills: ['fill1', 'fill2'], comp: 'sway', counter: true, theme: 'full',
       fx: { size: 7, delay: '3/16', fb: 0.45, crunch: 0.25, damp: 3800, tone: 2600 }, trim: -3 },
     peak: { pad: 1, pad2: 0.8, bright: 0.75, bass: ['push', 'walk'], drums: ['lurch1', 'lurch3', 'lurch4', 'lurch2'], fills: ['fill2', 'fill3', 'fill1'], comp: 'sway', counter: true, theme: 'full', double: -12,
-      swell: { at: 4, bars: 4, every: 16 }, fx: { size: 8, delay: '3/16', fb: 0.5, crunch: 0.32, damp: 4500, tone: 2800 }, trim: -1.2 },
+      swell: { at: 4, bars: 4, every: 16 }, fx: { size: 8, delay: '3/16', fb: 0.5, crunch: 0.32, damp: 4500, tone: 2800 }, trim: -0.3 },
     runout: { pad: 0.7, pad2: 0.5, lead: 'theme2', bright: 0.3, bass: ['pedal'], drums: ['tide'], theme: 'fragment', fx: { size: 12, delay: '3/16', fb: 0.6, crunch: 0.12, damp: 2400, tone: 1600 }, trim: -8 },
   },
   // surprise: at the peak the break comes in half a bar out while the tune and bass hold; it only lines up in the run-out

@@ -21,6 +21,11 @@ export function normalizeProgress(p, levels) {
   p = p || {};
   for (const k of ['unlocked', 'completed', 'fragments', 'notes']) if (!Array.isArray(p[k])) p[k] = [];
   if (levels && levels.length && !p.unlocked.includes(levels[0].id)) p.unlocked.unshift(levels[0].id);
+  // whatever follows a finished track in today's running order is open (old saves knew another order)
+  if (levels) levels.forEach((l, i) => {
+    const next = levels[i + 1];
+    if (next && p.completed.includes(l.id) && !p.unlocked.includes(next.id)) p.unlocked.push(next.id);
+  });
   if (p.knowledge !== undefined) {
     const k = cleanKnowledge(p.knowledge, levels);
     if (Object.keys(k).length) p.knowledge = k; else delete p.knowledge;
