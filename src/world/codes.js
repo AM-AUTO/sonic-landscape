@@ -75,3 +75,6 @@ export function dayPhase(tod, season) {
   const [a, b, c] = phaseBounds(season);
   return p < a ? 'dawn' : p < b ? 'day' : p < c ? 'dusk' : 'night';
 }
+
+/** Each sheet's tempo (its record's; tests hold the two together). The sim times the gate's opening by it. */
+export const LEVEL_BPM = Object.freeze({ corryvreckan: 80, cruachan: 120, lyon: 60, cuillin: 120, rannoch: 90, cairngorm: 60, coe: 160, nevis: 80 });

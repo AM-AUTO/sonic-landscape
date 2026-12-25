@@ -6,11 +6,12 @@
  *     autopilot walk the gate chain, and assert that the level completes, no console errors,
  *     no NaN in player state, artefacts fired, and the frame budget holds. Screenshots
  *     are taken along the way.
- *  2. Menu flow with audio on: title → tracklist → play (no screens in between), walk with the keyboard, check the
- *     AudioContext is running and the master analyser carries signal.
+ *  2. Menu flow with audio on: title → tracklist → play; sound is heard on level entry, there are no audio errors, and
+ *     the output is silent on the pause screen, at volume 0, with the tab hidden; ?mute=1 makes no AudioContext.
+ *     The tool listens with its own AnalyserNode on the engine's last node.
  *  3. Real-time performance with live audio (full run, or --perf).
  *
- * Usage: node tools/verify-play.mjs [--level id|index] [--speed 6] [--out out/play] [--no-audio] [--menu-only] [--perf]
+ * Usage: node tools/verify-play.mjs [--level id|index] [--speed 6] [--out out/play] [--no-audio] [--menu-only] [--perf] [--perf-seconds 60]
  */
 import { createRequire } from 'node:module';
 import { execSync } from 'node:child_process';
@@ -103,53 +104,109 @@ for (const i of indices) {
   await page.close();
 }
 
-// --- menu flow with audio
+// --- menu flow with audio: sound on level entry, no audio errors, silence when paused, hidden, turned down or muted
+const SILENT_DB = -70;
+/** the finished output: our own analyser after the engine's last node (engine.out is only the ducked bed, not the whole mix) */
+const tapOutput = (page) => page.evaluate(() => {
+  const a = window.__contours.audio, an = a.ctx.createAnalyser();
+  an.fftSize = 2048;
+  a.engine.masterNodes.finalGain.connect(an);
+  window.__tap = an;
+});
+/** peak level (dBFS) over `ms` of wall time */
+const level = (page, ms) => page.evaluate(async (ms) => {
+  const an = window.__tap, buf = new Float32Array(an.fftSize), t0 = performance.now();
+  let peak = 0;
+  while (performance.now() - t0 < ms) {
+    an.getFloatTimeDomainData(buf);
+    for (const v of buf) peak = Math.max(peak, Math.abs(v));
+    await new Promise((r) => setTimeout(r, 30));
+  }
+  return +(20 * Math.log10(Math.max(1e-7, peak))).toFixed(1);
+}, ms);
+
 let audioCheck = null;
 if (doAudio && only == null) {
-  const page = await browser.newPage({ viewport: { width: 1152, height: 648 } });
-  const errors = [];
-  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-  page.on('pageerror', (e) => errors.push(String(e)));
-  const screen = () => page.evaluate(() => window.__contours.ui.screen);
-  const screens = [];
-  await page.goto(`${base}/index.html?fresh=1`);
-  await page.waitForTimeout(800);
-  screens.push(await screen());
+  const open = async (query) => {
+    const page = await browser.newPage({ viewport: { width: 1152, height: 648 } });
+    const errors = [];
+    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    page.on('pageerror', (e) => errors.push(String(e)));
+    await page.addInitScript(() => {               // count the AudioContexts the game makes
+      window.__contexts = 0;
+      const AC = window.AudioContext;
+      window.AudioContext = class extends AC { constructor(o) { super(o); window.__contexts++; } };
+    });
+    await page.goto(`${base}/index.html?${query}`);
+    await page.waitForFunction(() => window.__contours, null, { timeout: 15000 });
+    await page.waitForTimeout(800);
+    return { page, errors };
+  };
+  const failures = [], screens = [], db = {};
+  const need = (ok, what) => { if (!ok) failures.push(what); };
+  const enter = async (page) => {
+    const screen = () => page.evaluate(() => window.__contours.ui.screen);
+    screens.push(await screen());
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(500);
+    screens.push(await screen());
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => window.__contours.ui.screen === 'play', null, { timeout: 45000 });
+    screens.push(await screen());
+  };
+
+  const { page, errors } = await open('fresh=1');
   await page.screenshot({ path: path.join(outDir, 'menu-title.png') });
-  await page.keyboard.press('Enter');
-  await page.waitForTimeout(500);
-  screens.push(await screen());
-  await page.screenshot({ path: path.join(outDir, 'menu-select.png') });
-  await page.keyboard.press('Enter');
-  await page.waitForTimeout(1500);
-  screens.push(await screen());
-  // walk around with the keyboard
-  const walk = async (key, ms) => { await page.keyboard.down(key); await page.waitForTimeout(ms); await page.keyboard.up(key); };
-  await walk('ArrowUp', 2500); await walk('ArrowRight', 2500);
-  await page.keyboard.down('Shift'); await walk('ArrowDown', 2500); await page.keyboard.up('Shift');
-  await walk('ArrowLeft', 2000);
-  await page.waitForTimeout(2000);
-  audioCheck = await page.evaluate(async () => {
-    const c = window.__contours;
-    if (c.audioReady) await c.audioReady;
-    const a = c.audio;
-    if (!a) return { ok: false, reason: 'no audio' };
-    const an = a.engine.analyser;
-    const buf = new Float32Array(an.fftSize);
-    let peak = 0;
-    for (let k = 0; k < 10; k++) {
-      an.getFloatTimeDomainData(buf);
-      for (const v of buf) peak = Math.max(peak, Math.abs(v));
-      await new Promise((r) => setTimeout(r, 100));
-    }
-    return { ok: a.ctx.state === 'running' && peak > 0.001, state: a.ctx.state, peak };
-  });
+  await enter(page);
+  await page.waitForFunction(() => window.__contours.audio, null, { timeout: 30000 });
+  await tapOutput(page);
+  await page.keyboard.down('ArrowUp');
+  db.entry = await level(page, 4000);
+  await page.keyboard.up('ArrowUp');
+  need(db.entry > -50, `nothing heard on level entry (${db.entry} dBFS)`);
   await page.screenshot({ path: path.join(outDir, 'menu-play.png') });
-  audioCheck.errors = errors.slice(0, 5);
-  audioCheck.screens = screens;
-  if (screens.join('>') !== 'title>select>play') audioCheck.ok = false;
-  if (!audioCheck.ok || errors.length) failed = true;
+
+  await page.keyboard.press('Escape');                                  // the pause screen
+  await page.waitForTimeout(6000);                                      // let tails ring out
+  need(await page.evaluate(() => window.__contours.ui.screen === 'pause'), 'Escape did not pause');
+  db.paused = await level(page, 3000);
+  need(db.paused < SILENT_DB, `not silent on the pause screen (${db.paused} dBFS after 6 s)`);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(500);
+  db.resumed = await level(page, 3000);
+  need(db.resumed > -50, `nothing heard after resume (${db.resumed} dBFS)`);
+
+  const hide = (hidden) => page.evaluate((h) => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => h }); document.dispatchEvent(new Event('visibilitychange')); }, hidden);
+  await hide(true);
+  await page.waitForTimeout(500);
+  const hiddenState = await page.evaluate(() => window.__contours.audio.ctx.state);
+  need(hiddenState === 'suspended', `audio context ${hiddenState} with the tab hidden`);
+  await hide(false);
+  await page.waitForTimeout(500);
+  db.shown = await level(page, 3000);
+  need(db.shown > -50, `nothing heard when the tab is shown again (${db.shown} dBFS)`);
+
+  await page.evaluate(() => window.__contours.audio.setMasterVolume(0));
+  await page.waitForTimeout(1000);
+  db.volume0 = await level(page, 1500);
+  need(db.volume0 < SILENT_DB, `not silent at master volume 0 (${db.volume0} dBFS)`);
+
+  const audioErrors = await page.evaluate(() => (window.__contours.audio.errors || []).slice(0, 5));
+  need(!audioErrors.length, 'audio errors: ' + audioErrors.join(' | ').slice(0, 200));
+  need(!errors.length, 'console errors: ' + errors.join(' | ').slice(0, 200));
   await page.close();
+
+  const m = await open('fresh=1&mute=1');                               // muted: the game must not make any audio at all
+  await enter(m.page);
+  await m.page.waitForTimeout(1500);
+  const contexts = await m.page.evaluate(() => window.__contexts);
+  need(contexts === 0, `?mute=1 still made ${contexts} AudioContext(s)`);
+  need(!m.errors.length, 'console errors with ?mute=1: ' + m.errors.join(' | ').slice(0, 200));
+  await m.page.close();
+
+  need(screens.join('>') === 'title>select>play>title>select>play', 'screens ' + screens.join('>'));
+  audioCheck = { ok: !failures.length, peakDbfs: db, failures };
+  if (failures.length) failed = true;
 }
 
 
@@ -173,8 +230,8 @@ if (doAudio && (only == null || args.includes('--perf'))) {
     a.update = (s) => {
       const t0 = performance.now(); const r = orig(s); const du = performance.now() - t0; c.__upd.push(du);
       if (du > 12) {                       // what was going on in an update that took longer than a frame's share
-        const sc = a.score, ev = (s.events || []).map((e) => e.type).filter((x) => x !== 'step' && x !== 'cover');
-        c.__slow.push({ at: Math.round(t0), t: +s.t.toFixed(1), ms: +du.toFixed(1), ev: ev.join('+'), sec: sc.cond.section, art: sc.art.pieces.filter((p) => !p.ended).map((p) => p.type + '@' + (sc.now - p.t0).toFixed(1)).join(','), lvl: sc.levelId });
+        const ins = a.inspect(), ev = (s.events || []).map((e) => e.type).filter((x) => x !== 'step' && x !== 'cover');
+        c.__slow.push({ at: Math.round(t0), t: +s.t.toFixed(1), ms: +du.toFixed(1), ev: ev.join('+'), sec: ins.section, bar: ins.bar, lvl: ins.track });
       }
       return r;
     };
@@ -183,7 +240,7 @@ if (doAudio && (only == null || args.includes('--perf'))) {
     const tick = () => { const n = performance.now(); c.__frames.push(n - last); if (n - last > 40 && c.__frames.length > 30) c.__long.push({ at: Math.round(n), dt: Math.round(n - last) }); last = n; requestAnimationFrame(tick); };
     requestAnimationFrame(tick);
   });
-  await page.waitForTimeout(60000);
+  await page.waitForTimeout(1000 * parseFloat(arg('--perf-seconds', '60')));
   perf = await page.evaluate(() => {
     const c = window.__contours;
     const q = (arr, p) => { const s = arr.slice().sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p * s.length))] || 0; };

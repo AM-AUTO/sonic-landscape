@@ -19,14 +19,14 @@ const fin = (v, d) => (Number.isFinite(v) ? v : d);
 
 /** per-track balance: channel gain multipliers (measured from renders), tape bed levels */
 export const MIX = Object.freeze({
-  corryvreckan: { level: 1, gains: { lead: 1.4 }, duck: 0.3, tape: { hiss: 0.3, crackle: 0.32, wow: 0.55 } },
-  cruachan:     { level: 0.84, gains: { comp: 1.7, drums: 1, bass: 1.15, lead: 1.1 }, duck: 0.26, tape: { hiss: 0.08, crackle: 0.04, wow: 0.05 } },
+  corryvreckan: { level: 1, open: -1.5, gains: { lead: 1.4 }, duck: 0.3, tape: { hiss: 0.3, crackle: 0.32, wow: 0.55 } },
+  cruachan:     { level: 0.84, open: 1.5, gains: { comp: 1.7, drums: 1, bass: 1.15, lead: 1.1 }, duck: 0.26, tape: { hiss: 0.08, crackle: 0.04, wow: 0.05 } },
   lyon:         { level: 1, tape: { hiss: 0.16, crackle: 0.12, wow: 0.2 } },
   rannoch:      { level: 1, gains: { comp: 1.4, bass: 1.05 }, tape: { hiss: 0.14, crackle: 0.22, wow: 0.18 } },
-  cairngorm:    { level: 1, gains: { lead: 1.2, pad: 0.7 }, leadBright: 0.35, tape: { hiss: 0.2, crackle: 0, wow: 0.1 } },
-  coe:          { level: 1, gains: { bass: 1.3 }, bright: 0.1, tape: { hiss: 0.08, crackle: 0.16, wow: 0.08 } },
-  cuillin:      { level: 0.84, gains: { lead: 1.9, drums: 0.85, bass: 1.05, comp: 1.3 }, bright: 0.25, tape: { hiss: 0.05, crackle: 0.03, wow: 0.04 } },
-  nevis:        { level: 0.89, tape: { hiss: 0.24, crackle: 0.3, wow: 0.35 } },
+  cairngorm:    { level: 1.15, gains: { lead: 1.2, pad: 0.7 }, leadBright: 0.35, tape: { hiss: 0.2, crackle: 0, wow: 0.1 } },
+  coe:          { level: 1, open: 1, gains: { bass: 1.3 }, bright: 0.1, tape: { hiss: 0.08, crackle: 0.16, wow: 0.08 } },
+  cuillin:      { level: 0.84, open: -2, gains: { lead: 1.9, drums: 0.85, bass: 1.05, comp: 1.3 }, bright: 0.25, tape: { hiss: 0.05, crackle: 0.03, wow: 0.04 } },
+  nevis:        { level: 0.89, open: 0.5, tape: { hiss: 0.24, crackle: 0.3, wow: 0.35 } },
 });
 
 /** every drum kit (and tempo) a track can reach for, so it can be baked before the needle drops */
@@ -215,9 +215,7 @@ export class Score {
     this.rig.fmCC('lead', { crunch: crunch * 0.6, bright: Math.min(1, 0.35 + lift + 0.35 * (S.bright || 0.4)) }, t);
     this.rig.fmCC('bass', { crunch: crunch * 0.7 }, t);
     if (name === 'peak') {
-      const kit = this.track.kit ? this.rig.kit(this.seq.track.drillKit ? 'drill' : this.track.kit, bpm) : null;
-      this.rig.hit(kit, 'crash', t, 0.85);
-      this.rig.sub(t, fold(this.seq.track.chords.main[0].bass, 31, 43), 1.6, 0.6);
+      this.seq.arrive(t, this.seq.track.chords.main[0], true);
     }
   }
 
@@ -235,7 +233,7 @@ export class Score {
   onChord(chord, t) {
     const s = this.rig.stylus;
     if (!s || this.lifted) return;
-    const midis = [fold(chord.bass, 40, 52), ...chord.pad.slice(1).map((m) => fold(m, 52, 76))];
+    const midis = [fold(chord.bass, 40, 52), ...chord.pad.slice(1).map((m) => fold(m, 64, 83))];   // the stone's resonances keep above the low middle
     this.rig.safe(() => s.setHarmony(midis, t, 0.09));
   }
 
@@ -265,6 +263,8 @@ export class Score {
     const form = fin(state.form, this.woken.size);
     for (let i = 0; i < chain.length && this.woken.size < form; i++) this.woken.add(chain[i]);
     for (const ev of state.events || []) this.event(ev, state, now, chain);
+    seq.chainLen = chain.length;
+    if (state.gate && state.gate.phase === 'opening' && !this.gateOpen && !this.complete) this.opening(state, now);
     if (state.gateOpen && !this.gateOpen) this.openGate(now);
     if (state.levelComplete && !this.complete) this.finish(now);
     seq.woken = this.woken;
@@ -273,6 +273,9 @@ export class Score {
     seq.bend = this.magnet(state);
 
     this.pieces.near = playback ? null : this.nearest(state);
+    // the record: it plays over the peak, and its end is where the run-out may begin
+    if (playback) seq.recording = true;
+    else if (seq.recording) { seq.recording = false; seq.recordDone = true; }
     if (playback) {
       const s = playback.sample;
       this.energy = clamp((fin(s.speed, 0) - 1) / 8, 0, 1);
@@ -313,6 +316,13 @@ export class Score {
         break;
       }
       case 'gate-open': if (!this.gateOpen) this.openGate(now); break;
+      case 'gate-early': {
+        // a stone thrown back off the shut gate: the floor answers on the common tone
+        const hard = clamp(fin(ev.speed, 3) / 8, 0.2, 1);
+        this.rig.sub(t, 33, 0.7, 0.35 + 0.4 * hard);
+        this.rig.note('layer', { voice: 'fm', patch: 'clank' }, 57, t, 0.3, 0.3 + 0.4 * hard);
+        break;
+      }
       case 'level-complete': if (!this.complete) this.finish(now); break;
       case 'bothy-near': case 'bothy-guide': {
         const n = this.notes.call;
@@ -400,26 +410,50 @@ export class Score {
     this.log({ t, kind: 'land', impact, onBeat: !!ev.onBeat });
   }
 
+  /** the gate has started to open: lay the bar lines so that its opening falls on a downbeat */
+  opening(state, now) {
+    const g = state.gate, seq = this.seq;
+    let left = g.opensAt - state.t;
+    if (!(left >= 0 && left < 45)) left = (1 - clamp(fin(g.p, 0), 0, 1)) * fin(g.seconds, 16);
+    const openT = now + left;
+    if (seq.openT === null) {
+      seq.openT = openT; seq.align(openT);
+      this.log({ t: now, kind: 'opening', seconds: left });
+    } else if (Math.abs(openT - seq.openT) > 0.12) {     // the game was held up: follow it
+      seq.openT = openT;
+      if (openT - seq.tNext > seq.barDur * 0.5) seq.align(openT);
+    }
+  }
+
   openGate(now) {
+    const seq = this.seq;
     this.gateOpen = true;
-    const c = this.seq.chord || this.track.chords.main[0];
-    const t = this.seq.nextGrid(now + 0.01, 1);
-    this.rig.hit(this.kit(), 'crash', t, 0.7);
-    this.rig.chord('piece', { voice: 'fm', patch: 'stab' }, c.stab, t, this.seq.sd * 8, 0.45);
-    this.rig.riser(t, this.seq.barDur * 2, { f0: 300, f1: 5000, gain: 0.14, ch: 'tex' });
-    this.log({ t, kind: 'gate-open' });
+    // the peak starts on a downbeat: the one already laid for this moment, or one made now
+    if (seq.section !== 'peak' && (seq.openT === null || seq.openT - now > 0.2)) { seq.openT = now + 0.05; seq.align(seq.openT); }
+    this.log({ t: now, kind: 'gate-open' });
+  }
+
+  /**
+   * How long the record should play, asked as it starts: at least 14 s, long enough that eight bars of peak have been
+   * heard in all, at most 28 s, in whole bars.
+   */
+  recordSeconds() {
+    const seq = this.seq;
+    if (!seq || seq.final) return 14;
+    const bar = 240 / seq.bpm;
+    const bars = Math.min(Math.floor(28 / bar + 1e-6), Math.max(Math.ceil(14 / bar - 1e-6), 8 - seq.peakBars));
+    return bars * bar;
   }
 
   finish(now) {
     this.complete = true;
-    // the cadence: the tonic with A on top, on the next beat
+    this.seq.completeT = now;
+    // across the line: a blow and the common tone, over a peak that carries on
     const t = this.seq.nextGrid(now + 0.01, 4);
-    const first = this.track.chords.main[0];
-    const P = this.track.parts;
     if (!this.seq.final) {
-      this.rig.chord('piece', { voice: 'strings' }, [...first.pad.slice(0, 4), 69], t, this.seq.barDur * 2, 0.5, { attack: 0.04, bright: 0.7 });
-      this.rig.note('piece', P.theme.voice === 'acid' || P.theme.voice === 'strings' ? { voice: 'fm', patch: 'brass' } : P.theme, 69, t, this.seq.barDur, 0.55);
+      const first = this.track.chords.main[0];
       this.rig.sub(t, fold(first.bass, 31, 43), 1.5, 0.55);
+      this.rig.note('piece', { voice: 'fm', patch: 'brass' }, 69, t, this.seq.barDur, 0.45);
       this.rig.hit(this.kit(), 'crash', t, 0.6);
     }
     this.log({ t, kind: 'level-complete' });
@@ -455,19 +489,33 @@ export class Score {
     const solo = seq.bothy;
     // a written breakdown drops well under the music around it
     const inBrk = !!(seq.grain && now >= seq.grain.from && now < seq.grain.to);
-    const trim = db(fin(S.trim, 0) - (strip ? 3 : 0) - (inBrk ? 4 : 0)) * mix.level;
+    // the last record replays the album at full strength, whatever the run-out around it is doing
+    const onSheets = seq.final && seq.holding;
+    const trim = db(fin(onSheets ? track.sections.peak.trim : S.trim, 0) - (strip ? 3 : 0) - (inBrk ? 4 : 0)) * mix.level;
     const t = now + 0.01;
-    const lv = (name, mul, tc) => rig.level(name, CHANNELS[name].gain * mul * ((mix.gains && mix.gains[name]) || 1), t, tc);
+    // the run at the gate is held well under what it opens onto (every channel, the stone too), rising as it goes;
+    // on the downbeat everything comes back at once
+    const opening = seq.section === 'opening';
+    const all = opening ? db(-3 + 1.5 * clamp(seq.rise || 0, 0, 1) + (mix.open || 0)) : 1;
+    if (this.wasOpening && !opening) this.fastUntil = now + 0.6;
+    this.wasOpening = opening;
+    const fast = now < (this.fastUntil || 0);
+    const lv = (name, mul, tc) => rig.level(name, CHANNELS[name].gain * mul * all * ((mix.gains && mix.gains[name]) || 1), t, fast ? 0.025 : tc);
 
+    // on the record the band makes room: the journey's marks and the stylus come through in front of it
+    const rec = seq.recording && !seq.final ? 1 : 0;
+    const carve = (k) => (rec ? k : 1);
+    lv('whistle', trim * carve(0.75) * (solo ? 0.2 : strip ? 0.7 : 1), 0.3);
+    rig.hum(state.gate && state.gate.phase !== 'open' ? fin(state.gate.hum, 0) : 0, t);
     lv('drums', trim * (air ? 0.3 : 1) * (solo ? 0 : strip ? 0.22 : 1), air || solo ? 0.05 : strip ? 0.3 : 0.12);
     lv('bass', trim * (air ? 0.6 : 1) * (solo || strip ? 0 : 1), strip ? 0.8 : solo ? 0.15 : 0.1);
-    lv('pad', trim * (1 - 0.2 * s) * (strip ? 0.6 : 1) * (solo ? 0.35 : 1), 0.4);
+    lv('pad', trim * carve(0.65) * (1 - 0.2 * s) * (strip ? 0.6 : 1) * (solo ? 0.35 : 1), 0.4);
     lv('tex', trim, 0.3);
-    lv('lead', trim * (solo ? 1.15 : strip ? 0.7 : 1), 0.2);
-    lv('comp', trim * (solo || strip ? 0 : 1), strip ? 0.6 : 0.15);
+    lv('lead', trim * carve(0.85) * (solo ? 1.15 : strip ? 0.7 : 1), 0.2);
+    lv('comp', trim * carve(0.6) * (solo || strip ? 0 : 1), strip ? 0.6 : 0.15);
     lv('acid', trim * (solo || strip ? 0 : 1) * (air ? 0.6 : 1), strip ? 0.6 : 0.1);
     lv('kitp', strip ? 0 : Math.max(0.75, trim), 0.2);   // the small events stay up front, even while wandering
-    lv('piece', mix.level, 0.3);
+    lv('piece', mix.level * (rec ? 1.4 : 1), 0.3);
     lv('piece2', mix.level, 0.3);
     // the stylus sits under the music and comes to the front as the stone gets going
     // the stone is not part of the arrangement: it follows the section level only gently
@@ -476,7 +524,7 @@ export class Score {
     const front = p.racing ? 1.5 : (0.38 + 0.4 * s * s + 0.18 * s) * (solo ? 0.15 : 1) * (strip ? 0.45 : 1) * Math.pow(trim, 0.65) * (grain >= 0 ? 1.9 : 1);
     lv('harm', front, 0.15);
     lv('ground', front, 0.15);
-    lv('drone', trim * (strip ? 0.6 : 1) * (solo ? 0.35 : 1), 0.4);
+    lv('drone', trim * carve(0.7) * (strip ? 0.6 : 1) * (solo ? 0.35 : 1), 0.4);
     lv('grain', Math.max(0.6, Math.pow(trim, 0.5)) * mix.level, 0.3);
     this.grains(grain, t);
 

@@ -86,7 +86,7 @@ export default {
     // strings carry it, high and slow, over the chopped break
     key2: { chords: ['bridge', 'main'], lead: 'theme3', pad2: 0.8, bright: 0.45, bass: ['walk', 'push'], drums: ['lurch3', 'lurch4'], fills: ['fill1', 'fill2'], comp: 'sway', counter: true, theme: 'full',
       fx: { size: 7, delay: '3/16', fb: 0.45, crunch: 0.25, damp: 3800, tone: 2600 }, trim: -3 },
-    peak: { pad: 1, pad2: 0.8, bright: 0.75, bass: ['push', 'walk'], drums: ['lurch1', 'lurch3', 'lurch4', 'lurch2'], fills: ['fill2', 'fill3', 'fill1'], comp: 'sway', counter: true, theme: 'full', double: -12,
+    peak: { pad: 1, pad2: 0.8, bright: 0.75, bass: ['push', 'walk'], drums: ['lurch1', 'lurch3', 'lurch4', 'lurch2'], fills: ['fill2', 'fill3', 'fill1'], comp: 'sway', counter: true, theme: 'full', double: 12,
       swell: { at: 4, bars: 4, every: 16 }, fx: { size: 8, delay: '3/16', fb: 0.5, crunch: 0.32, damp: 4500, tone: 2800 }, trim: -0.3 },
     runout: { pad: 0.7, pad2: 0.5, lead: 'theme2', bright: 0.3, bass: ['pedal'], drums: ['tide'], theme: 'fragment', fx: { size: 12, delay: '3/16', fb: 0.6, crunch: 0.12, damp: 2400, tone: 1600 }, trim: -8 },
   },

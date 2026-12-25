@@ -2,7 +2,7 @@
  * Game simulation. Pure JS, no DOM. Fixed-step: call step(input, 1/60).
  * See docs/CONTRACTS.md section 2 and docs/CONTRACTS-V3.md for GameState / Event shapes; deviations are noted inline.
  */
-import { COVER, GRID_CELLS, DAY_SECONDS, RESONANCE_SECONDS, dayPhase, seasonOf, startTimeOf } from '../world/codes.js';
+import { COVER, GRID_CELLS, DAY_SECONDS, RESONANCE_SECONDS, LEVEL_BPM, dayPhase, seasonOf, startTimeOf } from '../world/codes.js';
 import { createPlayer, stepPlayer, settlePlayer, popStone, MAX_SPEED } from './player.js';
 import { Ground } from './features.js';
 import { PoiSystem, centre, gestureOf, solidsOf, ORBIT_FLING } from './pois.js';
@@ -28,10 +28,31 @@ export const BOTHY_NEAR_RADIUS = 14;
 export const GATE_NEAR_RADIUS = 10;
 export const GATE_REARM_DIST = 20;
 export const GATE_REARM_SECONDS = 30;
+export const OPENING_MIN_SECONDS = 14;
+export const OPENING_MAX_SECONDS = 20;
+export const GATE_CUSHION = 4.5;     // cells: how far the waking gate's hum holds the stone off
+const CUSHION_PUSH = 120;            // cells/s² outward at the gate itself, falling to nothing at the rim
+const CUSHION_DAMP = 7;              // 1/s: how fast an inward run is soaked up
+const CUSHION_BOUNCE = 3.5;          // cells/s: the most it throws a stone back at
+const CUSHION_SWIRL = 7;             // cells/s²: the hum carries the stone round rather than stopping it
+const GATE_DRAW = 16;                // cells/s²: once open, a stone close by is drawn through
 const NEAREST_EVERY = 10;            // steps between nearest-per-chain-type recomputes
 const ZERO_INPUT = Object.freeze({ x: 0, y: 0, hop: false, grip: false, beat: null });
 
 const mod = (n, m) => ((n % m) + m) % m;
+
+/**
+ * How long the gate takes to open: the smallest whole number of 4-bar phrases that lasts 14 s. Where that runs
+ * past 20 s (80 and 90 bpm) the count is in 2-bar halves instead.
+ */
+export function openingSeconds(bpm) {
+  const bar = 240 / (bpm > 0 ? bpm : 90);
+  for (const bars of [4, 2, 1]) {
+    const s = Math.ceil(OPENING_MIN_SECONDS / (bars * bar) - 1e-9) * bars * bar;
+    if (s <= OPENING_MAX_SECONDS + 1e-9) return s;
+  }
+  return OPENING_MIN_SECONDS;
+}
 
 export class Game {
   /**
@@ -77,6 +98,71 @@ export class Game {
     let n = 0;
     for (let i = 0; i < chain.length; i++) if (this.pois.isResonating(chain[i])) n++;
     return n;
+  }
+
+  /**
+   * The gate: shut until the chain is whole, then 'opening' for a few phrases, then open. While it opens, a stone
+   * that gets there early is held off on a humming cushion that carries it round, and drawn through once it opens.
+   */
+  _stepGate(cp, dt, events) {
+    const s = this.state, gate = s.gate, p = this.player, world = this.world;
+    if (!world.gate) return;
+    if (gate.phase === 'shut') {
+      if (!chainSatisfied(cp)) return;
+      if (!cp.length) { this._openGate(events); return; }
+      const last = s.awake.filter((a) => this._chainTypes().includes(a.type)).pop();
+      const poi = last && this.pois.pois.find((q) => q.id === last.poiId);
+      gate.phase = 'opening';
+      gate.opensAt = s.t + gate.seconds;
+      gate.from = poi ? { x: poi.x + 0.5, y: poi.y + 0.5 } : { x: p.x, y: p.y };
+      events.push({ type: 'gate-opening', seconds: gate.seconds, opensAt: gate.opensAt, from: gate.from, to: gate.to });
+    }
+    const gc = gate.to, dx = p.x - gc.x, dy = p.y - gc.y, d = Math.hypot(dx, dy);
+    if (gate.phase === 'opening') {
+      gate.p = Math.max(gate.p, Math.min(1, 1 - (gate.opensAt - s.t) / gate.seconds));
+      if (s.t >= gate.opensAt - 1e-9) { this._openGate(events); return; }
+      const held = d < GATE_CUSHION && !p.airborne;
+      const depth = held ? 1 - d / GATE_CUSHION : 0;
+      // the hum builds in the stone the nearer it is and the nearer the gate is to open
+      const hum = d < 2 * GATE_CUSHION ? (1 - d / (2 * GATE_CUSHION)) * (0.4 + 0.6 * gate.p) : 0;
+      gate.hum += (hum - gate.hum) * Math.min(1, 6 * dt);
+      if (held && !this._held) {
+        gate.early++;
+        events.push({ type: 'gate-early', speed: p.speed, remaining: gate.opensAt - s.t });
+      }
+      this._held = held || (this._held && d < GATE_CUSHION * 1.6);
+      if (held) this._cushion(p, dx, dy, d, depth, dt);
+      return;
+    }
+    gate.hum += (0 - gate.hum) * Math.min(1, 3 * dt);
+    if (!s.levelComplete && d < GATE_CUSHION && d > 1e-6) this._nudge(p, (-dx / d) * GATE_DRAW * dt, (-dy / d) * GATE_DRAW * dt);
+  }
+
+  _openGate(events) {
+    const s = this.state;
+    s.gate.phase = 'open'; s.gate.p = 1; s.gate.opensAt = s.gate.opensAt ?? s.t;
+    this._gateLatched = true;
+    s.gateOpen = true;
+    events.push({ type: 'gate-open' });
+  }
+
+  _cushion(p, dx, dy, d, depth, dt) {
+    const nx = d > 1e-6 ? dx / d : 1, ny = d > 1e-6 ? dy / d : 0;
+    const out = p.vx * nx + p.vy * ny;                     // + leaving the gate
+    let soak = 0;
+    if (out < 0) soak = -out * Math.min(1, CUSHION_DAMP * depth * dt);
+    else if (out > CUSHION_BOUNCE) soak = -(out - CUSHION_BOUNCE) * Math.min(1, CUSHION_DAMP * dt);   // soft: it gives back little
+    const push = soak + CUSHION_PUSH * depth * depth * dt;
+    // round the way it was already going (a head-on stone is turned to one side)
+    const side = p.vx * -ny + p.vy * nx >= 0 ? 1 : -1;
+    const swirl = CUSHION_SWIRL * Math.min(1, depth * 2) * side * dt;
+    this._nudge(p, nx * push - ny * swirl, ny * push + nx * swirl);
+  }
+
+  _nudge(p, ax, ay) {
+    p.vx += ax; p.vy += ay; p._sx += ax; p._sy += ay;
+    p.speed = Math.hypot(p.vx, p.vy);
+    p._asleep = false;
   }
 
   /** Knowledge bookkeeping, graduated reveal and bothy guidance. Runs once the resonance is final. */
@@ -163,6 +249,7 @@ export class Game {
     this.pois.pois.forEach((q, i) => { if (q.type === 'bothy') this._bothyIdx.push(i); });
     this._bothyNear = new Set();
     this._gateArmed = true; this._gateNearT = -1e9;
+    this._held = false;
     this._stepN = 0;
     this.ground = new Ground(world, p);
     this._gx = Math.floor(p.x / GRID_CELLS);
@@ -185,6 +272,12 @@ export class Game {
       awake: [],                            // [{poiId,type,t}] every POI woken this level: the map keeps its mark
       beat: null,                           // beat phase handed in with the input, if any
       gateOpen: false,
+      // {phase:'shut'|'opening'|'open', p 0..1, opensAt (state.t seconds), seconds, from, to, hum 0..1, early}
+      gate: {
+        phase: 'shut', p: 0, opensAt: null, hum: 0, early: 0, from: null,
+        seconds: openingSeconds(level.bpm || LEVEL_BPM[level.id]),
+        to: g ? gateCentre(g) : null,
+      },
       chainProgress: chainProgress(g, (type) => this.pois.isResonating(type)),
       knowledge: this._knowledge,
       trail: [{ x: p.x, y: p.y }],
@@ -330,11 +423,7 @@ export class Game {
     this._stepN++;
     for (let i = 0; i < cp.length; i++) cp[i].resonating = this.pois.isResonating(cp[i].type);
     this._updateChainExtras(false);
-    if (!this._gateLatched && chainSatisfied(cp)) {
-      this._gateLatched = true;
-      s.gateOpen = true;
-      events.push({ type: 'gate-open' });
-    }
+    this._stepGate(cp, dt, events);
     if (s.gateOpen && !s.levelComplete && world.gate) {
       const gc = gateCentre(world.gate);
       if (Math.hypot(p.x - gc.x, p.y - gc.y) <= GATE_RADIUS) {
@@ -368,7 +457,7 @@ export class Game {
       if (this._gateArmed) {
         if (gd <= GATE_NEAR_RADIUS) {
           this._gateArmed = false; this._gateNearT = s.t;
-          events.push({ type: 'gate-near', chain: this._chainTypes().slice(), open: s.gateOpen });
+          events.push({ type: 'gate-near', chain: this._chainTypes().slice(), open: s.gateOpen, opening: s.gate.phase === 'opening' });
         }
       } else if (gd > GATE_REARM_DIST && s.t - this._gateNearT >= GATE_REARM_SECONDS) this._gateArmed = true;
     }

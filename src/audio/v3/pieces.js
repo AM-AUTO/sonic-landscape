@@ -355,7 +355,7 @@ export const SET_PIECES = {
         if (i % 2) this.n('piece2', O.mallet, fold(lad[(degs[k] + (i % 3) + 6) % lad.length], 45, 64), t + info.sd * 1.5, info.sd * 2, 0.2);
       });
     });
-    if (i % 2 === 0) info.add(0, (t) => this.rig.chord('piece2', O.held, info.chord.pad.slice(1, 4), t, info.barDur * 2, 0.26 + 0.12 * a.power, { attack: info.barDur * 0.6 }));
+    if (i % 2 === 0) info.add(0, (t) => this.rig.chord('piece2', O.held, info.chord.pad.slice(1, 4).map((m) => fold(m, 62, 76)), t, info.barDur * 2, 0.26 + 0.12 * a.power, { attack: info.barDur * 0.6 }));
   },
 
   /** fall: cascades in threes against the four, a splash at the foot of each */
@@ -376,7 +376,7 @@ export const SET_PIECES = {
     if (i >= 4) return;
     const notes = this.seq.themeNotes(i < 2 ? 'call' : 'answer');
     this.seq.playPhraseBar(info, notes, i % 2, { part: this.o.warm, vel: 0.5, role: 'piece' });
-    if (i % 2 === 0) info.add(0, (t) => this.rig.chord('piece2', this.o.held, info.chord.pad.slice(0, 3), t, info.barDur * 2, 0.2, { attack: 1 }));
+    if (i % 2 === 0) info.add(0, (t) => this.rig.chord('piece2', this.o.held, info.chord.pad.slice(0, 3).map((m) => fold(m, 62, 76)), t, info.barDur * 2, 0.2, { attack: 1 }));
   },
 
   /** ring: the gong going down through the floor, the motif answering from far below */

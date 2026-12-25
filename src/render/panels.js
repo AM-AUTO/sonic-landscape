@@ -91,7 +91,7 @@ export function warmProfile(levelIndex) {
   if (!lv) return false;
   const { T, state } = createSculptKit(lv);
   lv.sculpt(T);
-  const S = 256, h = state.h;
+  const h = state.h, S = Math.round(Math.sqrt(h.length));
   let lo = Infinity, hi = -Infinity;
   for (let i = 0; i < h.length; i++) { if (h[i] < lo) lo = h[i]; if (h[i] > hi) hi = h[i]; }
   profiles.set(levelIndex, buildProfile((x, y) => h[Math.min(S - 1, y) * S + Math.min(S - 1, x)], lo, hi, S));
@@ -518,8 +518,7 @@ const cacheKey = (spec, W, H) => `${stemOf(spec)}${readyOf(spec) ? 'p' : 'q'}|${
 
 /** The cached state of a panel: base raster, work raster, per-panel animation data. */
 export function getPanel(spec, W = PANEL.w, H = PANEL.h) {
-  // a screen that asks for it ({ warm: true }) has the fields its cover draws on built first (about 100 ms each, once), so it never shows a stand-in
-  if (spec.warm && spec.kind === 'title') for (const i of TITLE_LEVELS[variantOf(spec)]) warmProfile(i);
+  // nothing is built here: that was a long task on a cold load. A stand-in shows until main.js hands the real field to setProfileFromWorld.
   const key = cacheKey(spec, W, H);
   let p = cache.get(key);
   if (p) return p;

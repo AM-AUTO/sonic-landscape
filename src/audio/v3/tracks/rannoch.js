@@ -84,8 +84,8 @@ export default {
     runout: { pad: 0.6, bright: 0.4, bass: ['far'], drums: ['rail'], theme: 'fragment', fx: { size: 2, delay: '3/8', fb: 0.65, crunch: 0.2, damp: 9000, tone: 4000 }, trim: -8 },
   },
   seq: { notes: 'E4 B3 G4 F#4 B3' },
-  // surprise: early in the peak everything soft goes; bare dry squares play the whole arrangement; then it all slams back
-  surprise: { kind: 'square', at: 1, bars: 4 },
+  // surprise: mid-peak everything soft goes; bare dry squares play the whole arrangement; then it all slams back
+  surprise: { kind: 'square', at: 2, bars: 6 },
   a: { midi: 57, voice: 'psg', every: 1, step: 0, len: 3, vel: 0.3, again: [8] },
   layers: {
     lochan: { kind: 'echo', voice: 'fm', patch: 'glassEP', vel: 0.3, bars: ['~ . . . . . . . . . 0 . . . . .', '~ . . . 2 . . . . . . . 1 . . .'] },

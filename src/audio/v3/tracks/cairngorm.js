@@ -40,6 +40,25 @@ export default {
       'E4 . . . . . . . . . . . . . . .',
     ],
   },
+  // the second lead, over all sixteen bars: it falls by tritones, leans off pitch and never lands where the tune does
+  whistle: [
+    '~ . . . E6 . . . . . . . . . . .',
+    '. . . . . . . . F6 . . . E6 . . .',
+    'Bb5 . . . . . . . . . . . . . . .',
+    '. . . . . . . . . . . . A6 . . .',
+    'G6 . . . . . . . E6 . . . . . . .',
+    'G#6 . . . . . . . . . . . . . . .',
+    '. . . . . . . . D6 . . . . . . .',
+    '~ . . . . . . . C#6 . . . . . . .',
+    'Bb6 . . . . . . . . . . . . . . .',
+    '. . . . A6 . . . . . . . . . . .',
+    'E6 . . . . . . . . . . . . . . .',
+    '. . . . . . . . . . . . F6 . . .',
+    'D6 . . . . . . . . . . . . . . .',
+    'C#7 . . . . . . . . . . . . . . .',
+    '. . . . . . . . B6 . . . . . . .',
+    'G#6 . . . . . . . E6 . . . ~ . . .',
+  ],
   counter: [
     '~ . . . . . . . . . . . . . . .',
     '~ . . . . . . . . . . . F4 . . .',
@@ -56,18 +75,18 @@ export default {
   drums: {},
   sections: {
     // no dim intro: the whole white-out is already there, and a choir names the tune across it
-    wander: { pad: 0.8, pad2: 0.5, bright: 0.35, bass: ['sub'], theme: 'full', wind: 0.7, fx: { size: 14, delay: '1/2', fb: 0.6, crunch: 0 }, trim: -8 },
+    wander: { whistle: 0.55, pad: 0.8, pad2: 0.5, bright: 0.35, bass: ['sub'], theme: 'full', wind: 0.7, fx: { size: 14, delay: '1/2', fb: 0.6, crunch: 0 }, trim: -8 },
     // the pads thin to a single bowed line and the sub: nearer, emptier
-    key1: { lead: 'theme2', pad: 0.45, pad2: 0, bright: 0.25, bass: ['breathe'], theme: 'full', comp: 'far', wind: 0.35,
+    key1: { whistle: 0.85, lead: 'theme2', pad: 0.45, pad2: 0, bright: 0.25, bass: ['breathe'], theme: 'full', comp: 'far', wind: 0.35,
       swell: { at: 4, bars: 3, every: 16 }, fx: { size: 10, delay: '1/2', fb: 0.55, crunch: 0 }, trim: -8.5 },
-    key2: { lead: 'theme3', pad: 0.85, pad2: 0.8, bright: 0.55, bass: ['sub'], theme: 'full', comp: 'far', counter: false, wind: 0.85,
-      brk: { at: 4, bars: 2, every: 16, keep: ['theme'], after: { double: -12 } }, fx: { size: 14, delay: '1/2', fb: 0.62, crunch: 0.05 }, trim: -5 },
-    key3: { pad: 0.85, pad2: 0.8, bright: 0.55, bass: ['sub'], theme: 'full', comp: 'far', wind: 0.9, fx: { size: 14, delay: '1/2', fb: 0.65, crunch: 0.05 }, trim: -4 },
-    peak: { pad: 1, pad2: 1, bright: 0.9, bass: ['sub'], theme: 'full', double: 12, comp: 'far', wind: 1, fx: { size: 14, delay: '1/2', fb: 0.68, crunch: 0.15 }, trim: 1.5 },
-    runout: { pad: 0.6, pad2: 0.5, bright: 0.2, bass: ['sub'], theme: 'fragment', wind: 0.4, fx: { size: 14, delay: '1/2', fb: 0.6, crunch: 0 }, trim: -9 },
+    key2: { whistle: 0.75, leadOct: 12, lead: 'theme3', pad: 0.75, pad2: 0.8, bright: 0.55, bass: ['sub'], theme: 'full', comp: 'far', counter: false, wind: 0.85,
+      brk: { at: 4, bars: 2, every: 16, keep: ['theme'], after: {} }, fx: { size: 14, delay: '1/2', fb: 0.62, crunch: 0.05 }, trim: -5 },
+    key3: { whistle: 0.85, leadOct: 12, pad: 0.75, pad2: 0.8, bright: 0.55, bass: ['sub'], theme: 'full', comp: 'far', wind: 0.9, fx: { size: 14, delay: '1/2', fb: 0.65, crunch: 0.05 }, trim: -4 },
+    peak: { whistle: 1, leadOct: 12, pad: 0.85, pad2: 0.7, bright: 0.9, bass: ['sub'], theme: 'full', double: -12, comp: 'far', wind: 1, fx: { size: 14, delay: '1/2', fb: 0.68, crunch: 0.15 }, trim: 1.5 },
+    runout: { whistle: 0.45, pad: 0.6, pad2: 0.5, bright: 0.2, bass: ['sub'], theme: 'fragment', wind: 0.4, fx: { size: 14, delay: '1/2', fb: 0.6, crunch: 0 }, trim: -9 },
   },
-  // surprise: early in the peak everything but the A stops for two bars; it comes back a quarter-tone flat against it
-  surprise: { kind: 'drone', at: 1, bars: 2, flat: 8 },
+  // surprise: in the middle of the peak everything but the A stops for two bars; it comes back a quarter-tone flat against it
+  surprise: { kind: 'drone', at: 2, bars: 2, flat: 8 },
   a: { midi: 69, voice: 'fm', patch: 'choir', every: 4, step: 32, len: 40, vel: 0.3 },
   layers: {
     summit: { kind: 'swell', voice: 'strings', vel: 0.4, notes: ['E5', 'C#5', 'D5', 'E5'] },

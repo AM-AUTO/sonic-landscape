@@ -53,6 +53,8 @@ export async function createAudio(ctx, { seed = 1 } = {}) {
     /** resolves when nothing is left to bake before the current level can sound */
     get ready() { return score.pending ? score.pending.promise : Promise.resolve(); },
     update(state) { guard(() => score.update(state)); },
+    /** how long the record should play over the peak, asked by the game as it starts (seconds; 14 if in doubt) */
+    recordSeconds(state) { let n = 14; guard(() => { n = score.recordSeconds(state); }); return Number.isFinite(n) ? n : 14; },
     clock() { return score.clock(); },
     setMasterVolume(v) {
       score.setVolume(v);

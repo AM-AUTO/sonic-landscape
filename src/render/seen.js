@@ -194,3 +194,62 @@ export function createParticles() {
     },
   };
 }
+
+// ------------------------------------------------------------------ the gate opening
+const FIRE = [U.magenta, U.ember, U.lamp, U.rust], FIRE_NIGHT = [U.snow, U.flame, U.lamp, U.ember];
+/**
+ * state.gate.phase 'opening': the contours take fire at the last woken place and burn toward the gate, the front
+ * standing on the gate exactly at p = 1. The reach is a lobe pointed at the gate (half as wide as it is long, little
+ * behind), and behind the front the colour marches gateward, so whatever is on screen says which way to go.
+ * (ax, ay) origin and (gx, gy) gate, sheet px.
+ */
+export function paintOpening(fb, camX, camY, baked, clock, p, ax, ay, gx, gy, night, reduced) {
+  const { lvl, lvlKind, W } = baked;
+  const D = Math.hypot(gx - ax, gy - ay);
+  if (!(D > 1)) return 0;
+  const ux = (gx - ax) / D, uy = (gy - ay) / D;
+  const front = D * Math.min(1, Math.max(0, p));
+  const K = 0.5, inv = 1 / (1 - K);
+  const ramp = night > 0.45 ? FIRE_NIGHT : FIRE;
+  const march = reduced ? 0 : clock * 46;                            // px/s toward the gate
+  const bx = camX - ax, by = camY - ay;
+  for (let y = 0; y < SH; y++) {
+    const o = (camY + y) * W + camX, dy = by + y;
+    for (let x = 0; x < SW; x++) {
+      if (lvl[o + x] === 0) continue;
+      const dx = bx + x;
+      const m = (Math.sqrt(dx * dx + dy * dy) - K * (dx * ux + dy * uy)) * inv;
+      const behind = front - m;
+      if (behind < 0) continue;
+      if (behind < 8) { const c = night > 0.45 ? U.snow : U.magenta; fb[y * SW + x] = c; if (y + 1 < SH) fb[(y + 1) * SW + x] = c; if (x + 1 < SW) fb[y * SW + x + 1] = c; continue; }
+      if (behind < 22) { fb[y * SW + x] = U.flame; if (y + 1 < SH) fb[(y + 1) * SW + x] = U.ember; continue; }
+      if (lvlKind[o + x] !== 2 && behind > 70) continue;                 // further back only the index lines keep burning
+      const band = (((m - march) / 9) | 0) % 8;
+      const b = band < 0 ? band + 8 : band;
+      if (b < 3) fb[y * SW + x] = ramp[b];
+      else if (lvlKind[o + x] === 2) fb[y * SW + x] = ramp[3];
+    }
+  }
+  // the head of the fuse: chevrons on the axis, held at the edge of the screen when the front has run off it
+  if (front < D - 1) {
+    let hx = ax + ux * front - camX, hy = ay + uy * front - camY;
+    const M = 9;
+    hx = Math.max(M, Math.min(SW - M, hx)); hy = Math.max(M + 12, Math.min(SH - M - 42, hy));       // clear of the chain panel
+    const beat = reduced ? 0 : Math.floor(clock * 6) % 3;
+    for (let c = 0; c < 3; c++) chevron(fb, hx + ux * (c * 7 - 7), hy + uy * (c * 7 - 7), ux, uy, c === beat ? U.snow : U.flame);
+  }
+  return front;
+}
+
+function chevron(fb, x, y, ux, uy, col) {
+  for (let pass = 0; pass < 2; pass++) {
+    for (let s = -5; s <= 5; s++) {
+      const back = Math.abs(s) * 0.8;
+      const X = Math.round(x - ux * back - uy * s), Y = Math.round(y - uy * back + ux * s);
+      for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) {
+        const px = X + i + (pass ? 0 : 1), py = Y + j + (pass ? 0 : 1);
+        if (px >= 0 && py >= 0 && px < SW && py < SH) fb[py * SW + px] = pass ? col : U.ink;
+      }
+    }
+  }
+}

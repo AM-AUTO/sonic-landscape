@@ -131,14 +131,29 @@ export class Outro {
     const t = seq.nextGrid(now + 0.02, 2);
     const track = TRACKS[order[i]];
     this.sleeve(track, t, span / n, seq.sd, 0.85);
+    this.band(track, t, span / n);
     this.score.log({ t, kind: 'record-sheet', of: track.id });
+  }
+
+  /** the last record passes each side with its own drumming under it: the album replayed at full strength */
+  band(track, t, dur) {
+    const rig = this.score.rig, seq = this.score.seq, sd = seq.sd;
+    if (!track.kit || !track.signature) { rig.note('layer', fm('gong'), fold(track.chords.main[0].bass, 40, 51), t, dur, 0.7); return; }
+    const kit = rig.kit(track.kit, seq.bpm), pat = seq.drumsOf(track.signature, track);
+    const bars = Math.max(1, Math.floor(dur / (sd * 16)));
+    for (let b = 0; b < bars; b++) for (let i = 0; i < 16; i++) {
+      const at = t + (b * 16 + i) * sd;
+      for (const h of pat.hits[i]) rig.hit(kit, h.name, at, h.vel * 0.9);
+      const x = pat.slices && pat.slices[i];
+      if (x) rig.slice(kit, x.i, at, x.vel * 0.85, { rate: Math.pow(2, x.pitch / 12), reverse: x.reverse, dur: sd * 2 });
+    }
   }
 
   /** a record in one gesture: its first chord, its root, the first notes of its tune in its own voice */
   sleeve(track, t, dur, sd, level) {
     const rig = this.score.rig, c = track.chords.main[0];
     const P = track.parts;
-    if (rig.stylus) rig.safe(() => rig.stylus.setHarmony([fold(c.bass, 40, 52), ...c.pad.slice(1).map((m) => fold(m, 52, 76))], t, 0.09));
+    if (rig.stylus) rig.safe(() => rig.stylus.setHarmony([fold(c.bass, 40, 52), ...c.pad.slice(1).map((m) => fold(m, 64, 83))], t, 0.09));
     rig.chord('pad', P.pad, c.pad, t, dur * 0.96, Math.min(0.9, (P.pad.vel || 0.5) * 1.25) * level, { attack: 0.04, bright: 0.6 });
     rig.note('bass', fm('subBass'), fold(c.bass, 31, 43), t, dur * 0.7, 0.7 * level);
     const notes = melody([track.theme.call[0]]).slice(0, 4);

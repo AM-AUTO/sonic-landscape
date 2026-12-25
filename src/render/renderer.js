@@ -34,7 +34,7 @@ import { iconSprite, gateSprite, blit, symbolArt } from './sprites.js';
 import { rasterBoulder, rotateMatrix, lightVector, TILE, BASE_R } from './boulder.js';
 import { drawPoiObject } from './poiart.js';
 import { createGroove } from './groove.js';
-import { createTravel, createParticles, paintBeat, paintCycle, paintTear } from './seen.js';
+import { createTravel, createParticles, paintBeat, paintCycle, paintTear, paintOpening } from './seen.js';
 import { lookOf } from './look.js';
 import { put } from './pix.js';
 import { createFx } from './fx.js';
@@ -156,6 +156,7 @@ export function createRenderer(canvas) {
     R.mini = made.mini; R.bigMap = made.bigMap;
     lampCache.clear();
     R.lasting.clear(); R.light.phase = null;
+    if (R.records) R.records.warm(world.level);
     R.groove.reset(R.baked.W);
     R.travel.reset(R.baked);
   }
@@ -212,7 +213,7 @@ export function createRenderer(canvas) {
 
   // ------------------------------------------------------------ feedback fx
   function freshStone() {
-    return { rot: [1, 0, 0, 0, 1, 0, 0, 0, 1], px: null, py: null, squashT: -1, shakeT: -1, shakeA: 0, tearT: -1, tearDur: 0.3, gateT: null, ax: 0, ay: 1, dustT: 0, ringT: 0, wasAir: false };
+    return { rot: [1, 0, 0, 0, 1, 0, 0, 0, 1], px: null, py: null, squashT: -1, shakeT: -1, shakeA: 0, tearT: -1, tearDur: 0.3, gateT: null, openFrom: null, ax: 0, ay: 1, dustT: 0, ringT: 0, wasAir: false };
   }
   function resetPlay() {
     R.cam.ready = false; R.ripples.length = 0; R.pulses.length = 0; R.poiFx.clear();
@@ -680,6 +681,32 @@ export function createRenderer(canvas) {
     return l;
   }
 
+  /** is the print's ground dark enough that the fire should burn light on it? */
+  const darkGround = (lut) => { const c = lut[ROLE.BASE]; return 0.2126 * (c & 255) + 0.7152 * ((c >>> 8) & 255) + 0.0722 * ((c >>> 16) & 255) < 170; };
+  /** the shut gate holding the stone off: a humming dotted ring at the cushion's edge, fuller the louder it hums */
+  function paintCushion(camX, camY, hum, dark) {
+    const cx = R.world.gate.x * CELL_PX + CELL_PX / 2 - camX, cy = R.world.gate.y * CELL_PX + CELL_PX / 2 - camY;
+    const rad = 4.5 * CELL_PX, turn = reducedMotion() ? 0 : R.clock * 1.7, col = dark ? U.snow : U.magenta;
+    const dots = 12 + Math.round(36 * Math.min(1, hum));
+    for (let i = 0; i < dots; i++) {
+      const a = turn + (i / dots) * Math.PI * 2, x = Math.round(cx + Math.cos(a) * rad), y = Math.round(cy + Math.sin(a) * rad);
+      if (x < 0 || y < 0 || x >= SW - 1 || y >= SH - 1) continue;
+      fb[y * SW + x] = fb[y * SW + x + 1] = fb[(y + 1) * SW + x] = fb[(y + 1) * SW + x + 1] = col;
+    }
+  }
+
+  /** where the gate's fire starts: the place woken last (the stone itself if the sim names none), sheet px */
+  function openingOrigin(state) {
+    const from = state.gate.from;                              // the sim names it (cell coordinates, already centred)
+    if (from && Number.isFinite(from.x)) return { x: from.x * CELL_PX, y: from.y * CELL_PX };
+    const list = awakeOf(state);
+    let last = null;
+    for (const a of list || []) if (!last || (a.t || 0) >= (last.t || 0)) last = a;
+    const q = last && R.world.pois.find((p) => p.id === last.poiId);
+    const at = q || state.player || R.world.gate;
+    return { x: at.x * CELL_PX + CELL_PX / 2, y: at.y * CELL_PX + CELL_PX / 2 };
+  }
+
   /** day / dusk / night, and the wipe between them */
   function lightPhase(state, dim) {
     const lv = state.world && state.world.level;
@@ -751,7 +778,14 @@ export function createRenderer(canvas) {
     // ---- sound made visible
     if (!dim) {
       FX.paintSignature(fb, camX, camY, R.clock);
-      if (state.gateOpen) {
+      const opening = state.gate && state.gate.phase === 'opening' && R.world.gate;
+      if (opening) {
+        if (!S.openFrom) S.openFrom = openingOrigin(state);
+        paintOpening(fb, camX, camY, R.baked, R.clock, state.gate.p || 0, S.openFrom.x, S.openFrom.y,
+          R.world.gate.x * CELL_PX + CELL_PX / 2, R.world.gate.y * CELL_PX + CELL_PX / 2, darkGround(lut) ? 1 : 0, reducedMotion());
+        if (state.gate.hum > 0.05) paintCushion(camX, camY, state.gate.hum, darkGround(lut));
+      } else S.openFrom = null;
+      if (state.gateOpen && !opening) {
         if (S.gateT == null) S.gateT = R.clock;
         paintCycle(fb, camX, camY, R.baked, R.clock, R.clock - S.gateT, ppx, ppy, night, reducedMotion());
       } else S.gateT = null;

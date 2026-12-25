@@ -3,11 +3,11 @@
  *
  *   const input = createInput(window or an element);
  *   input.state()    -> { x, y, hop, grip }         held controls, diagonals normalised (|v| <= 1)
- *   input.consume()  -> ['map','notes','pause','confirm','up','down','left','right','back', ...]  edge-triggered, drained
+ *   input.consume()  -> ['map','notes','pause','mute','confirm','up','down','left','right','back', ...]  edge-triggered, drained
  *   input.touch      -> { stick:{active,cx,cy,x,y,radius}, buttons:[{id,x,y,w,h,held}], layout() }  (client px; nothing is drawn here)
  *   input.dispose()
  *
- * Keys: WASD/arrows lean, Space hop (hold for higher), Shift grip (low gear), M map, L notes, Esc pause,
+ * Keys: WASD/arrows lean, Space hop (hold for higher), Shift grip (low gear), M map, L notes, N sound off/on, Esc pause,
  *       Enter confirm, Backspace back. Arrows/WASD (and gamepad d-pad) also emit up/down/left/right actions for menus.
  * Touch: floating stick in the left 45 % of the target; buttons on the right: hop (hold), grip (hold),
  *        map / notes / pause (tap). Any other tap emits 'confirm'.
@@ -16,7 +16,7 @@
  */
 
 const KEY_ACTIONS = {
-  KeyM: 'map', KeyL: 'notes', Escape: 'pause', Enter: 'confirm', Backspace: 'back', NumpadEnter: 'confirm',
+  KeyM: 'map', KeyL: 'notes', KeyN: 'mute', Escape: 'pause', Enter: 'confirm', Backspace: 'back', NumpadEnter: 'confirm',
 };
 const NAV_KEYS = {
   ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',

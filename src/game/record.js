@@ -15,6 +15,7 @@ import { BALL_RADIUS, rotate } from './player.js';
 
 export const SAMPLE_HZ = 10;
 export const PLAYBACK_SECONDS = 14;
+export const PLAYBACK_MAX = 28;       // the music may ask for longer, to hear its peak out
 export const ALBUM_SECONDS = 28;      // all the sheets, one after another
 export const ALBUM_TAIL = 4;          // then the held note
 export const RECORD_HOLD = 1.6;       // the finished sheet sits
@@ -177,7 +178,7 @@ export function cleanRoute(route) {
  * In the album the screen's u runs over the sheets alone; the sound's u also covers the held note after them.
  */
 export class RecordShow {
-  constructor({ rec = null, album = null } = {}) {
+  constructor({ rec = null, album = null, seconds = PLAYBACK_SECONDS } = {}) {
     this.rec = rec;
     this.album = album;
     this.t = 0;
@@ -186,8 +187,9 @@ export class RecordShow {
       this.plays = album.map((a) => (a.route ? playback(fromRoute(a.route), ALBUM_SECONDS / album.length) : null));
       this.seconds = ALBUM_SECONDS + ALBUM_TAIL;
     } else {
-      this.play = playback(rec, PLAYBACK_SECONDS);
-      this.seconds = PLAYBACK_SECONDS;
+      const long = Number.isFinite(seconds) ? Math.min(PLAYBACK_MAX, Math.max(PLAYBACK_SECONDS, seconds)) : PLAYBACK_SECONDS;
+      this.play = playback(rec, long);
+      this.seconds = long;
     }
   }
 

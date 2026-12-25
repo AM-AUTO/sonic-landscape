@@ -278,6 +278,8 @@ export function* buildWorldSteps(levelDef) {
     };
     switch (def.type) {
       case 'lochan':
+        // a marker asked for on the water sits on the water: the stone reaches it by skimming
+        if (def.onWater && water[ty * S + tx]) { idx = ty * S + tx; break; }
         tryAll((sep) => (x, y, i) => base(x, y, i, sep) && nearWater(x, y, 2) && cover[i] !== COVER.WOOD);
         break;
       case 'waterfall': {
@@ -356,7 +358,7 @@ export function* buildWorldSteps(levelDef) {
 
   yield 0.97;
   // ---- connectivity guarantee ----------------------------------------
-  const repairs = ensureConnected(cover, spawn, [...pois, gate], water);
+  const repairs = ensureConnected(cover, spawn, [...pois.filter((p) => !water[p.y * S + p.x]), gate], water);
 
   yield 0.98;
   // ---- features --------------------------------------------------------

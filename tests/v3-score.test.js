@@ -57,7 +57,7 @@ function run(score, level, seconds, script = () => ({})) {
     ctx.currentTime = t0 + k * 0.05;
     const t = k * 0.05;
     const s = script(t, k) || {};
-    score.update({ level, player: player(t, s.player), proximity: s.proximity || [], events: s.events || [], gesture: s.gesture ?? null, form: s.form ?? 0, gateOpen: !!s.gateOpen, levelComplete: !!s.levelComplete, chainProgress: [] });
+    score.update({ level, player: player(t, s.player), proximity: s.proximity || [], events: s.events || [], gesture: s.gesture ?? null, form: s.form ?? 0, gateOpen: !!s.gateOpen, levelComplete: !!s.levelComplete, chainProgress: [], t: s.t, gate: s.gate, playback: s.playback });
   }
 }
 
@@ -138,7 +138,7 @@ test('the Contour Motif (scale degrees 0 2 4 1 3) leaves every side but the last
   for (const t of ALBUM.filter((x) => !x.final)) {
     const score = make(t.id, 2), level = levelOf(t.id);
     run(score, level, 3);
-    run(score, level, 2 * (240 / t.bpm) + 2, () => ({ levelComplete: true }));
+    run(score, level, 12 * (240 / t.bpm) + 9, () => ({ levelComplete: true }));
     assert.ok(score.logList.some((e) => e.kind === 'motif'), t.id);
   }
 });
@@ -148,6 +148,8 @@ test('every track: notes in key or chord, A present, sections on 4-bar lines, no
   for (const track of ALBUM) {
     times.length = 0;
     const score = album(track.id, 3, 60);
+    // with no record played, the run-out waits for eight bars of peak
+    run(score, levelOf(track.id), (240 / track.bpm) * 10 + 9, () => ({ form: 4, gateOpen: true, levelComplete: true }));
     assert.deepEqual(score.rig.errors, [], track.id);
     const ok = lawful(track);
     for (const n of notes(score)) {
@@ -159,7 +161,8 @@ test('every track: notes in key or chord, A present, sections on 4-bar lines, no
     const sections = score.logList.filter((e) => e.kind === 'section');
     assert.ok(sections.length >= 3, `${track.id} sections ${sections.map((s) => s.name)}`);
     for (let i = 1; i < sections.length; i++) {
-      if (sections[i].name === 'runout') continue;
+      // the gate's opening, the peak it falls into and the end land on any downbeat; key changes on the four
+      if (['opening', 'peak', 'runout'].includes(sections[i].name)) continue;
       assert.equal((sections[i].bar - sections[i - 1].bar) % 4, 0, `${track.id} ${sections[i - 1].name}→${sections[i].name}`);
     }
     assert.ok(sections.some((s) => s.name === 'peak'), track.id + ' never peaked');
@@ -236,6 +239,7 @@ test('contour crossings play the written theme: call going up, answer coming dow
 
 test('Nevis ends on A in every octave, lifts the needle, and is then silent', () => {
   const score = album('nevis', 2, 90);
+  run(score, levelOf('nevis'), 10, () => ({ form: 4, gateOpen: true, levelComplete: true }));
   const lift = score.logList.find((e) => e.kind === 'needle-lift');
   const final = score.logList.find((e) => e.kind === 'final-a');
   assert.ok(final && lift);
@@ -381,7 +385,7 @@ test('leaving early or lingering does not break a surprise', () => {
     const level = levelOf(track.id);
     for (let bars = 1; bars <= 6; bars += 1) {
       const score = toPeak(track.id, bars - 4, 9);
-      run(score, level, (240 / track.bpm) * 3, () => ({ form: 4, gateOpen: true, levelComplete: true }));
+      run(score, level, (240 / track.bpm) * 12 + 9, () => ({ form: 4, gateOpen: true, levelComplete: true }));
       assert.deepEqual(score.rig.errors, [], track.id);
       assert.equal(score.rig.tune, 0, `${track.id} stayed flat after leaving at ${bars}`);
       assert.ok(Object.values(score.seq.gates).every((v) => v === 1), `${track.id} left shut at ${bars}`);
@@ -474,4 +478,58 @@ test('the last A waits for the record even when the record starts two seconds af
   run(score, level, 20, () => ({ levelComplete: true, gateOpen: true, form: 4 }));
   const one = score.logList.find((e) => e.kind === 'one-a'), a = score.logList.find((e) => e.kind === 'final-a'), lift = score.logList.find((e) => e.kind === 'needle-lift');
   assert.ok(one && a && lift && one.t < a.t && a.t < lift.t, JSON.stringify({ one, a, lift }));
+});
+
+// ---------------------------------------------------------------- the gate's opening, the record over the peak
+/** wake the chain, then open the gate the way the game does: 'opening' for `secs`, then open */
+function openRun(id, { after = 8, seed = 4 } = {}) {
+  const level = levelOf(id), chain = level.gate.chain, t = ALBUM.find((x) => x.id === id);
+  const bar = 240 / t.bpm, secs = Math.min(20, Math.ceil(14 / (bar * 2)) * bar * 2);
+  const score = make(id, seed);
+  run(score, level, bar * 4 + 0.5);
+  for (let k = 1; k < chain.length; k++) run(score, level, bar * 8, () => ({ form: k, player: { speed: 4 } }));
+  run(score, level, bar * 6 + 0.3, () => ({ form: chain.length - 1, player: { speed: 4 } }));
+  const t0 = score.ctx.currentTime, opensAt = 100 + secs;
+  run(score, level, secs, (x) => ({ form: chain.length, player: { speed: 4 }, t: 100 + x, gate: { phase: 'opening', p: x / secs, opensAt, seconds: secs } }));
+  run(score, level, bar * after, (x) => ({ form: chain.length, gateOpen: true, player: { speed: 4 }, t: opensAt + x, gate: { phase: 'open', p: 1 } }));
+  return { score, level, track: t, bar, openT: t0 + secs, t0, chain };
+}
+
+test('the gate opens over a phrase: opening, then the peak on the downbeat, on every side', () => {
+  for (const track of ALBUM) {
+    const { score, openT, t0, bar } = openRun(track.id);
+    assert.deepEqual(score.rig.errors, [], track.id);
+    const sec = score.logList.filter((e) => e.kind === 'section');
+    const opening = sec.find((e) => e.name === 'opening'), peak = sec.find((e) => e.name === 'peak');
+    assert.ok(opening && peak, `${track.id} ${sec.map((e) => e.name)}`);
+    assert.ok(opening.t >= t0 - 0.01 && opening.t <= t0 + bar + 0.3, `${track.id} opening at ${(opening.t - t0).toFixed(2)}`);
+    assert.ok(Math.abs(peak.t - openT) < 0.08, `${track.id} peak ${(peak.t - openT).toFixed(3)} s from the opening`);
+    assert.ok(score.logList.some((e) => e.kind === 'swell' && Math.abs(e.t + e.seconds - openT) < 0.2), track.id + ' no riser into the drop');
+  }
+});
+
+test('the record asks for enough bars to hear eight of peak, 14 to 28 s, in whole bars', () => {
+  for (const track of ALBUM.filter((x) => !x.final)) for (const after of [0.4, 4, 12]) {
+    const { score, bar } = openRun(track.id, { after });
+    const secs = score.recordSeconds({});
+    assert.ok(secs >= 14 - 1e-6 && secs <= 28 + 1e-6, `${track.id} ${secs}`);
+    assert.ok(Math.abs(secs / bar - Math.round(secs / bar)) < 1e-6, `${track.id} ${secs} is not whole bars`);
+    assert.ok(score.seq.peakBars + secs / bar >= 8 - 1e-6 || secs > 28 - bar, track.id);
+  }
+});
+
+test('crossing the gate leaves the peak playing under the record; the run-out follows it', () => {
+  for (const track of ALBUM.filter((x) => !x.final)) {
+    const { score, level, bar, chain } = openRun(track.id, { after: 2 });
+    const form = chain.length;
+    run(score, level, 2.2, () => ({ form, gateOpen: true, levelComplete: true, events: [{ type: 'level-complete' }] }));
+    const secs = score.recordSeconds({});
+    const at = score.ctx.currentTime;
+    run(score, level, secs, (x) => ({ form, gateOpen: true, levelComplete: true, playback: { u: x / secs, seconds: secs, marksPassed: [], sample: { x: 1, y: 1, elev: 300, speed: 6, spin: 11, slip: 0, cover: 0, vz: 0, marksPassed: [] } } }));
+    assert.ok(!score.logList.some((e) => e.kind === 'section' && e.name === 'runout'), track.id + ' ran out during the record ' + JSON.stringify({ at, secs, s: score.logList.filter((e) => e.kind === 'section' || e.kind === 'record'), bars: score.seq.peakBars, now: score.ctx.currentTime, r: score.seq.recording, d: score.seq.recordDone }));
+    run(score, level, bar * 3, () => ({ form, gateOpen: true, levelComplete: true }));
+    const out = score.logList.find((e) => e.kind === 'section' && e.name === 'runout');
+    assert.ok(out && out.t >= at + secs - 0.3 && out.t <= at + secs + bar + 0.5, `${track.id} run-out ${out && (out.t - at - secs).toFixed(2)}`);
+    assert.deepEqual(score.rig.errors, [], track.id);
+  }
 });

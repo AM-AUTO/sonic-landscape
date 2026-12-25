@@ -69,7 +69,7 @@ export default {
     // the machine is already running: kick, the figure in five, the pump; the tune arrives on the ninth bar
     wander: { pad: 0, pad2: 0, bright: 0.4, bass: ['dub'], drums: ['run', 'run2'], fills: ['fill1'], seq: 0.7, theme: 'full', stateAt: 8,
       swell: { at: 20, bars: 8, every: 32 }, brk: { at: 16, bars: 4, every: 32, keep: ['bass'], after: { comp: 'chug', drums: ['run2', 'skew'], trim: -5.5 } },
-      fx: { size: 3, delay: '3/16', fb: 0.5, crunch: 0.2 }, trim: -1.5 },
+      fx: { size: 3, delay: '3/16', fb: 0.5, crunch: 0.2 }, trim: -3.5 },
     // the kick stops: a hall inside the mountain, choir and organ, the tune in full
     key1: { lead: 'theme2', pad: 1, pad2: 0.7, bright: 0.3, bass: ['deep'], drums: ['hall'], fills: ['hall'], seq: 0.3, theme: 'full', counter: true,
       fx: { size: 9, delay: '3/8', fb: 0.62, crunch: 0.1 }, trim: -9 },
@@ -82,7 +82,7 @@ export default {
   },
   // surprise: at the peak the kick goes and the figure carries it; it comes back three sixteenths late, stays wrong
   // for eight bars, then snaps back
-  surprise: { kind: 'latekick', at: 2, gone: 4, late: 8, steps: 3 },
+  surprise: { kind: 'latekick', at: 2, gone: 2, late: 8, steps: 3 },
   a: { midi: 45, voice: 'fm', patch: 'turbine', every: 1, step: 0, len: 6, vel: 0.46, again: [8] },   // the turbine pump
   layers: {
     summit: { kind: 'swell', voice: 'strings', vel: 0.5, notes: ['C#5', 'C#5', 'E5'] },

@@ -9,11 +9,12 @@
  * Query params (for testing): ?level=N jumps into track N (0-based, unlocks it),
  * ?autopilot=1 rolls the gate chain automatically, ?mute=1 skips audio,
  * ?fresh=1 ignores saved progress, ?speed=N runs the simulation N× faster.
+ * N switches the sound off and on (remembered); the pause screen and a hidden tab hold it.
  * There are no between-track story screens (parked, see docs/PARKED.md); ?nostory=1 is accepted and ignored.
  */
 import { LEVELS } from './world/levels/index.js';
 import { RESONANCE_SECONDS } from './world/codes.js';
-import { ARTEFACT_NAMES, TYPE_LABEL, INTRO, PAUSE, BANNER, fmt } from './text.js';
+import { ARTEFACT_NAMES, TYPE_LABEL, INTRO, PAUSE, BANNER, SOUND, fmt } from './text.js';
 import { Game } from './game/sim.js';
 import { serialize, deserialize, revealNote } from './game/progression.js';
 import { Autopilot, planChainRoute } from './game/autopilot.js';
@@ -23,6 +24,8 @@ import { createWorldLoader } from './game/worldloader.js';
 import { primeWorld } from './world/terrain.js';
 import { createRenderer } from './render/renderer.js';
 import { setProfileFromWorld } from './render/panels.js';
+import { drawText, measureText } from './render/font.js';
+import { PAL } from './render/palette.js';
 
 const STEP = 1 / 60;
 const SPEED = Math.max(1, Math.min(16, parseFloat(new URLSearchParams(location.search).get('speed')) || 1)); // test time-scale
@@ -65,10 +68,66 @@ let audioCtx = null;
 let audioStarting = null;
 const muted = params.has('mute');
 
+// Two things quieten the game. The pause screen and a hidden tab *hold* the sound: it fades out and the context is
+// suspended, so the music waits where it was. The N key switches it *off*: the music runs on at master volume 0.
+const SOUND_KEY = 'contours.sound.v1';
+const FADE_OUT = 0.3, FADE_IN = 0.2;           // seconds
+const SETTLE = 0.4;                            // the master eases towards its level: let it arrive before suspending
+const SOUND_LINE = 2;                          // how long the line saying so stays up
+let soundOff = false;
+try { soundOff = localStorage.getItem(SOUND_KEY) === 'off'; } catch { /* storage unavailable */ }
+let soundLineT = 0;
+let fade = 1;                                  // 1 sounding … 0 held
+let silentFor = 0;                             // seconds at silence while held
+let sentVolume = 1;                            // what the music was last told
+
+const soundHeld = () => document.hidden || ui.screen === 'pause';
+const suspendAudio = () => { if (audioCtx.state === 'running') audioCtx.suspend().catch(() => {}); };
+const resumeAudio = () => { if (audioCtx.state !== 'running') audioCtx.resume().catch(() => {}); };
+function sendVolume() {
+  const v = soundOff ? 0 : fade;
+  if (audio && v !== sentVolume) { sentVolume = v; audio.setMasterVolume(v); }
+}
+/** Once a frame: fade and suspend while held, resume and fade up when not. */
+function syncSound(dt) {
+  if (!audioCtx) return;
+  if (soundHeld()) {
+    fade = Math.max(0, fade - dt / FADE_OUT);
+    sendVolume();
+    if (fade > 0) return;
+    silentFor += dt;
+    if (silentFor >= SETTLE) suspendAudio();
+  } else {
+    silentFor = 0;
+    if (audioCtx.state !== 'running') { resumeAudio(); return; }
+    fade = Math.min(1, fade + dt / FADE_IN);
+    sendVolume();
+  }
+}
+function toggleSound() {
+  soundOff = !soundOff;
+  try { localStorage.setItem(SOUND_KEY, soundOff ? 'off' : 'on'); } catch { /* storage unavailable */ }
+  sendVolume();
+  soundLineT = SOUND_LINE;
+}
+/** One short line at the top of whatever screen is up. */
+function drawSoundLine() {
+  const g = canvas.getContext('2d'), text = soundOff ? SOUND.off : SOUND.on;
+  const w = measureText(text, { spacing: 2 }) + 16, x = Math.round((canvas.width - w) / 2);
+  const y = ui.screen === 'play' || ui.screen === 'pause' || ui.screen === 'complete' ? 15 : 3;   // under the HUD's top bar
+  g.save();
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+  g.fillStyle = PAL.ink; g.fillRect(x, y, w, 15);
+  g.fillStyle = PAL.paper; g.fillRect(x + 1, y + 1, w - 2, 13);
+  drawText(g, text, x + 8, y + 4, PAL.ink, { spacing: 2 });
+  g.restore();
+}
+
 /** Create/resume the AudioContext. Must run inside a user-gesture handler. */
 function startAudio() {
   if (muted) return;
-  if (audioCtx) { if (audioCtx.state !== 'running') audioCtx.resume().catch(() => {}); return; }
+  if (audioCtx) { if (!soundHeld()) resumeAudio(); return; }
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) return;
   audioCtx = new AC({ latencyHint: 'playback' });
@@ -76,6 +135,8 @@ function startAudio() {
     .then((m) => m.createAudio(audioCtx, { seed: (Date.now() >>> 0) ^ 0x5eed }))
     .then((a) => {
       audio = a;
+      sentVolume = 1;
+      sendVolume();                              // switched off last visit, or already on the pause screen
       const level = loading ? loading.level : game.level;
       if (ui.screen !== 'title' && ui.screen !== 'select' && level) audio.setLevel(level);
     })
@@ -322,6 +383,7 @@ function handleEvents(events) {
         break;
       case 'gate-near':
         if (ev.open) say(BANNER.gateOpen, { dur: 5 });
+        else if (ev.opening) say(BANNER.gateWait, { dur: 5 });
         else {
           const keys = ev.chain.map((t) => TYPE_LABEL[t] || t.toUpperCase()).join(' \u00b7 ');
           say(fmt(BANNER.gateStone.title, { keys }), { kind: 'artefact', sub: BANNER.gateStone.sub, dur: 6 });
@@ -330,6 +392,11 @@ function handleEvents(events) {
       case 'chain':
         if (ev.types && ev.types.length >= 2) say(BANNER.together.title, { kind: 'artefact', sub: fmt(BANNER.together.sub, { artefacts: ev.types.map((t) => ARTEFACT_NAMES[t]).join(' \u00b7 ') }), dur: 3.5, now: true });
         break;
+      case 'gate-opening': {
+        const g = game.world.gate;
+        say(BANNER.gateOpening.title, { kind: 'artefact', sub: fmt(BANNER.gateOpening.sub, { name: g.name || '' }), dur: 5 });
+        break;
+      }
       case 'gate-open': {
         const g = game.world.gate;
         renderer.ripple(g.x + 0.5, g.y + 0.5, game.state.t, 'magenta');
@@ -353,6 +420,7 @@ function handleEvents(events) {
 // ---------------------------------------------------------------- menu actions
 function handleActions(actions) {
   for (const a of actions) {
+    if (a === 'mute') { toggleSound(); continue; }
     switch (ui.screen) {
       case 'title':
         if (a === 'confirm') { ui.screen = 'select'; ui.selected = Math.max(0, lastUnlocked()); }
@@ -413,7 +481,10 @@ function startRecord() {
     const routes = game.progress.routes || {};
     show_ = new RecordShow({ album: LEVELS.map((l) => ({ levelId: l.id, route: routes[l.id] || null })) });
   } else {
-    show_ = new RecordShow({ rec: recorder });
+    // the music says how long the record needs to hear its peak out; without it, the usual length
+    let seconds;
+    try { seconds = audio?.recordSeconds?.(game.state); } catch (err) { console.error('audio.recordSeconds', err); }
+    show_ = new RecordShow({ rec: recorder, seconds });
     prepareAhead(game.levelIndex + 1);
   }
   ui.screen = 'record';
@@ -507,14 +578,17 @@ function frame(now) {
   if (ui.messageT <= 0 && messageQueue.length && ui.screen === 'play') show(messageQueue.shift());
   if (game.state) sayTip();
 
-  if (audio && game.state && ui.screen !== 'title' && ui.screen !== 'select' && ui.screen !== 'unfold') {
+  syncSound(dtReal);
+  // a suspended record is not fed: its clock stands still, and voices would pile up to burst out on resume
+  const waiting = soundHeld() && audioCtx?.state !== 'running';
+  if (audio && !waiting && game.state && ui.screen !== 'title' && ui.screen !== 'select' && ui.screen !== 'unfold') {
     const evs = pendingEvents;
     pendingEvents = [];
     const heard = Object.assign({}, game.state, { events: playbackNow ? [] : evs });
     if (playbackNow) heard.playback = playbackNow;
     try { audio.update(heard); }
     catch (err) { console.error('audio.update', err); }
-  } else {
+  } else if (!waiting) {
     pendingEvents.length = 0;
   }
 
@@ -525,6 +599,7 @@ function frame(now) {
   ui.completed = game.progress.completed;
   ui.progress = game.progress;
   renderer.draw(ui.screen === 'title' || ui.screen === 'select' || ui.screen === 'unfold' ? null : game.state, ui);
+  if (soundLineT > 0) { soundLineT -= dtReal; drawSoundLine(); }
 }
 
 // ---------------------------------------------------------------- boot
@@ -538,8 +613,9 @@ window.addEventListener('blur', () => { away = true; if (ui.screen === 'play') u
 window.addEventListener('focus', () => { away = false; });
 document.addEventListener('visibilitychange', () => {
   if (!audioCtx) return;
-  if (document.hidden) audioCtx.suspend().catch(() => {});
-  else audioCtx.resume().catch(() => {});
+  // frames stop in a hidden tab, so it is held at once; coming back it fades up, unless the pause screen is still up
+  if (document.hidden) { fade = 0; sendVolume(); suspendAudio(); }
+  else if (!soundHeld()) resumeAudio();
 });
 
 window.__contours = { game, get audio() { return audio; }, get audioReady() { return audioStarting; }, renderer, ui, enterLevel, startAudio };

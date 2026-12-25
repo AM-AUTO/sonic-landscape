@@ -17,6 +17,7 @@ export const CHANNELS = Object.freeze({
   tex:    { gain: 0.8,  reverb: 0.4,  delay: 0.05, grain: 0.05, duck: true },
   drone:  { gain: 0.8,  reverb: 0.45, delay: 0.06, grain: 0.06, duck: true },   // the common tone, so a cut can leave it
   swell:  { gain: 0.9,  reverb: 0.07, delay: 0.0,  grain: 0.0,  duck: false },  // the written noise climb: dry, so its cut is a cut
+  whistle: { gain: 1.3, reverb: 0.45, delay: 0.22, grain: 0.05, duck: false },  // the second lead: breath and bowed metal, high up
   grain:  { gain: 0.8,  reverb: 0.35, delay: 0.12, grain: 0.0,  duck: false },  // the granular cloud's return
   harm:   { gain: 0.4,  reverb: 0.22, delay: 0.1,  grain: 0.04, duck: false },
   ground: { gain: 0.38,  reverb: 0.14, delay: 0.04, grain: 0.02, duck: false },
@@ -292,6 +293,64 @@ export class Rig {
     });
   }
 
+  /**
+   * The second lead: noise bowed through three narrow bands (two a quarter of a semitone apart, beating, and one out of
+   * tune with the harmonic series) over a faint sine, sliding from the last note. `bend` in semitones leans it off pitch.
+   */
+  whistle(midi, t, dur, vel, { from = null, bend = 0 } = {}) {
+    if (!Number.isFinite(midi) || !Number.isFinite(t) || !(dur > 0) || !(vel > 0.004)) return;
+    t = Math.max(t, this.ctx.currentTime);
+    if (this.trace) this.trace.push({ t, role: 'whistle', midi, dur, vel, tune: this.tune });
+    this.safe(() => {
+      const ctx = this.ctx, hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
+      const f = hz(midi + this.tune + bend), f0 = from === null ? f : hz(from + this.tune);
+      const att = Math.min(1.1, dur * 0.3), glide = Math.min(0.7, dur * 0.35), end = t + dur;
+      const out = this.inp.whistle.input;
+      const env = (g, peak) => { g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + att); g.gain.linearRampToValueAtTime(peak * 0.75, end); g.gain.linearRampToValueAtTime(0, end + 0.5); };
+      const slide = (param, mult) => { param.setValueAtTime(f0 * mult, t); param.exponentialRampToValueAtTime(f * mult, t + glide); };
+      const lfo = new OscillatorNode(ctx, { type: 'sine', frequency: 3.6 + (midi % 5) * 0.31 });
+      const depth = new GainNode(ctx, { gain: f * 0.011 });
+      lfo.connect(depth);
+      const made = [lfo];
+      for (const [pan, mult, q, gain, off] of [[-0.55, 1, 34, 1, 0], [0.55, 1.0146, 34, 0.75, 1.7], [0.15, 2.76, 60, 0.3, 2.9]]) {
+        if (f * mult > 11000) continue;
+        const src = new AudioBufferSourceNode(ctx, { buffer: this.noise('white'), loop: true });
+        const bp = new BiquadFilterNode(ctx, { type: 'bandpass', frequency: f * mult, Q: q });
+        const g = new GainNode(ctx, { gain: 0 });
+        slide(bp.frequency, mult); depth.connect(bp.frequency);
+        src.connect(bp); bp.connect(g); env(g, vel * gain * 6);
+        let tail = g;
+        if (typeof StereoPannerNode === 'function') { tail = new StereoPannerNode(ctx, { pan }); g.connect(tail); }
+        tail.connect(out);
+        src.start(t, off); src.stop(end + 0.6);
+        made.push(src);
+      }
+      const o = new OscillatorNode(ctx, { type: 'sine', frequency: f });
+      const og = new GainNode(ctx, { gain: 0 });
+      slide(o.frequency, 1); depth.connect(o.frequency); o.connect(og); og.connect(out); env(og, vel * 0.05);
+      for (const x of [o, lfo]) { x.start(t); x.stop(end + 0.6); }
+      o.onended = () => { try { for (const x of [...made, o, og, depth]) x.disconnect(); } catch (e) { /* gone */ } };
+    });
+  }
+
+  /** the shut gate's own voice: a low A and its fifth, swelling as the stone nears it (0..1) */
+  hum(level, t) {
+    if (!Number.isFinite(level) || !Number.isFinite(t)) return;
+    level = Math.max(0, Math.min(1, level));
+    if (!this.humNode && level < 0.01) return;
+    this.safe(() => {
+      const ctx = this.ctx;
+      if (!this.humNode) {
+        const g = new GainNode(ctx, { gain: 0 }), lp = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 240, Q: 2 });
+        const oscs = [[110, 'sawtooth'], [110.7, 'sawtooth'], [164.8, 'triangle']].map(([hz, type]) => { const o = new OscillatorNode(ctx, { type, frequency: hz }); o.connect(lp); o.start(); return o; });
+        lp.connect(g); g.connect(this.inp.drone.input);
+        this.humNode = { g, lp, oscs };
+      }
+      this.humNode.g.gain.setTargetAtTime(level * 0.16, t, 0.25);
+      this.humNode.lp.frequency.setTargetAtTime(180 + 900 * level * level, t, 0.4);
+    });
+  }
+
   /** a sine thump: pitch drops from 2.5x onto the note */
   sub(t, midi, dur, vel, { ch = 'piece', drop = 2.5 } = {}) {
     if (!Number.isFinite(t) || !Number.isFinite(midi) || !(vel > 0.004)) return;
@@ -345,6 +404,7 @@ export class Rig {
   allOff(t) {
     for (const [key, v] of this.inst) if (v && v.allOff) this.safe(() => v.allOff(t));
     if (this.cloudNode) this.safe(() => this.cloudNode.allOff(t));
+    this.hum(0, t);
   }
 
   dispose() {
@@ -352,6 +412,7 @@ export class Rig {
     if (this.windNodes) for (const b of this.windNodes.bands) this.safe(() => { b.src.stop(); b.lfo.stop(); });
     for (const v of this.inst.values()) if (v && v.dispose) this.safe(() => v.dispose());
     for (const k of this.kits.values()) if (k.v && k.v.dispose) this.safe(() => k.v.dispose());
+    if (this.humNode) this.safe(() => { for (const o of this.humNode.oscs) o.stop(); });
     for (const v of [this.stylus, this.tape, this.cloudNode]) if (v && v.dispose) this.safe(() => v.dispose());
   }
 }

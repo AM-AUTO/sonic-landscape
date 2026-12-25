@@ -21,7 +21,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);
 const val = (n, d = null) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : d; };
 const live = argv.includes('--live');
-const levels = (val('--level') ? val('--level').split(',') : live ? ['0'] : IDS).map((l) => (/^\d+$/.test(l) ? Number(l) : IDS.indexOf(l)));
+const levels = (val('--level') && val('--level') !== 'all' ? val('--level').split(',') : live && !val('--level') ? ['0'] : IDS).map((l) => (/^\d+$/.test(l) ? Number(l) : IDS.indexOf(l)));
 if (levels.some((n) => n < 0 || n >= IDS.length)) { console.error('unknown level; use 0..7 or ' + IDS.join(',')); process.exit(2); }
 const outDir = path.resolve(root, val('--out', 'out/v3/shots'));
 fs.mkdirSync(outDir, { recursive: true });
@@ -170,6 +170,8 @@ async function runLive(n) {
   await page.mouse.click(384, 216);                  // the user gesture that starts audio
   let audioUp = !muted;
   if (!muted) await page.waitForFunction('window.__contours.audio', null, { timeout: 30000, polling: 200 }).catch(() => { audioUp = false; errors.push('audio object never appeared'); });
+  // the sheet unfolds first: measure play, not loading
+  await page.waitForFunction("window.__contours.ui.screen === 'play'", null, { timeout: 45000, polling: 200 }).catch(() => errors.push('the level never reached the play screen'));
   const startup = await page.evaluate(() => ({ long: window.__long ? window.__long.slice() : null, gaps: window.__gaps.length }));
   await page.waitForTimeout(1500);
   const a = await page.evaluate(() => ({ wall: performance.now(), audio: window.__contours.audio?.ctx.currentTime ?? null, gaps: window.__gaps.length, long: window.__long?.length ?? 0, t: window.__contours.game.state.t }));
@@ -187,7 +189,8 @@ async function runLive(n) {
     startupLongTasks: startup.long && { count: startup.long.length, maxMs: Math.max(0, ...startup.long.map((l) => l.ms)) },
     audioLogEntries: b.logLen, audioErrors: b.audioErrors, errors: [...new Set(errors)],
   };
-  console.log(JSON.stringify(res, null, 1));
+  if (levels.length === 1) console.log(JSON.stringify(res, null, 1));
+  else console.log(`  ${id}: clock ${res.audioClockRatio}  fps ${res.fps}`);
   if (!muted && (!audioUp || res.audioState !== 'running')) failures.push(`${id}: audio not running`);
   if (res.audioClockRatio !== null && res.audioClockRatio < 0.97) failures.push(`${id}: audio clock ran at ${res.audioClockRatio}x wall clock (dropouts; load ${res.loadAvg[0]} on ${res.cpus} cpus)`);
   for (const e of [...res.audioErrors, ...res.errors]) failures.push(`${id}: ${String(e).split('\n')[0]}`);
@@ -199,6 +202,8 @@ if (live) {
   const out = [];
   for (const n of levels) { try { out.push(await runLive(n)); } catch (e) { failures.push(`${IDS[n]}: ${String(e.message || e).split('\n')[0]}`); } }   // one at a time: this measures performance
   fs.writeFileSync(path.join(outDir, 'live.json'), JSON.stringify(out, null, 1));
+  console.log('\nlevel          clock    fps  dropped%  long tasks n/total/max ms  startup n/max ms  load  audio errors');
+  for (const r of out) console.log(`${r.id.padEnd(13)} ${String(r.audioClockRatio ?? '-').padStart(6)} ${String(r.fps).padStart(6)} ${String(r.droppedFramesPct).padStart(9)}  ${r.longTasks ? `${r.longTasks.count}/${r.longTasks.totalMs}/${r.longTasks.maxMs}` : '-'}`.padEnd(68) + `${r.startupLongTasks ? `${r.startupLongTasks.count}/${r.startupLongTasks.maxMs}` : '-'}`.padEnd(18) + `${String(r.loadAvg[0]).padEnd(6)}${r.audioErrors.length + r.errors.length}`);
 } else {
   let next = 0;
   await Promise.all(Array.from({ length: Math.min(Number(val('--parallel', 2)), levels.length) }, async () => {

@@ -107,8 +107,11 @@ export const PAUSE = Object.freeze({
     Object.freeze({ id: 'map', label: 'THE SHEET' }),
     Object.freeze({ id: 'tracks', label: 'THE TRACKS' }),
   ]),
-  footer: 'ESC ROW ON',
+  footer: 'ESC ROW ON · N SOUND',
 });
+
+/** The line shown when N switches the sound. */
+export const SOUND = Object.freeze({ on: 'SOUND ON', off: 'SOUND AFF' });
 
 export const NOTES = Object.freeze({
   heading: 'FIELD NOTES',
@@ -181,11 +184,13 @@ export const BANNER = Object.freeze({
   gateStone: Object.freeze({ title: 'THE BEALACH STANE READS: {keys}', sub: 'Wauken them sae they soond thegither.' }),
   gateUnlocks: Object.freeze({ title: 'THE BEALACH UNSTEEKS', sub: '{name} — row through it' }),
   gateOpen: 'THE BEALACH STAUNS OPEN. ROW THROUGH.',
+  gateOpening: Object.freeze({ title: 'THE BEALACH IS WAUKENIN', sub: 'Mak for {name}. She opens on the beat.' }),
+  gateWait: 'SHE\'S NO OPEN YET. CIRCLE HER AN HEAR THE HUM.',
 });
 
 /** Grouped view of everything above, for tests and tools/export-text.mjs. */
 export const TEXT = Object.freeze({
-  title: TITLE, select: SELECT, pause: PAUSE, notes: NOTES, complete: COMPLETE,
+  title: TITLE, select: SELECT, pause: PAUSE, sound: SOUND, notes: NOTES, complete: COMPLETE,
   hud: HUD, map: MAP, intro: INTRO, banner: BANNER, hint: HINT, gestureTag: GESTURE_TAG,
   phase: PHASE_WORD, typeLabel: TYPE_LABEL, shortLabel: SHORT_LABEL, artefact: ARTEFACT_NAMES,
   typeRole: TYPE_ROLE, typeNoun: TYPE_NOUN,

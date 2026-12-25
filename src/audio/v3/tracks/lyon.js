@@ -75,7 +75,8 @@ export default {
       swell: { at: 2, bars: 3, every: 16 }, fx: { size: 6, delay: '3/8', fb: 0.4, crunch: 0.15 }, trim: -3.5 },
     key3: { lead: 'theme2', pad: 0.7, bright: 0.5, bass: ['walk', 'step'], drums: ['broke', 'broke2'], fills: ['fill1', 'fill2'], comp: 'rip2', counter: true, theme: 'full', fx: { size: 7, delay: '3/8', fb: 0.42, crunch: 0.15 }, trim: -3.5 },
     // the piano alone again, loud now, with the whole room open behind it (one blow from the band on the Bb)
-    peak: { pad: 0, bright: 0.85, comp: 'rip3', theme: 'full', from: 3, fx: { size: 12, delay: '3/8', fb: 0.5, crunch: 0 }, trim: 0 },
+    peak: { pad: 0, bright: 0.9, comp: 'rip3', theme: 'full', from: 3, double: 12,
+      brk: { at: 0, bars: 2, keep: ['theme'], grains: false, after: { pad: 0.85, comp: 'rip2', bass: ['walk'], drums: ['broke', 'broke2'], fills: ['fill1', 'fill2'], counter: true } }, fx: { size: 12, delay: '3/8', fb: 0.5, crunch: 0 }, trim: 0 },
     runout: { pad: 0.5, bright: 0.2, bass: ['slow'], theme: 'fragment', fx: { size: 12, delay: '3/8', fb: 0.5, crunch: 0 }, trim: -9 },
   },
   surprise: { kind: 'onehit', on: 'Gmadd9/Bb' },

@@ -133,6 +133,10 @@ function mockRec(i) {
 }
 const routeOf = (rec) => ({ points: rec.samples.filter((_, i) => i % 6 === 0).map(p => [Math.round(p.x), Math.round(p.y)]), marks: rec.marks.map(m => ({ x: Math.round(m.x), y: Math.round(m.y), type: m.type })) });
 Object.assign(window.P, {
+  /** the gate opening (state.gate mocked): the stone has left the last POI toward the gate */
+  opening(id, p) { level(id); const q = w.pois.find(a => a.type === w.gate.chain[w.gate.chain.length - 1]) || w.pois[0]; const dx = w.gate.x - q.x, dy = w.gate.y - q.y, D = Math.hypot(dx, dy);
+    const o = { x: q.x + dx / D * 18, y: q.y + dy / D * 18, awake: [q.id], vx: dx / D * 8, vy: dy / D * 8, tod: 0.3 }; fresh(); R._R.stone.openFrom = null;
+    for (let k = 0; k < 40; k++) { clock += 1/60; const s = state(o); s.gate = { phase: 'opening', p }; draw(s, { clock: { beat: 4 + k/40 } }); } audit(); return full(3); },
   /** the game's own recorder and record show driving the screen */
   real(id, at, album) { level(id); fresh(); const mr = mockRec(li); const rec = new Recorder(); const s0 = state({});
     mr.samples.forEach((p, k) => rec.push({ t: k / 10, form: 0, player: { ...s0.player, x: p.x, y: p.y, speed: 8, spin: { rate: 14 } }, events: k % 90 === 45 ? [{ type: 'poi', full: true, poi: { type: 'cairn' }, power: 1 }] : k % 37 === 9 ? [{ type: 'hit', kind: 'stone', impact: .5 }] : k === mr.samples.length - 1 ? [{ type: 'level-complete' }] : [] }));
@@ -168,6 +172,7 @@ if (sel('screens')) for (const n of ['map', 'complete', 'pause']) await save('sc
 if (sel('record')) { for (const [i, u] of [[0, 0.3], [6, 0.62], [0, 1], [5, 0.8]]) await save(`record-${i + 1}-${Math.round(u * 100)}`, `P.record(${i},${u})`); for (const u of [-0.5, 0.55, 1]) await save(`record-album-${Math.round(u * 100)}`, `P.album(${u})`); await save('select', 'P.select()'); }
 if (sel('prints')) for (const id of ORDER) for (const ph of ['day', 'dusk', 'night']) { const t = await page.evaluate(`P.tod('${id}','${ph}')`); if (t == null) console.log('no', ph, id); else await save(`r3-${id}-${ph}`, `P.place('${id}',{tod:${t},n:8,sc:1})`); }
 if (sel('awake')) for (const [id, t, tod] of [['corryvreckan', 'bothy', 0.35], ['corryvreckan', 'bothy', 0.88], ['cruachan', 'waterfall', 0.35], ['corryvreckan', 'waterfall', 0.35], ['lyon', 'waterfall', 0.35], ['coe', 'crag', 0.35], ['cairngorm', 'crag', 0.35], ['corryvreckan', 'stone', 0.35], ['rannoch', 'lochan', 0.35]]) await save(`r3-awake-${t}-${id}${tod > .8 ? '-night' : ''}`, `P.place('${id}',{poi:'${t}',dx:7,dy:5,wake:true,tod:${tod}})`);
+if (sel('opening')) for (const [id, ps] of [['corryvreckan', [0.08, 0.35, 0.7, 1]], ['rannoch', [0.35]], ['cuillin', [0.5]]]) for (const p of ps) await save(`r4-open-${id}-${Math.round(p * 100)}`, `P.opening('${id}',${p})`);
 if (sel('gesture')) for (const [i, t] of [[0, 'cairn'], [5, 'trig']]) await save('gest-' + t, `P.place(${i},{poi:'${t}',dx:8,dy:6,gest:true})`);
 if (sel('gatef')) for (const [i, gx, gy] of [[0, 16, -14], [5, 20, 8]]) await save('gate-' + i, `P.place(${i},{gate:true,gx:${gx},gy:${gy},n:200})`);
 if (sel('fast')) await save('fast', `P.place(5,{vx:17,vy:6,tod:.35,n:90})`);

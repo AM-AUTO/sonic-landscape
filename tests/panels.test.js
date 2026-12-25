@@ -67,7 +67,7 @@ test('ridge panels are each track\'s own place: the skyline comes from its heigh
   assert.equal(new Set(big).size, 8);
   const p = getProfile(5);
   assert.equal(p.bands.length, 3);
-  assert.ok(p.bands.every((b) => b.length === 256 && b.every((v) => v >= 0 && v <= 1)));
+  assert.ok(p.bands.every((b) => b.length === p.size && b.every((v) => v >= 0 && v <= 1)));
   // locked tracks are painted in cold greys only: the colour is the reward
   const grey = new Set(['ink', 'night', 'dusk', 'rock'].map((n) => PAL_U32_LIST[Object.keys(PAL).indexOf(n)]));
   const locked = freshBase({ kind: 'ridge', levelIndex: 0, locked: true }, THUMB.w, THUMB.h);

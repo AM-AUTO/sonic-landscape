@@ -187,10 +187,10 @@ export default {
 
     // lochs and the moss lochans
     yield;
-    T.loch({ x: 143, y: 186, rx: 6.5, ry: 4, angle: 0.5, level: 117.6, depth: 3, kind: 'lochan' });     // Loch Righ Mòr
+    T.loch({ x: 162, y: 191, rx: 9, ry: 8, angle: 0.5, level: 117.6, depth: 3, kind: 'lochan' });      // Loch Righ Mòr
     yield;
     T.loch({ x: 318, y: 287, rx: 5, ry: 3.2, angle: 0.9, depth: 3, kind: 'lochan' });                   // Loch an t-Siob
-    const keep = [...T.avoidAlong(track, 6), { x: 143, y: 186, r: 12 }, { x: 200, y: 230, r: 12 }];
+    const keep = [...T.avoidAlong(track, 6), { x: 162, y: 191, r: 24 }, { x: 200, y: 230, r: 12 }];
     yield;
     yield* T.steps.lochans({ count: 46, area: { x0: 112, y0: 160, x1: 226, y1: 228 }, rmin: 1.4, rmax: 4.2, avoid: keep, depth: 1.5, prefer: 'low', tries: 8, aspect: 2 });
     yield;
@@ -226,7 +226,7 @@ export default {
     yield;
     T.label(250, 246, 'Loch Tarbert', 'water');
     yield;
-    T.label(143, 186, 'Loch Righ Mòr', 'water');
+    T.label(162, 191, 'Loch Righ Mòr', 'water');
     yield;
     T.label(170, 210, 'A\' Mhòinteach', 'feature');     // * the moss
     yield;
@@ -243,6 +243,8 @@ export default {
     screeSlope: 0.42, screeBand: 3, screeMinH: 330, streamThreshold: 900, riverThreshold: 3200, fallDrop: 22,
     adjust(x, y, h, slope, c) {
       const d = seaDist ? seaDist[y * S0 + x] : 99;
+      // firm turf round Loch Righ Mòr: the first water anyone charges must not be guarded by a bog
+      if (c === 2 && (x - 162) * (x - 162) + (y - 191) * (y - 191) < 28 * 28) return 0;
       // oak and birch on the sheltered east shore only
       if ((c === 0 || c === 2) && x > 236 && y < 250 && d > 2 && d < 34 && h < 150 && slope < 0.5) {
         const n = islandNoise ? islandNoise.fbm(x * 0.06 + 31, y * 0.06 - 7, 3) : 0;
@@ -264,7 +266,7 @@ export default {
   spawn: { x: 211, y: 31 },
   pois: [
     // chain 1: skim the moss lochan
-    { id: 'loch-righ-mor', type: 'lochan', name: 'Loch Righ Mòr', x: 144, y: 192, hint: 'A black lochan in the moss. Tak a lang rin an skite ower it.' },
+    { id: 'loch-righ-mor', type: 'lochan', name: 'Loch Righ Mòr', x: 162, y: 191, onWater: true, hint: 'A black lochan in the moss. Tak a lang rin an skite ower it.' },
     // chain 2: strike the cairn on the shoulder of the Paps
     { id: 'carn-an-oir', type: 'cairn', name: "Càrn Gualainn an Òir", x: 294, y: 299, hint: "A cairn on the Pap's shouther. Come doun aff the tap an dunt it." },   // * name
     { id: 'clach-na-caillich', type: 'stone', name: 'Clach na Caillich', x: 206, y: 46, hint: 'Her stane abune the coire. Chap it three times tae hear her washin.' },            // * name

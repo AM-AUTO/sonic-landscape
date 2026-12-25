@@ -92,7 +92,7 @@ export default {
     key2: { chords: 'later', lead: 'theme3', pad: 0.9, pad2: 0.7, bright: 0.55, bass: ['walk', 'push'], drums: ['stride', 'stride2'], fills: ['fill1'], comp: 'sway', counter: true, theme: 'full',
       swell: { at: 4, bars: 4, every: 16 }, brk: { at: 8, bars: 2, every: 16, keep: ['bass', 'theme'], after: { comp: 'drive' } }, fx: { size: 5, delay: '3/16', fb: 0.45, crunch: 0.22 }, trim: -3.5 },
     key3: { chords: 'later', lead: 'theme4', pad: 0.95, pad2: 0.8, bright: 0.65, bass: ['push'], drums: ['break2', 'stride2'], over: 'stride', fills: ['fill1', 'fill2'], comp: 'sway', counter: true, theme: 'full', fx: { size: 4.5, delay: '3/16', fb: 0.45, crunch: 0.28 }, trim: -3 },
-    peak: { bpm: 160, augment: 2, chords: 'replay', pad: 1, pad2: 1, bright: 0.9, bass: ['run', 'push'], drums: ['cut1', 'cut2', 'cut3', 'cut5'], fills: ['fill2', 'fill3'], comp: 'drive', counter: true, theme: 'full', double: -12,
+    peak: { bpm: 160, augment: 2, chords: 'replay', pad: 1, pad2: 1, bright: 0.9, bass: ['run', 'push'], drums: ['cut1', 'cut2', 'cut3', 'cut5'], fills: ['fill2', 'fill3'], comp: 'drive', counter: true, theme: 'full', double: 12,
       fx: { size: 4, delay: '1/4', fb: 0.4, crunch: 0.4 }, trim: -0.6 },
     runout: { pad: 0.8, pad2: 0.6, bright: 0.4, bass: ['pedal'], theme: null, fx: { size: 12, delay: '3/16', fb: 0.4, crunch: 0 }, trim: -8 },
   },

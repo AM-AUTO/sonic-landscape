@@ -84,7 +84,7 @@ export default {
     runout: { pad: 0.85, bright: 0.3, bass: ['low'], theme: 'full', fx: { size: 9, delay: '1/8', fb: 0.45, crunch: 0.1 }, trim: -8 },
   },
   // surprise: on a B7 in the peak the drums and bass vanish for two bars, strings alone, and drill4 tears back in
-  surprise: { kind: 'vanish', on: 'B7', after: 8, drill: 'drill4' },
+  surprise: { kind: 'vanish', on: 'B7', after: 3, drill: 'drill4' },
   a: { midi: 69, voice: 'strings', every: 4, step: 0, len: 62, vel: 0.24 },
   layers: {
     crag: { kind: 'edit' },

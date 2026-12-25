@@ -78,6 +78,33 @@ export function createRecordScreen({ R, ctx, fb, fbImg }) {
     return s;
   }
 
+  const ALBUM_N = 88;
+
+  /**
+   * Called as each level is set. Once the last track begins, the other seven album sheets are ordered from the worker
+   * so the finale opens with them. Without a worker nothing is done here: building them would stall the game.
+   */
+  function warm(level) {
+    if (!level || level.id !== LEVELS[LEVELS.length - 1].id || !startWorker()) return;
+    for (const l of LEVELS) if (l.id !== level.id) sheetOf(l, ALBUM_N);
+  }
+
+  /** a sheet not yet printed: folded paper in that glen's colours */
+  function folded(level, ox, oy, n) {
+    const day = palettesFor(level.id).day, base = day[ROLE.BASE], shade = day[ROLE.SHADE], line = day[ROLE.LINE];
+    const half = n >> 1, quarter = n >> 2;
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const panel = ((x / quarter) | 0) + ((y / half) | 0);
+      let c = panel & 1 ? (((x + y) & 1) === 0 ? shade : base) : base;
+      if (x % quarter === 0 || y === half) c = line;                        // the creases
+      else if (x % quarter === 1 || y === half + 1) c = U.snow;
+      if (x === 0 || y === 0 || x === n - 1 || y === n - 1) c = U.ink;
+      put(fb, ox + x, oy + y, c);
+    }
+    const acc = U[(level.palette && level.palette.accent) || 'magenta'] || U.magenta;
+    for (let y = 0; y < 14; y++) for (let x = 0; x < 30; x++) put(fb, ox + half - 15 + x, oy + half - 7 + y, x === 0 || y === 0 || x === 29 || y === 13 ? U.ink : y < 4 ? acc : U.paper);
+  }
+
   function prepareSingle(rec) {
     const route = normaliseRoute(rec);
     if (!route || !R.sheet) return null;
@@ -148,7 +175,7 @@ export function createRecordScreen({ R, ctx, fb, fbImg }) {
 
   /** all eight sheets laid out, played one after another */
   function drawAlbum(ui, list, t) {
-    const n = 88, u = clamp01((ui.record && ui.record.u) || 0);
+    const n = ALBUM_N, u = clamp01((ui.record && ui.record.u) || 0);
     if (!album || album.list !== list.map((e) => e.level.id).join()) album = { list: list.map((e) => e.level.id).join(), items: list.map((e) => ({ level: e.level, route: normaliseRoute(e.src), sheet: null, pre: null })) };
     const pos = u * list.length, now = Math.min(list.length - 1, pos | 0);
     // ask for every sheet at once; take at most one new one per frame, the one about to play first
@@ -171,7 +198,7 @@ export function createRecordScreen({ R, ctx, fb, fbImg }) {
         const [sx, sy] = play.drawSheet(fb, { thumb: it.sheet.thumb, pal: it.sheet.pal, pre: it.pre, route: it.route, f: it.route === NO_ROUTE ? -0.01 : f, ox, oy, t, done: u >= 1 && it.route !== NO_ROUTE ? 1 : 0, lift: true });
         if (i === now && u < 1 && it.route !== NO_ROUTE) play.stone(fb, sx, sy, [1, 0, 0, 0, Math.cos(t * 9), -Math.sin(t * 9), 0, Math.sin(t * 9), Math.cos(t * 9)], t, 3.6);
       } else {
-        for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) put(fb, ox + x, oy + y, ((x >> 3) + (y >> 3)) % 2 ? U.char : U.ink);
+        folded(it.level, ox, oy, n);
       }
       if (i === now && u < 1) for (let x = -2; x < n + 2; x++) { put(fb, ox + x, oy - 2, U.flame); put(fb, ox + x, oy + n + 1, U.flame); }
     }
@@ -210,5 +237,6 @@ export function createRecordScreen({ R, ctx, fb, fbImg }) {
       if (list) drawAlbum(ui, list, t); else drawOne(ui, t);
     },
     sleeve,
+    warm,
   };
 }

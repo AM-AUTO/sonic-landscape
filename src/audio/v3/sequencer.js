@@ -58,6 +58,9 @@ export class Sequencer {
     this.melodyCache = new Map(); this.drumCache = new Map();
     this.bars = 0; this.slip = 0; this.stick = null; this.done = new Set(); this.gates = {}; this.grain = null; this.cut = false;
     this.flat = null;
+    // the gate: when it will open (audio time), and what has been heard since it did
+    this.openT = null; this.openFrom = null; this.chainLen = 0; this.risen = false; this.left = Infinity;
+    this.recording = false; this.recordDone = false; this.completeT = null; this.peakBars = 0;
   }
 
   get sd() { return 60 / this.bpm / 4; }
@@ -91,6 +94,23 @@ export class Sequencer {
     this.runPulse(until, now);
   }
 
+  /**
+   * Put a bar line exactly on `target`, without touching the tempo: the bar under way is cut to a short pickup (its own
+   * last few 16ths) and whole bars run from there to the target.
+   */
+  align(target) {
+    const sd = this.sd, K = Math.round((target - this.tNext) / sd);
+    if (!Number.isFinite(K) || K < 0) return;
+    this.tNext += target - this.tNext - K * sd;
+    const lead = K % 16;
+    let step = lead === 0 ? Math.ceil(this.step / 16) * 16 : Math.floor(this.step / 16) * 16 + 16 - lead;
+    if (lead && !this.plan) step += 16;
+    this.step = step;
+    const c = this.clock(this.tNext), inBar = (step % 16) / 4;
+    this.segments.push({ t: this.tNext, beat: Math.round((c.beat - inBar) / 4) * 4 + inBar, bpm: this.bpm });
+    if (this.segments.length > 8) this.segments.shift();
+  }
+
   /** nearest grid time (in steps of `div` 16ths) at or after t */
   nextGrid(t, div = 1) {
     const sd = this.sd;
@@ -116,12 +136,33 @@ export class Sequencer {
 
   // ------------------------------------------------------------------ form
 
-  want() {
-    if (this.complete) return 'runout';
-    if (this.gateOpen) return 'peak';
+  /** the key section reached when the whole chain is awake: what the gate's opening plays */
+  lastKey() {
+    const keys = Object.keys(this.track.sections).filter((k) => k.startsWith('key')).sort();
+    return keys[Math.min(this.chainLen || keys.length, keys.length) - 1];
+  }
+
+  want(t = this.tNext) {
+    const late = this.openT !== null && t >= this.openT - 0.1;
+    if (this.complete) {
+      // the record plays over the peak; the run-out waits for the record to end. The last side keeps its own form:
+      // its peak holds only until the album record starts
+      if (this.final) return this.recording || this.recordDone || t - this.completeT > 3 ? 'runout' : 'peak';
+      if (this.recordDone || (!this.recording && t - this.completeT > 8 && this.peakBars >= 8)) return 'runout';
+      return 'peak';
+    }
+    if (this.gateOpen || late) return 'peak';
+    if (this.openT !== null) return 'opening';
     if (this.form <= 0) return 'wander';
     const keys = Object.keys(this.track.sections).filter((k) => k.startsWith('key')).sort();
     return keys[Math.min(this.form, keys.length) - 1] || 'wander';
+  }
+
+  /** a section's written data; the opening is the last key section, out in the open and held below the peak */
+  sectionDef(name) {
+    if (name !== 'opening') return this.track.sections[name];
+    const key = this.track.sections[this.lastKey()], peak = this.track.sections.peak;
+    return { ...key, theme: 'full', stateAt: 0, from: 0, brk: undefined, swell: undefined, trim: Math.min(key.trim || 0, (peak.trim || 0) - 5) };
   }
 
   /** who sings in this section, and how high */
@@ -131,8 +172,9 @@ export class Sequencer {
   enter(name, t) {
     const prev = this.section;
     this.section = name; this.origin = this.bar; this.recipe = null; this.slip = 0;
-    const S = this.track.sections[name];
+    const S = this.sectionDef(name);
     this.S = S;
+    if (name === 'opening') this.openFrom = t;
     const bpm = name === 'runout' ? this.bpm : (S.bpm || this.track.bpm);
     if (bpm !== this.bpm) {
       const last = this.segments[this.segments.length - 1];
@@ -144,7 +186,7 @@ export class Sequencer {
     this.rig.duck(0, t);
     // whatever the last section had cut, bent or broken is put back
     this.stick = null; this.flat = null; this.grain = null; this.cut = false;
-    this.vanish = null; this.forceDrums = null; this.replayed = false; this.silentFrom = undefined;
+    this.vanish = null; this.forceDrums = null; this.replayed = false; this.silentFrom = undefined; this.risen = false;
     this.rig.tune = 0;
     this.setGates({}, t);
     if (this.hooks.onSection) this.hooks.onSection(name, prev, t, S);
@@ -168,11 +210,14 @@ export class Sequencer {
   beginBar(t) {
     this.bar++;
     const rel0 = this.bar - this.origin;
-    const want = this.want();
+    let want = this.want(t);
+    if (this.section === 'peak' && want !== 'runout') want = 'peak';
+    // the gate and the end fall on any downbeat; everything else on a four-bar line
     if (this.section === null) this.enter(want, t);
-    else if (want !== this.section && (want === 'runout' || rel0 % 4 === 0)) this.enter(want, t);
+    else if (want !== this.section && (want === 'runout' || want === 'peak' || want === 'opening' || rel0 % 4 === 0)) this.enter(want, t);
+    if (this.section === 'peak') this.peakBars++;
     let rel = this.bar - this.origin - this.slip;
-    const base = this.track.sections[this.section];
+    const base = this.sectionDef(this.section);
     const plan = Array.from({ length: 16 }, () => []);
     this.plan = plan;
     const add = (step, fn) => { if (step >= 0 && step < 16) plan[step].push(fn); };
@@ -188,7 +233,18 @@ export class Sequencer {
     const B = base.brk;
     const brkPhase = B && rel >= B.at ? (rel - B.at) % (B.every || 1e9) : -1;
     const inBrk = brkPhase >= 0 && brkPhase < B.bars;
-    const S = B && B.after && rel >= B.at + B.bars ? { ...base, ...B.after } : base;
+    let S = B && B.after && rel >= B.at + B.bars ? { ...base, ...B.after } : base;
+    // the opening rises: brighter bar by bar, the drums filling more, then the floor taken away before the drop
+    let left = Infinity;
+    if (this.section === 'opening' && this.openT !== null) {
+      left = Math.max(1, Math.round((this.openT - t) / this.barDur));
+      const rise = this.rise = Math.max(0, Math.min(1, (t - this.openFrom) / Math.max(1, this.openT - this.openFrom)));
+      const br = base.bright || 0.5;
+      S = { ...S, bright: br * 0.7 + (1 - br * 0.7) * rise };
+      if (left <= 4) S.fillEvery = 2;
+      if (left <= 2) { S.bass = undefined; S.pad = (S.pad || 0) * 0.6; S.pad2 = 0; S.comp = undefined; S.seq = 0; S.over = undefined; }
+    }
+    this.left = left;
     this.S = S;
 
     // chord of this bar
@@ -221,13 +277,15 @@ export class Sequencer {
       return;
     }
     // while the record is turning over, only the common tone and a light step carry on
-    if (this.journey) { this.setGates({}, t); this.partA(info, 1); this.partDrums(info, 0.6, rel); this.bars++; return; }
+    if (this.journey) { this.setGates({}, t); this.partA(info, 1); if (!this.final) this.partDrums(info, 0.6, rel); this.bars++; return; }
 
     // the run-out thins itself bar by bar
     const fade = this.section === 'runout' ? Math.max(0.45, 1 - rel * 0.07) : 1;
-    const strip = this.stillT > 2 && this.section !== 'runout';
-    const solo = this.bothy;
+    const strip = this.stillT > 2 && this.section !== 'runout' && this.section !== 'opening' && !this.complete;
+    const solo = this.bothy && left > 4 && !this.complete;
     this.stripped = strip;
+    // while the record plays over the peak, the journey needs room in front of the band
+    const carve = this.recording && !this.final;
 
     const cut = this.surprise(info, fade);
     if (cut) { if (this.hooks.onBar) this.hooks.onBar(info); this.bars++; return; }
@@ -240,17 +298,17 @@ export class Sequencer {
         this.partBass(info, fade);
         this.partDrums(info, fade, rel);
         this.partComp(info, fade);
-        this.partSeq(info, fade);
-        this.partLayers(info, fade);
+        if (!carve) { this.partSeq(info, fade); this.partLayers(info, fade); }
       } else if (strip && !solo) this.partStill(info);
       this.partTheme(info, fade, strip, solo);
       if (!solo) {
-        if (!strip && !chord.cameo) this.partCounter(info, fade);
+        if (!strip && !chord.cameo && !carve) this.partCounter(info, fade);
         this.partA(info, fade);
-        this.partGhost(info, strip);
-        this.partFleck(info);
+        if (!carve) { this.partGhost(info, strip); this.partFleck(info); }
       }
     }
+    if (!solo) this.partWhistle(info, strip);
+    if (this.section === 'opening') this.partOpening(info, left);
     this.partSwell(info);
     this.partTag(info);
     if (this.hooks.onBar) this.hooks.onBar(info);
@@ -263,13 +321,14 @@ export class Sequencer {
   breakdown(info, fade, B, phase) {
     const keep = new Set(B.keep || []);
     const { add, t } = info;
-    this.setGates({ drums: 0, comp: 0, pad: keep.has('pad') ? 1 : 0, bass: keep.has('bass') ? 1 : 0, acid: keep.has('bass') ? 1 : 0, lead: keep.has('theme') ? 1 : 0 }, t);
+    this.setGates({ drums: 0, comp: B.grains === false ? 1 : 0, pad: keep.has('pad') ? 1 : 0, bass: keep.has('bass') ? 1 : 0, acid: keep.has('bass') ? 1 : 0, lead: keep.has('theme') ? 1 : 0 }, t);
     if (keep.has('pad')) this.partPad(info, fade, false, false);
     if (keep.has('bass')) this.partBass(info, fade);
     if (keep.has('theme')) this.partTheme(info, fade, false, false);
+    if (B.grains === false) this.partComp(info, fade);
     this.partA(info, fade);
     if (phase === 0) {
-      this.grain = { from: t, to: t + B.bars * info.barDur };
+      if (B.grains !== false) this.grain = { from: t, to: t + B.bars * info.barDur };
       this.log({ t, kind: 'breakdown', bars: B.bars, keep: [...keep] });
     }
     // the way back: a short breath in, then a blow on the line
@@ -284,6 +343,45 @@ export class Sequencer {
     if (kit) { this.rig.hit(kit, 'crash', t, 0.7); this.rig.hit(kit, 'kick', t, 1); }
     this.rig.sub(t, fold(chord.bass, 31, 43), big ? 2.5 : 1.2, big ? 0.85 : 0.6);
     if (big || !kit) this.rig.note('layer', { voice: 'fm', patch: 'gong' }, fold(chord.bass, 40, 51), t, 3, big ? 0.8 : 0.5);
+  }
+
+  /** the run at the gate: a noise climb that dies on the downbeat, a roll, and a breath of nothing before it */
+  partOpening(info, left) {
+    const { t, add } = info;
+    if (this.openT === null) return;
+    if (!this.risen) {
+      const from = Math.max(t, this.openT - 16), dur = this.openT - 0.05 - from;
+      if (dur > 1) {
+        this.risen = true;
+        this.rig.swell(from, dur, { peak: 0.14, f0: 350, f1: 9000 });
+        this.log({ t: from, kind: 'swell', bars: dur / info.barDur, seconds: dur });
+      }
+    }
+    if (left > 1) return;
+    const kit = this.kitFor(this.bpm);
+    if (kit) {
+      for (let i = 0; i < 8; i += 2) add(i, (tt) => this.rig.hit(kit, 'snare', tt, 0.3 + i * 0.03));
+      for (let i = 8; i < 12; i++) add(i, (tt) => this.rig.hit(kit, 'snare', tt, 0.5 + (i - 8) * 0.05));
+      add(12, (tt) => this.rig.hit(kit, 'snare', tt, 0.7, { retrig: { n: 6, div: 10, curve: 0.85, pitch: 7 } }));
+    }
+    add(14, (tt) => this.setGates({ drums: 0, bass: 0, acid: 0, pad: 0, comp: 0, drone: 0, lead: 0, whistle: 0 }, tt));
+  }
+
+  /** the second lead: a bowed, breathy line high above the tune that leans off pitch (tracks that write one) */
+  partWhistle(info, strip) {
+    const line = this.track.whistle, level = info.S.whistle;
+    if (!line || !level) return;
+    const notes = this.whistleNotes || (this.whistleNotes = melody(line));
+    const b = info.at % line.length;
+    for (let k = 0; k < notes.length; k++) {
+      const n = notes[k];
+      if (n.step < b * 16 || n.step >= (b + 1) * 16) continue;
+      const i = n.step - b * 16, midi = snap(n.midi, info.chord);
+      const prev = notes[(k + notes.length - 1) % notes.length].midi;
+      // every third note leans a quarter-tone flat or sharp and stays there
+      const bend = (k + Math.floor(info.at / line.length)) % 3 === 2 ? (k % 2 ? 0.5 : -0.5) : 0;
+      info.add(i, (t) => this.rig.whistle(midi, t, n.dur * this.sd * 1.05, level * (strip ? 0.6 : 1), { from: snap(prev, info.chord), bend }));
+    }
   }
 
   /** the written noise gesture: a long climb in the upper air, cut dead */
@@ -324,7 +422,7 @@ export class Sequencer {
 
     if (X.kind === 'stick') {
       // the cartridge sticks on the borrowed bar
-      const where = /^key[34]$/.test(this.section) || (peak && rel >= 2);
+      const where = this.section === 'opening' || this.section === 'key4' || (peak && rel >= 2);
       if (!this.stick && !this.done.has(X.kind) && where && chordStart && chord.sym === X.on) {
         say();
         this.stick = { rel, n: 0, times: X.times };
@@ -335,15 +433,16 @@ export class Sequencer {
       }
       return false;
     }
-    if (X.kind === 'offset') { if (!this.done.has(X.kind) && this.late(rel)) say(); return false; }
     if (!peak) return false;
+    if (X.kind === 'offset') { if (!this.done.has(X.kind)) say(); return false; }
 
     if (X.kind === 'latekick') { if (rel === X.at) say(); return false; }
     if (X.kind === 'onehit') {
       if (!this.done.has(X.kind) && chordStart && chord.sym === X.on) {
         say();
         add(0, (tt) => {
-          const kit = this.kitFor(this.bpm);
+          // on its own channel: the drums may be cut when it falls
+          const kit = this.track.kit ? this.rig.kit(this.track.kit, this.bpm, 'kitp') : null;
           for (const [n, v] of [['kick', 1], ['snare', 1], ['crash', 0.9], ['rim', 0.8], ['tom', 0.8]]) this.rig.hit(kit, n, tt, v);
           this.rig.sub(tt, fold(chord.bass, 31, 43), 3, 0.9);
         });
@@ -367,7 +466,7 @@ export class Sequencer {
       if (k >= 0 && k < X.bars) {
         if (k === 0) say();
         this.cut = true;
-        this.setGates({ drums: 0, comp: 0, pad: 0, bass: 0, lead: 0, acid: 0, tex: k === X.bars - 1 ? 1 : 0, piece: 0, piece2: 0, harm: 0, ground: 0, drone: 1 }, t);
+        this.setGates({ drums: 0, comp: 0, pad: 0, bass: 0, lead: 0, acid: 0, tex: k === X.bars - 1 ? 1 : 0, piece: 0, piece2: 0, harm: 0, ground: 0, whistle: 0, drone: 1 }, t);
         if (k === 0) add(0, (tt) => this.rig.note('a', { voice: 'fm', patch: 'choir' }, this.track.a.midi, tt, info.barDur * X.bars, 0.55, { attack: 0.05 }));
         // the way back is heard coming
         if (k === X.bars - 1) add(8, (tt) => this.rig.swell(tt, this.sd * 8, { peak: 0.38, f0: 300, f1: 8000 }));
@@ -424,19 +523,10 @@ export class Sequencer {
     this.log({ t, kind: 'one-a' });
   }
 
-  /**
-   * The break that comes back half a bar late: from the return of the first key section's breakdown on, and through the
-   * peak. (A player who opens the gate next to the last place hears only a bar or two of peak, so it cannot wait for it.)
-   */
-  late(rel) {
-    const B = this.track.sections.key1.brk;
-    return this.section === 'peak' || (this.section === 'key1' && rel >= B.at + B.bars);
-  }
-
   /** every soft voice gone: three bare squares play the arrangement, dry */
   squares(info, k) {
     const { add, t, chord } = info;
-    this.setGates({ drums: 0, pad: 0, drone: 0, acid: 0, tex: 0, piece: 0, piece2: 0 }, t);
+    this.setGates({ drums: 0, pad: 0, drone: 0, acid: 0, tex: 0, piece: 0, piece2: 0, whistle: 0 }, t);
     this.cut = true;
     if (k === 0) add(0, (tt) => { for (const ch of ['lead', 'comp', 'bass']) this.rig.sends(ch, { reverb: 0, delay: 0 }, tt, 0.01); });
     const sq = { voice: 'psg', vel: 0.5 };
@@ -494,10 +584,17 @@ export class Sequencer {
 
   human(amount = 1) { return (this.rng.float() - 0.5) * 2 * (this.track.human || 0) * amount; }
 
-  voiced(chord, v) {
-    const p = chord.pad.slice();
-    if (v === 1 && p.length > 3) p.splice(p.length - 2, 1, p[p.length - 2] - 12);   // drop the second voice from the top
-    if (v === 2) p[0] = p[0] >= 43 ? p[0] - 12 : p[0] + 12 > p[1] ? p[0] : p[0] + 12;
+  /** the written voicing, opened out: with a bass playing the pad drops its root, and only two voices stay in G3-A4 */
+  voiced(chord, v, hasBass = false) {
+    const p = chord.pad.slice().sort((a, b) => a - b);
+    if (hasBass && p.length > 3 && p[0] < 52) p.shift();
+    else if (v === 2 && p[0] >= 43) p[0] -= 12;
+    const crowd = p.filter((m) => m >= 55 && m <= 69);
+    // the ones that give up their place go up an octave; which ones is the phrase's choice
+    for (let k = 0; crowd.length - k > 2; k++) {
+      const m = crowd[v === 1 ? crowd.length - 1 - k : k], i = p.indexOf(m);
+      if (i >= 0) p[i] = m + 12;
+    }
     return [...new Set(p)].sort((a, b) => a - b);
   }
 
@@ -506,7 +603,7 @@ export class Sequencer {
     const long = this.chordBars >= 2 && this.chordPos === Math.floor(this.chordBars / 2);
     if (!(info.chordStart || info.rel === 0 || long)) return;
     const vi = this.recipe.voicing[info.rel % 4];
-    const voicing = this.voiced(chord, long ? (vi + 1) % 3 : vi);
+    const voicing = this.voiced(chord, long ? (vi + 1) % 3 : vi, !!(S.bass && S.bass.length) && !solo && !strip);
     const left = (this.chordBars - this.chordPos) * barDur;
     const dur = (long ? left : Math.min(left, barDur * (this.chordBars >= 2 ? Math.ceil(this.chordBars / 2) : this.chordBars))) * 1.03;
     const scale = (long ? 0.8 : 1) * fade * (solo ? 0.3 : 1) * (strip ? 0.85 : 1);
@@ -641,8 +738,8 @@ export class Sequencer {
     const vel = fade * (this.section === 'peak' ? 1 : 0.9);
     // the surprises that live in the drums
     const X = this.track.surprise, how = {};
-    if (X && X.kind === 'offset' && this.late(rel)) how.rotate = X.steps;
     if (this.section === 'peak' && X) {
+      if (X.kind === 'offset') how.rotate = X.steps;
       if (X.kind === 'latekick') {
         const k = rel - X.at;
         if (k >= 0 && k < X.gone) how.noKick = true;
@@ -650,6 +747,8 @@ export class Sequencer {
       }
     }
     const shown = noHat ? { hits: pat.hits.map((a) => a.filter((h) => h.name !== 'hat')), slices: pat.slices } : pat;
+    // the last two bars before the gate have no floor under them
+    if (this.section === 'opening' && this.left <= 2) how.noKick = true;
     this.playDrums(info, shown, vel, how);
     if (S.over && !(fills.length && b === 7)) this.playDrums(info, this.drumsOf(S.over), vel * 0.7, { ...how, hitsOnly: true });
     const kit = this.kitFor(this.bpm);
@@ -687,7 +786,8 @@ export class Sequencer {
       while (i + n < 16 && toks[i + n] === '.') n++;
       if (c.kind === 'stab') {
         const v = P.vel * fade * (tk === 'S' ? 1 : 0.65);
-        add(i, (t) => this.rig.chord('comp', P, chord.stab, t + this.human(), Math.min(n, 2) * this.sd * 0.8, v * 0.8, { bright: S.bright }));
+        const high = [...new Set(chord.stab.map((m) => (m < 62 ? m + 12 : m)))];
+        add(i, (t) => this.rig.chord('comp', P, high, t + this.human(), Math.min(n, 2) * this.sd * 0.8, v * 0.8, { bright: S.bright }));
       } else {
         const d = Number(tk);
         if (!Number.isFinite(d) || !lad.length) continue;
@@ -784,7 +884,8 @@ export class Sequencer {
     const p8 = rel % 8;
     if (p8 < 4 && this.energy < 0.55 && this.section !== 'peak') return;
     const P = this.track.parts.counter;
-    this.playPhraseBar(info, this.themeNotes('counter'), at % this.track.counter.length, { part: P, vel: P.vel * fade, role: 'counter', aug: S.augment || 1, opts: { bright: S.bright } });
+    const up = this.section === 'peak' || this.section === 'opening' ? 12 : 0;
+    this.playPhraseBar(info, this.themeNotes('counter'), at % this.track.counter.length, { part: P, vel: P.vel * fade, role: 'counter', aug: S.augment || 1, octave: up, opts: { bright: S.bright } });
   }
 
   /** the common tone, in this track's own voice */
@@ -943,7 +1044,7 @@ export class Sequencer {
 }
 
 /** channels a written cut may shut (rig gates) */
-const GATED = ['drums', 'bass', 'acid', 'pad', 'drone', 'lead', 'comp', 'tex', 'piece', 'piece2', 'harm', 'ground'];
+const GATED = ['drums', 'bass', 'acid', 'pad', 'drone', 'lead', 'comp', 'tex', 'piece', 'piece2', 'harm', 'ground', 'whistle'];
 
 const pcOf = (name) => pc({ C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[name[0]] + (name[1] === '#' ? 1 : name[1] === 'b' ? -1 : 0));
 const melodyNote = (name) => melody([name + ' . . . . . . . . . . . . . . .'])[0].midi;

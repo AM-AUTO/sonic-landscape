@@ -199,7 +199,7 @@ test('state.form counts chain types woken and never goes down', () => {
   assert.equal(g.state.form, 1, 'not in the chain');
   wake(g, 'stone');
   assert.equal(g.state.form, 2);
-  assert.equal(g.state.gateOpen, true);
+  assert.equal(g.state.gate.phase, 'opening');
   run(g, IDLE, RESONANCE_SECONDS + 5);
   assert.equal(g.state.form, 2);
   assert.equal(g.state.resonance.length, 0);

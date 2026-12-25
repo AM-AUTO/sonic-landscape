@@ -166,6 +166,9 @@ test('gate opens only when ALL chain types resonate at once; latches; gate-open 
   assert.equal(g.state.gateOpen, false);
   assert.equal(evs.filter((e) => e.type === 'gate-open').length, 0);
   wake(g, 'a', evs);                                 // cairn again within the stone's window
+  assert.equal(g.state.gate.phase, 'opening', 'the whole chain starts it opening');
+  assert.equal(g.state.gateOpen, false);
+  quiet(g, g.state.gate.seconds + 0.1, evs);
   assert.equal(g.state.gateOpen, true);
   assert.equal(evs.filter((e) => e.type === 'gate-open').length, 1);
   quiet(g, RESONANCE_SECONDS + 10, evs);             // everything fades: gate stays open (latch)
@@ -182,6 +185,11 @@ test('closed gate is a wall; open gate -> level-complete within 2 cells; progres
   assert.equal(g.state.levelComplete, false);
   assert.deepEqual(g.progress.unlocked, ['L0']);
   wake(g, 'a', evs); wake(g, 'b', evs);
+  assert.equal(g.state.gate.phase, 'opening');
+  teleport(g, 190, 128.5);                           // still opening: the stone cannot get in
+  for (let i = 0; i < 400; i++) { g.step(roll(1), DT); assert.ok(Math.floor(g.player.x) !== 200 || Math.floor(g.player.y) !== 128, 'in at ' + g.player.x); }
+  assert.equal(g.state.levelComplete, false);
+  quiet(g, g.state.gate.seconds, evs);
   assert.equal(g.state.gateOpen, true);
   assert.equal(g.state.levelComplete, false);
   teleport(g, 180, 128.5);
@@ -480,6 +488,7 @@ test('gate-near reports open=true once the key sounds', () => {
   const g = mkGame({ pois: [P('cairn', 'a', 235, 100)], gate: { x: 240, y: 128, chain: ['cairn'], name: 'G', side: 'E' }, spawn: { x: 200, y: 100 } });
   const evs = [];
   wake(g, 'a', evs);
+  run(g, IDLE, g.state.gate.seconds + 0.1, evs);
   assert.equal(g.state.gateOpen, true);
   teleport(g, 236, 128); run(g, IDLE, 0.2, evs);
   assert.equal(evs.find((e) => e.type === 'gate-near').open, true);
@@ -558,7 +567,7 @@ test('held thread: a chain artefact renews every sounding chain resonance; the p
   quiet(g, 70, evs);                                         // the whole chain now spans > 90 s
   wake(g, 'c', evs);
   assert.ok(g.state.t > RESONANCE_SECONDS + 30, 't=' + g.state.t.toFixed(1));
-  assert.equal(g.state.gateOpen, true, 'all chain types ring together: the gate opens');
+  assert.equal(g.state.gate.phase, 'opening', 'all chain types ring together: the gate starts to open');
   assert.deepEqual(poiEvents(evs).find((e) => e.poi.id === 'c').renewed.sort(), ['a', 'b']);
 });
 

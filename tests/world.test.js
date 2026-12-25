@@ -19,6 +19,15 @@ function world(lv) {
 }
 
 /** BFS over passable 8-connected cells; a diagonal may not cut between two impassable orthogonals. */
+/** The nearest dry, passable cell to a marker that sits on the water (within 12 cells). */
+function bank(w, p) {
+  for (let r = 1; r <= 12; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+    const x = p.x + dx, y = p.y + dy;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) === r && x >= 0 && y >= 0 && x < S && y < S && w.passable(x, y) && w.cover[y * S + x] !== COVER.SHALLOW) return { id: p.id, x, y };
+  }
+  return p;
+}
+
 function reachable(w, start) {
   const seen = new Uint8Array(S * S);
   const dist = new Int32Array(S * S).fill(-1);
@@ -125,7 +134,9 @@ for (const lv of LEVELS) {
     if (v2) assert.ok(w.pois.length >= 10 && w.pois.length <= 14, `10-14 POIs, got ${w.pois.length}`);
     else assert.ok(w.pois.length >= 7 && w.pois.length <= 9, `7-9 POIs, got ${w.pois.length}`);
     assert.equal(new Set(w.pois.map((p) => p.id)).size, w.pois.length, 'unique ids');
-    const pts = [w.spawn, w.gate, ...w.pois];
+    // a marker on the water (onWater) is reached by skimming: it stands for the dry bank round it
+    for (const p of w.pois) if (p.onWater) assert.ok([COVER.SHALLOW, COVER.DEEP].includes(w.cover[p.y * S + p.x]), `${p.id} on the water`);
+    const pts = [w.spawn, w.gate, ...w.pois.map((p) => (p.onWater ? bank(w, p) : p))];
     for (const p of pts) {
       assert.ok(Number.isInteger(p.x) && Number.isInteger(p.y));
       assert.ok(w.passable(p.x, p.y), `(${p.x},${p.y}) passable (${p.id || 'spawn/gate'})`);
@@ -206,9 +217,10 @@ for (const lv of LEVELS) {
       const straight = Math.hypot(p.x - prev.x, p.y - prev.y);
       if (!v2) assert.ok(straight >= 25 * k && straight <= 135 * k, `${lv.id} leg to ${t}: ${straight.toFixed(0)} cells`);
       const { dist } = reachable(w, prev);
-      const walk = dist[p.y * S + p.x];
+      const to = p.onWater ? bank(w, p) : p;
+      const walk = dist[to.y * S + to.x];
       assert.ok(walk >= 0 && walk <= straight * 2.4 + 20 * k, `${lv.id} walk to ${t}: ${walk} (straight ${straight.toFixed(0)})`);
-      prev = p;
+      prev = to;
     }
   });
 

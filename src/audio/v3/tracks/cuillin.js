@@ -70,7 +70,7 @@ export default {
   sections: {
     // everything that makes the groove, at once, with the hook on top
     wander: { pad: 0.7, bright: 0.6, bass: ['funk3'], drums: ['funk1', 'clip2'], fills: ['fill1'], comp: 'stab1', theme: 'full',
-      brk: { at: 24, bars: 4, every: 32, keep: ['bass'], after: { seq: 0.6, drums: ['funk1', 'funk2'], trim: -4 } }, fx: { size: 2.4, delay: '3/16', fb: 0.35, crunch: 0.35 }, trim: -3 },
+      brk: { at: 24, bars: 4, every: 32, keep: ['bass'], after: { seq: 0.6, drums: ['funk1', 'funk2'], trim: -6.5 } }, fx: { size: 2.4, delay: '3/16', fb: 0.35, crunch: 0.35 }, trim: -5.5 },
     // the band drops to a clipped tick and a square chip lead: small, dry, close
     key1: { lead: 'theme2', pad: 0, bright: 0.45, bass: ['clip'], drums: ['clip2'], fills: ['fill1'], theme: 'full',
       brk: { at: 8, bars: 4, every: 16, keep: ['theme'], after: { drums: ['funk1'], bass: ['funk3'] } }, fx: { size: 1.4, delay: '3/16', fb: 0.3, crunch: 0.45 }, trim: -8 },
