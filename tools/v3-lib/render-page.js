@@ -111,15 +111,20 @@ window.perform = async (id, { seconds = 120, seed = 1, name = id, routes = {} } 
   const final = idx === LEVELS.length - 1;
   const length = seconds + MAX_TAIL;
   // --seconds caps the run; a finished level plays on through its record and run-out
-  const recordSeconds = final ? ALBUM_SECONDS + ALBUM_TAIL : PLAYBACK_SECONDS;
+  // the game asks the music how long a side's record needs (as src/main.js does)
+  let recordSeconds = final ? ALBUM_SECONDS + ALBUM_TAIL : PLAYBACK_SECONDS, audioRef = null;
   const end = () => (completeT !== null ? Math.min(length, completeT + RECORD_DELAY + recordSeconds + RECORD_HOLD + RUN_OUT) : seconds);
   const startRecord = () => {
     route = recorder.samples.length ? compactRoute(recorder) : null;
-    if (!final) return new RecordShow({ rec: recorder });
+    if (!final) {
+      recordSeconds = audioRef?.recordSeconds?.(game.state) || PLAYBACK_SECONDS;
+      return new RecordShow({ rec: recorder, seconds: recordSeconds });
+    }
     // the album record: the other sheets from routes rendered earlier, this run's where there is none
     return new RecordShow({ album: LEVELS.map((l) => ({ levelId: l.id, route: l.id === id ? route : routes[l.id] || route })) });
   };
   const tick = (k, audio, update) => {
+    audioRef = audio;
     const t = k * UPDATE;
     if (t >= end()) { return; }
     const merged = [];

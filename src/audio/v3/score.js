@@ -8,6 +8,7 @@ import { Sequencer } from './sequencer.js';
 import { Pieces, ORCHESTRA } from './pieces.js';
 import { Ground } from './ground.js';
 import { Outro } from './outro.js';
+import { Places } from './places.js';
 import { ALBUM, TRACKS } from './tracks/index.js';
 import { LEVELS } from '../../world/levels/index.js';
 import { melody, fold, ladder } from './notation.js';
@@ -20,13 +21,13 @@ const fin = (v, d) => (Number.isFinite(v) ? v : d);
 /** per-track balance: channel gain multipliers (measured from renders), tape bed levels */
 export const MIX = Object.freeze({
   corryvreckan: { level: 1, open: -1.5, gains: { lead: 1.4 }, duck: 0.3, tape: { hiss: 0.3, crackle: 0.32, wow: 0.55 } },
-  cruachan:     { level: 0.84, open: 1.5, gains: { comp: 1.7, drums: 1, bass: 1.15, lead: 1.1 }, duck: 0.26, tape: { hiss: 0.08, crackle: 0.04, wow: 0.05 } },
+  cruachan:     { level: 0.84, open: 0.5, gains: { comp: 1.7, drums: 1, bass: 1.15, lead: 1.1 }, duck: 0.26, tape: { hiss: 0.08, crackle: 0.04, wow: 0.05 } },
   lyon:         { level: 1, tape: { hiss: 0.16, crackle: 0.12, wow: 0.2 } },
   rannoch:      { level: 1, gains: { comp: 1.4, bass: 1.05 }, tape: { hiss: 0.14, crackle: 0.22, wow: 0.18 } },
   cairngorm:    { level: 1.15, gains: { lead: 1.2, pad: 0.7 }, leadBright: 0.35, tape: { hiss: 0.2, crackle: 0, wow: 0.1 } },
-  coe:          { level: 1, open: 1, gains: { bass: 1.3 }, bright: 0.1, tape: { hiss: 0.08, crackle: 0.16, wow: 0.08 } },
+  coe:          { level: 1, open: -0.5, gains: { bass: 1.3 }, bright: 0.1, tape: { hiss: 0.08, crackle: 0.16, wow: 0.08 } },
   cuillin:      { level: 0.84, open: -2, gains: { lead: 1.9, drums: 0.85, bass: 1.05, comp: 1.3 }, bright: 0.25, tape: { hiss: 0.05, crackle: 0.03, wow: 0.04 } },
-  nevis:        { level: 0.89, open: 0.5, tape: { hiss: 0.24, crackle: 0.3, wow: 0.35 } },
+  nevis:        { level: 0.89, open: -0.5, tape: { hiss: 0.24, crackle: 0.3, wow: 0.35 } },
 });
 
 /** every drum kit (and tempo) a track can reach for, so it can be baked before the needle drops */
@@ -62,6 +63,8 @@ export class Score {
     this.pieces = new Pieces(this.rig, { log: (e) => this.log(e), hush: (a, b) => this.hush(a, b) });
     this.ground = new Ground(this.rig, { log: (e) => this.log(e) });
     this.outro = new Outro(this);
+    this.places = new Places(this.rig, { log: (e) => this.log(e) });
+    this.pieces.places = this.places;
     this.seq = null; this.levelId = null; this.level = null; this.track = null;
     this.visits = 0; this.volume = 1; this.lastNow = 0; this.energy = 0;
     this.offline = typeof this.ctx.startRendering === 'function';
@@ -163,15 +166,16 @@ export class Score {
     const rng = new Rng((this.seed ^ Math.imul(i + 1, 2654435761) ^ Math.imul(this.visits, 40503)) >>> 0);
     this.rig.leadBright = (MIX[track.id] || {}).leadBright || 0;
     this.rig.duckTo = (MIX[track.id] || {}).duck || null;
+    this.rig.noiseKind = (track.noise || {}).kind || 'climb';
     const next = this.neighbour(track, 1), before = this.neighbour(track, -1);
     this.seq = new Sequencer(this.rig, track, {
-      rng, album: TRACKS, nextBpm: next ? next.bpm : null, final: i >= 0 ? i === this.order.length - 1 : !!track.final,
+      rng, album: TRACKS, order: this.order, nextBpm: next ? next.bpm : null, final: i >= 0 ? i === this.order.length - 1 : !!track.final,
       ghost: before && before.id, log: (e) => this.log(e),
       hooks: {
         onRestore: (t) => this.restore(t),
         onSection: (name, prev, t, S) => this.scene(name, prev, t, S),
         onChord: (chord, t, dur) => this.onChord(chord, t, dur),
-        onBar: (info) => this.pieces.onBar(info),
+        onBar: (info) => { this.pieces.onBar(info); this.places.onBar(info); },
         onLift: (t) => this.lift(t),
       },
     });
@@ -179,6 +183,8 @@ export class Score {
     this.pieces.setTrack(track, this.seq);
     this.ground.reset(track, this.seq);
     this.outro.reset();
+    this.places.setTrack(track, this.seq);
+    this.lie = 0; this.settled = null;
     // the kits are baked: build their players now, not in the middle of a bar
     for (const k of kitsFor(track)) this.rig.kit(k.kit, k.bpm);
     this.ahead = null;
@@ -271,6 +277,7 @@ export class Score {
     seq.form = Math.max(form, this.woken.size);
     seq.gateOpen = this.gateOpen; seq.complete = this.complete;
     seq.bend = this.magnet(state);
+    this.lies(state, now);
 
     this.pieces.near = playback ? null : this.nearest(state);
     // the record: it plays over the peak, and its end is where the run-out may begin
@@ -284,6 +291,7 @@ export class Score {
     } else this.outro.end();
     seq.schedule(now);
     this.pieces.update(state, now);
+    this.places.update(state, now);
     if (!this.lifted) this.continuous(playback ? this.replayed(state, playback.sample) : state, now);
     this.warmAhead();
   }
@@ -291,10 +299,18 @@ export class Score {
   event(ev, state, now, chain) {
     const t = now + 0.012;
     switch (ev.type) {
-      case 'contour': this.contour(ev, state, now); break;
+      case 'contour':
+        this.contour(ev, state, now);
+        // a sim without its own climb events: the index contours going up are the steps
+        if (ev.major && ev.dir > 0 && !Number.isFinite(state.climb)) this.places.climbEvent({ dir: 1, band: ev.index }, now);
+        break;
       case 'land': this.land(ev, now); break;
       case 'hop': this.rig.hit(this.kit(), 'hat', t, 0.35); break;
-      case 'hit': this.clank(ev, t); this.pieces.hit(ev, t); break;
+      // a structure's own parts speak for themselves
+      case 'hit': if (ev.part === undefined) { this.clank(ev, t); this.pieces.hit(ev, t); } break;
+      case 'part': this.places.part(ev, t); break;
+      case 'structure': this.places.structure(ev, t, state); break;
+      case 'climb': this.places.climbEvent(ev, now); break;
       case 'gesture': this.pieces.gesture(ev, t); break;
       case 'skim': this.pieces.skim(ev, t); break;
       case 'cross': if (!this.complete) this.ground.cross(ev, now); break;
@@ -517,6 +533,9 @@ export class Score {
     lv('kitp', strip ? 0 : Math.max(0.75, trim), 0.2);   // the small events stay up front, even while wandering
     lv('piece', mix.level * (rec ? 1.4 : 1), 0.3);
     lv('piece2', mix.level, 0.3);
+    lv('place', mix.level, 0.2);       // what the stone strikes is always as loud as it was struck
+    lv('ring', trim * (solo ? 0.4 : 1), 0.3);
+    lv('beacon', mix.level * (solo ? 0.6 : 1), 0.2);
     // the stylus sits under the music and comes to the front as the stone gets going
     // the stone is not part of the arrangement: it follows the section level only gently
     // on the record the journey itself is the lead voice
@@ -595,6 +614,36 @@ export class Score {
         pitch: 0, pitchSpray: 12 * u, scale: [0, 7], reverse: 0.2 + 0.3 * u, spread: 0.5 + 0.5 * u, level: 0.45 + 0.3 * u, attack: 0.01,
       }, t);
     });
+  }
+
+  /** Cuillin, while the map lies: the record drifts out of tune with it, and comes true where it settles */
+  lies(state, now) {
+    let lie = 0, settled = null;
+    if (state.rule === 'lies') {
+      const L = state.lie;
+      lie = clamp(Number.isFinite(L) ? L : L && Number.isFinite(L.strength) ? L.strength : this.magnet(state) / 70, 0, 1);
+      settled = L && Number.isFinite(L.settled) ? L.settled : 0;
+    }
+    const was = this.lie || 0;
+    this.lie = lie;
+    const seq = this.seq;
+    if (lie > 0.02) { seq.bend = Math.max(seq.bend || 0, lie * 60); this.rig.tune = -0.38 * lie; }   // everything goes flat together but the A
+    else if (was > 0.02) this.rig.tune = 0;
+    // a key has been woken and the sheet has come a step truer: say so, in tune
+    if (settled !== null && this.settled !== null && settled > this.settled + 0.01) {
+      const t = seq.nextGrid(now + 0.02, 2), tune = this.rig.tune;
+      this.rig.tune = 0;
+      for (const [m, at] of [[57, 0], [64, 0.09], [69, 0.18]]) this.places.strike('lithophone', m, t + at, 0.6);
+      this.rig.tune = tune;
+      this.log({ t, kind: 'true', settled });
+    }
+    this.settled = settled;
+  }
+
+  /** read-only: where the finale is at audio time t, or null */
+  finaleCue(t) {
+    const seq = this.seq;
+    return seq && seq.final && seq.cueAt ? seq.cueAt(t) : null;
   }
 
   magnet(state) {

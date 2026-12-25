@@ -159,11 +159,14 @@ export function wallNormal(solid, x, y) {
 function emitHit(p, events, key, kind, vn, speed, poiId) {
   const last = p._contact.get(key) || 0;
   p._contact.set(key, 0.2);
-  if (last > 0) return;
+  if (last > 0) return null;
   const ev = { type: 'hit', kind, impact: clamp(vn / 18, 0, 1), vn, speed };
   if (poiId) ev.poiId = poiId;
   events.push(ev);
+  return ev;
 }
+
+const BREAK_SPEED = 2.5;   // a skittle struck this hard goes down, and stays down
 
 /** Reflect the velocity off normal (nx,ny) (pointing out of the obstacle). Returns the incoming normal speed. */
 function bounce(p, nx, ny, e, kick = 0) {
@@ -209,19 +212,40 @@ function collide(p, world, solid, solids, events) {
     bounce(p, nx, ny, 0);                                // never keep velocity into the cell itself
     if (vn > 1.2) emitHit(p, events, 'crag', world.coverAt(cx + 0.5, cy + 0.5) === COVER.CRAG ? 'crag' : 'edge', vn, speed);
   }
-  // standing things
-  if (solids && p.z < 1.2) {
+  // standing things: round (x,y,r) or walls (x,y)-(x2,y2) of half thickness r
+  if (solids) {
     for (let i = 0; i < solids.length; i++) {
       const o = solids[i];
-      const dx = p.x - o.x, dy = p.y - o.y, min = o.r + R;
+      if (o.down || p.z >= (o.h ?? 1.2)) continue;
+      const min = o.r + R;
+      let ox = o.x, oy = o.y;
+      if (o.x2 !== undefined) {
+        const sx = o.x2 - o.x, sy = o.y2 - o.y;
+        const t = clamp(((p.x - o.x) * sx + (p.y - o.y) * sy) / (sx * sx + sy * sy), 0, 1);
+        ox += sx * t; oy += sy * t;
+      }
+      const dx = p.x - ox, dy = p.y - oy;
       if (dx > min || dx < -min || dy > min || dy < -min) continue;
       const d = Math.hypot(dx, dy);
       if (d >= min) continue;
       const nx = d > 1e-6 ? dx / d : 1, ny = d > 1e-6 ? dy / d : 0;
-      p.x = o.x + nx * (min + 1e-4); p.y = o.y + ny * (min + 1e-4);
       const speed = Math.hypot(p.vx, p.vy);
+      if (o.breakable && speed >= BREAK_SPEED && p.vx * nx + p.vy * ny < 0) {
+        // it goes over; the stone ploughs on, knocked a little off its line
+        o.down = true;
+        const k = 0.86;
+        p.vx = p.vx * k + nx * speed * 0.12; p.vy = p.vy * k + ny * speed * 0.12; p._sx = p.vx; p._sy = p.vy;
+        const ev = emitHit(p, events, o.poiId + ':' + o.part, o.kind, Math.max(1, -(p.vx * nx + p.vy * ny)), speed, o.poiId);
+        if (ev) { ev.part = o.part; ev.broke = true; }
+        continue;
+      }
+      p.x = ox + nx * (min + 1e-4); p.y = oy + ny * (min + 1e-4);
       const vn = bounce(p, nx, ny, o.e, o.kick);
-      if (vn > 0.8) emitHit(p, events, o.poiId, o.kind, vn, speed, o.poiId);
+      // a part of a place is an instrument: it answers a lighter touch
+      if (vn > (o.part === undefined ? 0.8 : speed > 2 ? 0.3 : 0.8)) {
+        const ev = emitHit(p, events, o.part === undefined ? o.poiId : o.poiId + ':' + o.part, o.kind, vn, speed, o.poiId);
+        if (ev && o.part !== undefined) ev.part = o.part;
+      }
     }
   }
   // map edge: soft bounce
@@ -371,7 +395,7 @@ function tether(p, input, o, h) {
   const vt = -uy * p.vx + ux * p.vy;
   if (sp < 4 || Math.abs(vt) < sp * 0.4 || input.ix * ux + input.iy * uy > 0.6) return;
   const dir = vt > 0 ? 1 : -1;
-  const lean = clamp((3.4 - d) * 0.3, -0.55, 0.55);                // drift toward a comfortable radius
+  const lean = clamp(((o.c || 3.4) - d) * 0.3, -0.55, 0.55);        // drift toward a comfortable radius
   const tx = -uy * dir + ux * lean, ty = ux * dir + uy * lean, tm = Math.hypot(tx, ty);
   const cur = Math.atan2(p.vy, p.vx);
   let turn = Math.atan2(ty / tm, tx / tm) - cur;
@@ -388,9 +412,9 @@ function tether(p, input, o, h) {
  */
 function rail(p, input, segs, h) {
   const sp = Math.hypot(p.vx, p.vy);
-  if (sp < RAIL_CATCH) return;
   for (let i = 0; i < segs.length; i++) {
     const s = segs[i];
+    if (sp < (s.catch || RAIL_CATCH)) continue;
     const dx = s.bx - s.ax, dy = s.by - s.ay, L2 = dx * dx + dy * dy;
     const t = ((p.x - s.ax) * dx + (p.y - s.ay) * dy) / L2;
     if (t < 0 || t > 1) continue;
@@ -400,12 +424,12 @@ function rail(p, input, segs, h) {
     let tx = dx / L, ty = dy / L;
     const along = (p.vx * tx + p.vy * ty) / sp;
     if (Math.abs(along) < 0.8) continue;
-    if (along < 0) { tx = -tx; ty = -ty; }
+    if (along < 0) { if (s.down) continue; tx = -tx; ty = -ty; }      // a chute only runs the one way
     if (Math.abs(input.iy * tx - input.ix * ty) > 0.7) return;          // leaning off it
     let turn = Math.atan2(ty + oy * 0.35, tx + ox * 0.35) - Math.atan2(p.vy, p.vx);
     if (turn > Math.PI) turn -= 2 * Math.PI; else if (turn < -Math.PI) turn += 2 * Math.PI;
     turnBy(p, clamp(turn, -5 * h, 5 * h));
-    if (sp < RAIL_SPEED) { const k = 1 + (RAIL_ACCEL * h) / sp; p.vx *= k; p.vy *= k; p._sx *= k; p._sy *= k; }
+    if (sp < (s.speed || RAIL_SPEED)) { const k = 1 + (RAIL_ACCEL * h) / sp; p.vx *= k; p.vy *= k; p._sx *= k; p._sy *= k; }
     return;
   }
 }
@@ -632,7 +656,7 @@ function substep(p, world, input, h, env, events) {
       if (p.airborne && p._airSaid) { p._airSaid = false; }
       p.airborne = true; p.airTime = 0; p._hopped = false; p._hopT = -1; p._grace = 0;
       // on forgiving water the skips are short and quick, so a small lochan still holds two
-      p.vzAir = help ? SKIM_HOP_MIN : Math.max(SKIM_HOP_MIN, SKIM_HOP * Math.pow(SKIM_HOP_DECAY, n - 1));
+      p.vzAir = help ? (help.hop || SKIM_HOP_MIN) : Math.max(SKIM_HOP_MIN, SKIM_HOP * Math.pow(SKIM_HOP_DECAY, n - 1));
       p._za = H + 0.001;
       events.push({ type: 'skim', n, speed: Math.hypot(p.vx, p.vy) });
     } else if (p.cover === COVER.DEEP) {

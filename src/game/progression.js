@@ -34,7 +34,29 @@ export function normalizeProgress(p, levels) {
     const r = cleanRoutes(p.routes, levels);
     if (Object.keys(r).length) p.routes = r; else delete p.routes;
   }
+  if (p.structures !== undefined) {
+    const s = cleanStructures(p.structures, levels);
+    if (Object.keys(s).length) p.structures = s; else delete p.structures;
+  }
   return p;
+}
+
+/** Sanitise what has been done to the places: {levelId:{poiId:{hits:int[], broken:int[], done}}}. Never throws. */
+export function cleanStructures(s, levels) {
+  const out = {};
+  if (!s || typeof s !== 'object' || Array.isArray(s)) return out;
+  const ids = levels && levels.length ? new Set(levels.map((l) => l.id)) : null;
+  const ints = (a) => (Array.isArray(a) ? a.filter((i) => Number.isInteger(i) && i >= 0 && i < 256).slice(0, 64) : []);
+  for (const lid of Object.keys(s)) {
+    if ((ids && !ids.has(lid)) || !s[lid] || typeof s[lid] !== 'object') continue;
+    const o = {};
+    for (const pid of Object.keys(s[lid])) {
+      const e = s[lid][pid];
+      if (e && typeof e === 'object') o[pid] = { hits: ints(e.hits), broken: ints(e.broken), done: e.done === true };
+    }
+    if (Object.keys(o).length) out[lid] = o;
+  }
+  return out;
 }
 
 /** Sanitise the routes map: known levels, sound polylines. Never throws. */
@@ -86,6 +108,7 @@ export function serialize(progress) {
     unlocked: progress.unlocked, completed: progress.completed, fragments: progress.fragments, notes: progress.notes,
     knowledge: progress.knowledge || {},
     routes: progress.routes || {},
+    structures: progress.structures || {},
   });
 }
 
@@ -101,6 +124,7 @@ export function deserialize(str, levels) {
   };
   if (o && o.knowledge !== undefined) p.knowledge = o.knowledge;
   if (o && o.routes !== undefined) p.routes = o.routes;
+  if (o && o.structures !== undefined) p.structures = o.structures;
   return normalizeProgress(p, levels);
 }
 

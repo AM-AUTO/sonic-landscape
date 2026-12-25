@@ -3,6 +3,31 @@
  *  then as a third. A and E sound in every chord. */
 import { chord as c } from './chord.js';
 
+const PEAK_TUNE = {
+  call: [
+    'E4 . . . . . . . . . . . . . . .',
+    '. . . . . . . . D4 . . . . . . .',
+    'A4 . . . . . . . . . . . . . . .',
+    '. . . . . . . . C#5 . . . . . . .',
+  ],
+  answer: [
+    'D5 . . . . . . . . . . . . . . .',
+    '. . . . . . . . Bb4 . . . . . . .',
+    'B4 . . . . . . . . . . . . . . .',
+    '. . . . . . . . E5 . . . . . . .',
+  ],
+};
+const PEAK_WHISTLE = [
+  '~ . . . E6 . . . . . . . . . . .',
+  '. . . . . . . . F6 . . . E6 . . .',
+  'G#6 . . . . . . . . . . . . . . .',
+  '. . . . . . . . C#6 . . . . . . .',
+  'Bb6 . . . . . . . . . . . . . . .',
+  '. . . . A6 . . . . . . . . . . .',
+  'C#7 . . . . . . . . . . . . . . .',
+  '. . . . . . . . B6 . . . . . . .',
+];
+
 export default {
   id: 'cairngorm', bpm: 60, swing: 0.5, lazy: 0, human: 0.01,
   tonic: 'Bb', scale: [10, 0, 2, 4, 5, 7, 9],
@@ -15,13 +40,15 @@ export default {
       c('Aadd9no3', 3, 'A2 E3 B3 E4 A4', 'A1', 'B3 E4 A4', { scale: [9, 11, 1, 2, 4, 6, 8] }),
     ],
   },
+  // its own way of winding up: the gesture, its length in bars (seconds at the gate), and what it lands on
+  noise: { kind: 'howl', bars: 3, open: 14, land: 'blow' },
   parts: {
     pad: { voice: 'strings', vel: 0.6 },
     pad2: { voice: 'fm', patch: 'darkPad', vel: 0.36, detune: -14 },
     bass: { voice: 'fm', patch: 'subBass', vel: 0.65 },
     theme: { voice: 'fm', patch: 'choir', vel: 0.66 },
     theme2: { voice: 'fm', patch: 'stringsFM', vel: 0.56 },
-    theme3: { voice: 'fm', patch: 'reed', vel: 0.5 },
+    theme3: { voice: 'fm', patch: 'bell', vel: 0.34 },
     comp: { voice: 'fm', patch: 'bell', vel: 0.22 },
     counter: { voice: 'fm', patch: 'bell', vel: 0.24 },
     arp: { voice: 'fm', patch: 'bell', vel: 0.24 },
@@ -82,11 +109,14 @@ export default {
     key2: { whistle: 0.75, leadOct: 12, lead: 'theme3', pad: 0.75, pad2: 0.8, bright: 0.55, bass: ['sub'], theme: 'full', comp: 'far', counter: false, wind: 0.85,
       brk: { at: 4, bars: 2, every: 16, keep: ['theme'], after: {} }, fx: { size: 14, delay: '1/2', fb: 0.62, crunch: 0.05 }, trim: -5 },
     key3: { whistle: 0.85, leadOct: 12, pad: 0.75, pad2: 0.8, bright: 0.55, bass: ['sub'], theme: 'full', comp: 'far', wind: 0.9, fx: { size: 14, delay: '1/2', fb: 0.65, crunch: 0.05 }, trim: -4 },
-    peak: { whistle: 1, leadOct: 12, pad: 0.85, pad2: 0.7, bright: 0.9, bass: ['sub'], theme: 'full', double: -12, comp: 'far', wind: 1, fx: { size: 14, delay: '1/2', fb: 0.68, crunch: 0.15 }, trim: 1.5 },
+    // the peak walks all four chords, two bars each, with its own line: the step from Bb to B natural is the event.
+    // The second lead stays out until the void has passed, so that its return lands
+    peak: { barsPerChord: 2, whistle: 0.75, whistleFrom: 4, whistleLine: PEAK_WHISTLE, tune: PEAK_TUNE, pad: 0.85, pad2: 0.7, bright: 0.9, bass: ['sub'], theme: 'full', double: 12, comp: 'far', wind: 1, fx: { size: 14, delay: '1/2', fb: 0.68, crunch: 0.15 }, trim: 1.5 },
     runout: { whistle: 0.45, pad: 0.6, pad2: 0.5, bright: 0.2, bass: ['sub'], theme: 'fragment', wind: 0.4, fx: { size: 14, delay: '1/2', fb: 0.6, crunch: 0 }, trim: -9 },
   },
   // surprise: in the middle of the peak everything but the A stops for two bars; it comes back a quarter-tone flat against it
   surprise: { kind: 'drone', at: 2, bars: 2, flat: 8 },
+  openingSet: { whistle: 0 },
   a: { midi: 69, voice: 'fm', patch: 'choir', every: 4, step: 32, len: 40, vel: 0.3 },
   layers: {
     summit: { kind: 'swell', voice: 'strings', vel: 0.4, notes: ['E5', 'C#5', 'D5', 'E5'] },

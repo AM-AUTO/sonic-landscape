@@ -21,15 +21,17 @@ export default {
       c('Em(add9)', 2, 'E2 B2 F#3 G3 B3', 'E1', 'G3 B3 F#4'),
     ],
   },
+  // its own way of winding up: the gesture, its length in bars (seconds at the gate), and what it lands on
+  noise: { kind: 'grains', bars: 6, open: 16, land: 'silence' },
   parts: {
     pad: { voice: 'fm', patch: 'darkPad', vel: 0.36 },
     pad2: { voice: 'strings', vel: 0.3, dark: true },
-    bass: { voice: 'fm', patch: 'solidBass', vel: 0.85 },
+    bass: { voice: 'acid', vel: 0.7 },
     theme: { voice: 'psg', vel: 0.46, vib: true },
     theme2: { voice: 'fm', patch: 'clank', vel: 0.5 },
-    theme3: { voice: 'fm', patch: 'glassEP', vel: 0.62 },
+    theme3: { voice: 'fm', patch: 'hollowOrgan', vel: 0.55 },
     comp: { voice: 'psg', vel: 0.2 },
-    counter: { voice: 'fm', patch: 'glassEP', vel: 0.3 },
+    counter: { voice: 'fm', patch: 'droplet', vel: 0.3 },
     arp: { voice: 'psg', vel: 0.24 },
   },
   theme: {
@@ -63,8 +65,8 @@ export default {
   drums: {
     rail: { rim: 'o...-...-...-...', hat: '..-.....-.-.....' },
     rail2: { rim: 'o...-...-...-.-.', hat: '..-.....-...--..' },
-    broken: { kick: 'x.....x...x.....', snare: '....X.......X...', hat: '..x...x...x..x..', rim: '......-..-......' },
-    broken2: { kick: 'x..x......x..x..', snare: '....X..-....X...', open: '..............o.', hat: 'x.x...x.x.x...x.' },
+    broken: { kick: 'x..x.....x....x.', snare: '....X..-..X....-', hat: 'x.xx.-x.x.-x.xx.' },
+    broken2: { kick: 'x.....xx.....x..', snare: '..-.X....-...X..', hat: 'x-.x.xx-..x.x-x.' },
     wide: { kick: 'X.....x...x..x..', snare: '....X.......X..o', hat: 'xoxoxoxoxoxoxoxo', rim: '...x..x..x..x...' },
     wide2: { kick: 'X..x..x...x.....', snare: '....X.......X.-.', hat: 'x.ox.ox.ox.ox.ox', open: '..x.......x.....' },
     fill1: { kick: 'x.....x.x.......', snare: '....X.....rr..R.' },
@@ -79,14 +81,14 @@ export default {
     // the kit at last, dry and hard
     key2: { lead: 'theme3', pad: 0.8, pad2: 0.6, bright: 0.75, bass: ['e1', 'e2'], drums: ['broken', 'broken2'], fills: ['fill1', 'fill2'], comp: 'blip', counter: true, theme: 'full',
       brk: { at: 8, bars: 2, every: 16, keep: ['bass'], after: { seq: 0.5 } }, fx: { size: 1.2, delay: '3/16', fb: 0.45, crunch: 0.5, damp: 13000, tone: 6500 }, trim: -3 },
-    key3: { chords: 'bridge', lead: 'theme3', pad: 0.85, pad2: 0.8, bright: 0.8, bass: ['e2'], drums: ['broken2', 'wide2'], fills: ['fill1', 'fill2'], comp: 'blip', counter: true, theme: 'full', brk: { at: 8, bars: 2, every: 16, keep: ['bass'], after: { seq: 0.5 } }, fx: { size: 1.2, delay: '3/16', fb: 0.5, crunch: 0.5, damp: 13000, tone: 6500 }, trim: -2.5 },
-    peak: { pad: 1, pad2: 1, bright: 1, bass: ['e2', 'e1'], drums: ['wide', 'wide2'], fills: ['fill1', 'fill2'], comp: 'blip', counter: true, theme: 'full', fx: { size: 1.4, delay: '3/16', fb: 0.55, crunch: 0.55, damp: 15000, tone: 8000 }, trim: 0 },
+    key3: { chords: 'bridge', lead: 'theme3', pad: 0.85, pad2: 0.8, bright: 0.8, bass: ['e2'], drums: ['broken2', 'broken'], fills: ['fill1', 'fill2'], comp: 'blip', counter: true, theme: 'full', brk: { at: 8, bars: 2, every: 16, keep: ['bass'], after: { seq: 0.5 } }, fx: { size: 1.2, delay: '3/16', fb: 0.5, crunch: 0.5, damp: 13000, tone: 6500 }, trim: -2.5 },
+    peak: { chords: ['bridge', 'main'], pad: 1, pad2: 1, bright: 1, bass: ['e2', 'e1'], drums: ['wide', 'wide2'], fills: ['fill1', 'fill2'], comp: 'blip', counter: true, theme: 'full', fx: { size: 1.4, delay: '3/16', fb: 0.55, crunch: 0.55, damp: 15000, tone: 8000 }, trim: 0 },
     runout: { pad: 0.6, bright: 0.4, bass: ['far'], drums: ['rail'], theme: 'fragment', fx: { size: 2, delay: '3/8', fb: 0.65, crunch: 0.2, damp: 9000, tone: 4000 }, trim: -8 },
   },
   seq: { notes: 'E4 B3 G4 F#4 B3' },
   // surprise: mid-peak everything soft goes; bare dry squares play the whole arrangement; then it all slams back
   surprise: { kind: 'square', at: 2, bars: 6 },
-  a: { midi: 57, voice: 'psg', every: 1, step: 0, len: 3, vel: 0.3, again: [8] },
+  a: { midi: 57, voice: 'psg', every: 1, step: 0, len: 3, vel: 0.3, again: [8], only: 'runout' },   // silent until the way out, so that it is heard to return
   layers: {
     lochan: { kind: 'echo', voice: 'fm', patch: 'glassEP', vel: 0.3, bars: ['~ . . . . . . . . . 0 . . . . .', '~ . . . 2 . . . . . . . 1 . . .'] },
     stone: { kind: 'gong', vel: 0.55, every: 4 },

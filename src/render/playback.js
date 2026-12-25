@@ -136,7 +136,8 @@ export function createPlayback() {
         const k = y * n + x, r = thumb.role[k], age = f - ign[k];
         let c;
         // the unpressed side: black for one sleeve, lifted enough to tell the sheets apart when all eight lie out
-        if (age < 0) c = !o.lift ? (thumb.line[k] ? U.deepblue : r === I.water ? U.night : U.ink)
+        if (age < 0 && quiet === undefined && o.wait) c = o.wait[r];       // waiting its turn: its own colours, held down
+        else if (age < 0) c = !o.lift ? (thumb.line[k] ? U.deepblue : r === I.water ? U.night : U.ink)
           : thumb.line[k] ? U.ash : r === I.water ? U.steelD : r === I.wood || r === ROLE.ROCK || r === I.snow ? U.slate : U.char;
         else if (thumb.line[k]) {
           c = age < 0.007 ? U.snow : age < 0.018 ? U.flame : age < 0.032 ? U.ember : age < 0.05 ? U.magenta : day[ROLE.IDX];

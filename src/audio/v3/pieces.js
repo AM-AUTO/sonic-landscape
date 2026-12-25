@@ -151,7 +151,7 @@ export class Pieces {
   prime(t) {
     if (this.summitPrimedT != null) return;
     this.summitPrimedT = t; this.tickNext = this.grid(t);
-    this.riser = this.rig.riser(t, 14, { f0: 180, f1: 8500, gain: 0.3, q: 1.6, ch: 'piece', fall: 0.3 });
+    this.riser = this.rig.swell(t, 14, { f0: 180, f1: 8500, peak: 0.1, step: this.sd });
     this.log({ t, kind: 'riser' });
   }
 
@@ -198,18 +198,22 @@ export class Pieces {
         len = 4;
       }
     }
-    this.active.push({ type, start, len, power, at });
+    // how the place was played: the line that was struck goes into the set piece
+    const notes = this.places && poi.id !== undefined ? this.places.visit.get(poi.id) : null;
+    const played = notes && notes.length ? { notes: notes.slice(-12), n: new Set(notes).size, form: this.places.formOf(poi.id) } : {};
+    this.active.push({ type, start, len, power, at, ...played });
     let tail = start + len;
     for (const a of later) { a.at += (tail - a.start) * this.seq.barDur; a.start = tail; a.len = 4; tail += 4; this.active.push(a); }
     this.log({ t: at, kind: 'piece', type, bars: len, power });
     if (type === 'summit') {
       if (this.riser && this.riser.stop) this.riser.stop(at - this.sd * 4);
-      else this.rig.riser(Math.max(t, at - this.sd * 12), this.sd * 8, { f0: 400, f1: 9000, gain: 0.3 });
+      else this.rig.swell(Math.max(t, at - this.sd * 12), this.sd * 8, { f0: 400, f1: 9000, peak: 0.11, step: this.sd });
       this.riser = null; this.summitPrimedT = null;
-      // one beat of nothing, then everything
-      const gap = this.sd * 4;
-      this.hush(Math.max(t + 0.02, at - gap), at);
-      this.log({ t: at - gap, kind: 'drop-gap', until: at });
+      // one beat with the floor gone, then everything. Only the turbine track stops dead (one stutter in the album)
+      const gap = this.sd * 4, from = Math.max(t + 0.02, at - gap);
+      if (this.track.id === 'cruachan') this.hush(from, at);
+      else for (const ch of ['drums', 'bass', 'acid']) { this.rig.gate(ch, 0, from); this.rig.gate(ch, 1, at - 0.015); }
+      this.log({ t: at - gap, kind: 'drop-gap', until: at, silent: this.track.id === 'cruachan' });
     }
     if (type === 'bothy') { this.bothyFromBar = start - 1; this.bothyUntilBar = start + Math.min(4, len); }
     return undefined;
@@ -278,7 +282,9 @@ export class Pieces {
     this.active = this.active.filter((a) => info.bar < a.start + a.len);
     for (const a of this.active) {
       const i = info.bar - a.start;
-      if (i >= 0 && i < a.len) this.bars[a.type].call(this, i, info, a);
+      if (i < 0 || i >= a.len) continue;
+      this.bars[a.type].call(this, i, info, a);
+      if (this.places) this.places.yours(i, info, a);
     }
     if (this.near && info.rel % 2 === 1 && !this.active.length) this.preEcho(info);
   }

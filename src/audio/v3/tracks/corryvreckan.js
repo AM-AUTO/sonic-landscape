@@ -15,22 +15,24 @@ export default {
       c('Em9/A', 1, 'A2 E3 G3 B3 F#4', 'A1', 'G3 B3 D4 F#4'),
     ],
     bridge: [
-      c('F#m7', 1, 'F#2 C#3 E3 A3 C#4', 'F#1', 'A3 C#4 E4'),
-      c('Dmaj7', 1, 'D2 A2 F#3 C#4 E4', 'D2', 'F#3 C#4 E4'),
+      c('F#m7', 1, 'F#2 C#3 E3 A3 C#4', 'F#1', 'A3 C#4 E4', { bridge: true }),
+      c('Dmaj7', 1, 'D2 A2 F#3 C#4 E4', 'D2', 'F#3 C#4 E4', { bridge: true }),
       // borrowed: the theme's F# and C# are bent to G and D over it
-      c('Gm6', 1, 'G2 D3 G3 E4 Bb4', 'G1', 'D4 E4 Bb4', { scale: [7, 9, 10, 0, 2, 4, 5] }),
-      c('Aadd9', 1, 'A2 E3 B3 C#4 E4', 'A1', 'C#4 E4 B4'),
+      c('Gm6', 1, 'G2 D3 G3 E4 Bb4', 'G1', 'D4 E4 Bb4', { scale: [7, 9, 10, 0, 2, 4, 5], bridge: true }),
+      c('Aadd9', 1, 'A2 E3 B3 C#4 E4', 'A1', 'C#4 E4 B4', { bridge: true }),
     ],
   },
+  // its own way of winding up: the gesture, its length in bars (seconds at the gate), and what it lands on
+  noise: { kind: 'surge', bars: 4, open: 12, land: 'blow' },
   parts: {
     pad: { voice: 'strings', vel: 0.55, wobble: true },
     pad2: { voice: 'fm', patch: 'warmPad', vel: 0.34 },
     bass: { voice: 'fm', patch: 'solidBass', vel: 0.8 },
     theme: { voice: 'fm', patch: 'glassEP', vel: 0.62 },
-    theme2: { voice: 'fm', patch: 'hollowOrgan', vel: 0.55 },
+    theme2: { voice: 'fm', patch: 'reed', vel: 0.5 },
     theme3: { voice: 'strings', vel: 0.8 },
     comp: { voice: 'fm', patch: 'glassEP', vel: 0.38 },
-    counter: { voice: 'fm', patch: 'hollowOrgan', vel: 0.34 },
+    counter: { voice: 'fm', patch: 'stringsFM', vel: 0.26 },
     arp: { voice: 'fm', patch: 'metalPluck', vel: 0.34 },
   },
   theme: {
@@ -46,6 +48,15 @@ export default {
       'F#4 . . A4 . . D4 . . . E4 . . . F#4 .',
       'B3 . . . . . A3 . . . . . . . . .',
     ],
+  },
+  // over the bridge the tune takes its own bars where the loop's would rub (by phrase and bar, from 0)
+  overBridge: {
+    call: { 2: 'G4 . . Bb4 . . D5 . . . . . C5 . . .' },
+    answer: {
+      1: 'D4 . . F#4 . . B4 . . . . . A4 . . .',
+      2: 'G4 . . Bb4 . . D5 . . . C5 . . . Bb4 .',
+      3: 'A4 . . . . . E4 . . . . . . . . .',
+    },
   },
   counter: [
     'C#4 . . . . . . . . . . . B3 . . .',
@@ -86,7 +97,7 @@ export default {
     // strings carry it, high and slow, over the chopped break
     key2: { chords: ['bridge', 'main'], lead: 'theme3', pad2: 0.8, bright: 0.45, bass: ['walk', 'push'], drums: ['lurch3', 'lurch4'], fills: ['fill1', 'fill2'], comp: 'sway', counter: true, theme: 'full',
       fx: { size: 7, delay: '3/16', fb: 0.45, crunch: 0.25, damp: 3800, tone: 2600 }, trim: -3 },
-    peak: { pad: 1, pad2: 0.8, bright: 0.75, bass: ['push', 'walk'], drums: ['lurch1', 'lurch3', 'lurch4', 'lurch2'], fills: ['fill2', 'fill3', 'fill1'], comp: 'sway', counter: true, theme: 'full', double: 12,
+    peak: { chords: ['bridge', 'main'], pad: 1, pad2: 0.8, bright: 0.75, bass: ['push', 'walk'], drums: ['lurch1', 'lurch3', 'lurch4', 'lurch2'], fills: ['fill2', 'fill3', 'fill1'], comp: 'sway', counter: true, theme: 'full', double: 12,
       swell: { at: 4, bars: 4, every: 16 }, fx: { size: 8, delay: '3/16', fb: 0.5, crunch: 0.32, damp: 4500, tone: 2800 }, trim: -0.3 },
     runout: { pad: 0.7, pad2: 0.5, lead: 'theme2', bright: 0.3, bass: ['pedal'], drums: ['tide'], theme: 'fragment', fx: { size: 12, delay: '3/16', fb: 0.6, crunch: 0.12, damp: 2400, tone: 1600 }, trim: -8 },
   },

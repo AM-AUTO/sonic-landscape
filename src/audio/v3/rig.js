@@ -18,6 +18,9 @@ export const CHANNELS = Object.freeze({
   drone:  { gain: 0.8,  reverb: 0.45, delay: 0.06, grain: 0.06, duck: true },   // the common tone, so a cut can leave it
   swell:  { gain: 0.9,  reverb: 0.07, delay: 0.0,  grain: 0.0,  duck: false },  // the written noise climb: dry, so its cut is a cut
   whistle: { gain: 1.3, reverb: 0.45, delay: 0.22, grain: 0.05, duck: false },  // the second lead: breath and bowed metal, high up
+  place:  { gain: 0.85, reverb: 0.3,  delay: 0.14, grain: 0.06, duck: false },  // the parts of the landmarks
+  ring:   { gain: 0.6,  reverb: 0.35, delay: 0.3,  grain: 0.04, duck: false },  // the stone circle's loop
+  beacon: { gain: 1.1,  reverb: 0.06, delay: 0.0,  grain: 0.0,  duck: false },  // Rannoch's calls: dry, so that they can be placed
   grain:  { gain: 0.8,  reverb: 0.35, delay: 0.12, grain: 0.0,  duck: false },  // the granular cloud's return
   harm:   { gain: 0.4,  reverb: 0.22, delay: 0.1,  grain: 0.04, duck: false },
   ground: { gain: 0.38,  reverb: 0.14, delay: 0.04, grain: 0.02, duck: false },
@@ -266,31 +269,154 @@ export class Rig {
   }
 
   /**
-   * The written noise gesture: a band climbing from f0 to f1 while it rises 16 dB, then gone in 60 ms. Stereo (two
-   * reads of the noise, far apart).
+   * The written noise gesture that winds up to an arrival. Each track has its own (`noiseKind`), so no two builds are
+   * alike: climb (a band going up 16 dB and cut dead), surge (waves that grow, break and drain), gate (chopped in
+   * 16ths, the gate widening), fall (coming down instead of up), crush (held samples stepping up like a chip), grains
+   * (single grains thickening to a swarm), howl (two ringing bands that lean in and back off), rumble (band-limited,
+   * from the floor). Returns {stop(t)}.
    */
-  swell(t, dur, { peak = 0.3, f0 = 600, f1 = 9000 } = {}) {
-    if (!Number.isFinite(t) || !Number.isFinite(dur) || dur <= 0.1) return;
+  swell(t, dur, { peak = 0.3, f0 = 600, f1 = 9000, kind = this.noiseKind || 'climb', step = 0.125 } = {}) {
+    if (!Number.isFinite(t) || !Number.isFinite(dur) || dur <= 0.1) return null;
     t = Math.max(t, this.ctx.currentTime);
-    if (this.trace) this.trace.push({ t, fx: 'swell', dur, gain: peak });
-    this.safe(() => {
-      const ctx = this.ctx, end = t + dur;
-      for (const [side, off, detune] of [[-0.8, 0, 1], [0.8, 1.9, 1.07]]) {
-        const src = new AudioBufferSourceNode(ctx, { buffer: this.noise('white'), loop: true });
-        const bp = new BiquadFilterNode(ctx, { type: 'bandpass', frequency: f0, Q: 1.1 });
-        const g = new GainNode(ctx, { gain: 0 });
-        src.connect(bp); bp.connect(g);
-        let tail = g;
-        if (typeof StereoPannerNode === 'function') { const p = new StereoPannerNode(ctx, { pan: side }); g.connect(p); tail = p; }
-        tail.connect(this.inp.swell.input);
-        bp.frequency.setValueAtTime(f0 * detune, t); bp.frequency.exponentialRampToValueAtTime(f1 * detune, end);
-        const top = peak * 3.2;      // by its last second it is the loudest thing above 3 kHz
-        g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(top * 0.12, t + 0.08);
-        g.gain.exponentialRampToValueAtTime(top, end - 0.01); g.gain.linearRampToValueAtTime(0, end + 0.03);
-        src.start(t, off); src.stop(end + 0.08);
-        src.onended = () => { try { tail.disconnect(); } catch (e) { /* gone */ } };
+    if (this.trace) this.trace.push({ t, fx: 'swell', kind, dur, gain: peak });
+    return this.safe(() => this.gesture(t, dur, { peak, f0, f1, kind, step, falls: false }));
+  }
+
+  /** what is left in the air after it has landed: the same material going out, about 10 dB under the peak of the build */
+  tail(t, seconds, { peak = 0.34, kind = this.noiseKind || 'climb', step = 0.125 } = {}) {
+    if (!Number.isFinite(t) || !Number.isFinite(seconds)) return;
+    t = Math.max(t, this.ctx.currentTime);
+    if (this.trace) this.trace.push({ t, fx: 'tail', kind, dur: seconds, gain: peak });
+    this.safe(() => this.gesture(t, seconds, { peak: peak * ({ fall: 0.34, howl: 0.45 }[kind] || 0.6), f0: 600, f1: 9000, kind, step, falls: true }));
+  }
+
+  gesture(t, dur, { peak, f0, f1, kind, step, falls }) {
+    const ctx = this.ctx, end = t + dur;
+    const made = [], sources = [];
+    const bus = new GainNode(ctx, { gain: 1 });
+    bus.connect(this.inp.swell.input);
+    made.push(bus);
+    let seed = (Math.round(t * 1000) ^ 0x9e3779b9) >>> 0;
+    const rand = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+    const panned = (pan) => {
+      if (typeof StereoPannerNode !== 'function') return bus;
+      const p = new StereoPannerNode(ctx, { pan }); p.connect(bus); made.push(p); return p;
+    };
+    /** noise (or a buffer) → filter → gain → side; the caller writes the envelopes */
+    const voice = (pan, type, f, q, { buffer = this.noise('white'), off = 0 } = {}) => {
+      const src = new AudioBufferSourceNode(ctx, { buffer, loop: true });
+      const bp = new BiquadFilterNode(ctx, { type, frequency: f, Q: q });
+      const g = new GainNode(ctx, { gain: 0 });
+      src.connect(bp); bp.connect(g); g.connect(panned(pan));
+      src.start(t, off); src.stop(end + 0.1);
+      sources.push(src); made.push(g);
+      return { src, f: bp.frequency, g: g.gain };
+    };
+    /** the plain shape: up to `top` at the end (or down from it), then gone */
+    const rise = (g, top, from = 0.12) => {
+      g.setValueAtTime(0, t);
+      if (falls) { g.linearRampToValueAtTime(top, t + 0.01); g.exponentialRampToValueAtTime(top * 0.02, end); }
+      else { g.linearRampToValueAtTime(top * from, t + 0.08); g.exponentialRampToValueAtTime(top, end - 0.01); }
+      g.linearRampToValueAtTime(0, end + 0.03);
+    };
+    const sweep = (p, a, b) => { p.setValueAtTime(falls ? b : a, t); p.exponentialRampToValueAtTime(falls ? a : b, end); };
+
+    if (kind === 'surge') {
+      const n = Math.max(2, Math.round(dur / 2.4));
+      for (const [pan, lag, off] of [[-0.7, 0, 0], [0.7, 0.45, 2.3]]) {
+        const v = voice(pan, 'lowpass', 300, 2.5, { off });
+        v.g.setValueAtTime(0, t); v.f.setValueAtTime(300, t);
+        const w = dur / n;
+        for (let k = 0; k < n; k++) {
+          const size = falls ? 1 - k / n : (k + 1) / n;
+          const at = t + k * w, crest = at + w * (0.55 + lag * 0.3);
+          v.f.exponentialRampToValueAtTime(700 + 6500 * size, crest); v.g.linearRampToValueAtTime(peak * 2.6 * size, crest);
+          v.f.exponentialRampToValueAtTime(260, at + w); v.g.linearRampToValueAtTime(peak * 0.35 * size, at + w);
+        }
+        v.g.linearRampToValueAtTime(0, end + 0.08);
       }
-    });
+    } else if (kind === 'gate') {
+      const n = Math.floor(dur / step);
+      for (const [pan, off, odd] of [[-0.85, 0, 0], [0.85, 1.3, 1]]) {
+        const v = voice(pan, 'bandpass', 2300, 0.9, { off });
+        v.g.setValueAtTime(0, t);
+        for (let k = odd; k < n; k += 1) {
+          const u = falls ? 1 - k / n : k / n, at = t + k * step, open = step * (0.18 + 0.7 * u);
+          const top = peak * (0.5 + 3 * u * u) * ((k + odd) % 2 ? 1 : 0.55);
+          v.g.setValueAtTime(0, at); v.g.linearRampToValueAtTime(top, at + 0.004);
+          v.g.setValueAtTime(top, at + Math.max(0.005, open)); v.g.linearRampToValueAtTime(0, at + Math.max(0.005, open) + 0.006);
+        }
+        sweep(v.f, 1500, 3600);
+      }
+    } else if (kind === 'fall') {
+      for (const [pan, off, d] of [[-0.6, 0, 1], [0.6, 2.7, 1.12]]) {
+        const v = voice(pan, 'bandpass', 8000, 1.1, { off });
+        v.f.setValueAtTime(9500 * d, t); v.f.exponentialRampToValueAtTime(170 * d, end);
+        rise(v.g, peak * 7, 0.2);
+      }
+    } else if (kind === 'crush') {
+      if (!this.crushBuf && ctx.createBuffer) {
+        const len = Math.round(ctx.sampleRate * 2), b = ctx.createBuffer(1, len, ctx.sampleRate), d = b.getChannelData(0);
+        let v = 0;
+        for (let i = 0; i < len; i++) { if (i % 14 === 0) v = Math.round((rand() * 2 - 1) * 3) / 3; d[i] = v; }
+        this.crushBuf = b;
+      }
+      const n = Math.max(1, Math.floor(dur / (step * 2)));
+      for (const [pan, off, d] of [[-0.75, 0, 1], [0.75, 0.9, 1.5]]) {
+        const v = voice(pan, 'highpass', 500, 0.7, { buffer: this.crushBuf || this.noise('white'), off: off % 2 });
+        for (let k = 0; k < n && v.src.playbackRate; k++) v.src.playbackRate.setValueAtTime(d * 0.22 * Math.pow(2, ((falls ? n - 1 - k : k) % 24) / 6), t + k * step * 2);
+        rise(v.g, peak * 1.3, 0.3);
+      }
+    } else if (kind === 'grains') {
+      const buses = [-0.9, -0.5, -0.15, 0.2, 0.55, 0.9].map((pan, i) => {
+        const bp = new BiquadFilterNode(ctx, { type: 'bandpass', frequency: 1100 * Math.pow(1.42, (i * 5) % 6), Q: 3 });
+        bp.connect(panned(pan)); made.push(bp); return bp;
+      });
+      const noise = this.noise('white');
+      let at = t, k = 0;
+      while (at < end && k < 700) {
+        const u = falls ? 1 - (at - t) / dur : (at - t) / dur;
+        const src = new AudioBufferSourceNode(ctx, { buffer: noise });
+        const g = new GainNode(ctx, { gain: 0 });
+        const len = 0.007 + 0.022 * (1 - u);
+        src.connect(g); g.connect(buses[(rand() * 6) | 0]);
+        g.gain.setValueAtTime(peak * (4 + 5 * u), at); g.gain.linearRampToValueAtTime(0, at + len);
+        src.start(at, rand() * 3, len + 0.002);
+        src.onended = () => { try { g.disconnect(); } catch (e) { /* gone */ } };
+        sources.push(src);
+        at += (1 / (4 + 76 * u * u)) * (0.5 + rand()); k++;
+      }
+    } else if (kind === 'howl') {
+      for (const [pan, f, lfo, depth, off] of [[-0.5, 587, 0.23, 130, 0], [0.5, 880, 0.31, 190, 1.7]]) {
+        const v = voice(pan, 'bandpass', f, 13, { off });
+        const o = new OscillatorNode(ctx, { frequency: lfo }), d = new GainNode(ctx, { gain: depth });
+        o.connect(d); d.connect(v.f); o.start(t); o.stop(end + 0.1); sources.push(o); made.push(d);
+        v.g.setValueAtTime(0, t);
+        v.g.linearRampToValueAtTime(peak * 24, t + dur * (falls ? 0.04 : 0.7));
+        v.g.linearRampToValueAtTime(peak * (falls ? 0 : 4), end);
+        v.g.linearRampToValueAtTime(0, end + 0.08);
+      }
+    } else if (kind === 'rumble') {
+      for (const [pan, off] of [[-0.25, 0], [0.25, 1.1]]) {
+        const v = voice(pan, 'lowpass', 70, 7, { off });
+        sweep(v.f, 70, 620);
+        rise(v.g, peak * 3.4, 0.25);
+      }
+    } else {
+      for (const [pan, off, d] of [[-0.8, 0, 1], [0.8, 1.9, 1.07]]) {
+        const v = voice(pan, 'bandpass', f0, 1.1, { off });
+        sweep(v.f, f0 * d, f1 * d);
+        rise(v.g, peak * 3.2);      // by its last second it is the loudest thing above 3 kHz
+      }
+    }
+    const last = sources[sources.length - 1];
+    if (last && last.addEventListener) last.addEventListener('ended', () => { try { for (const n of made) n.disconnect(); } catch (e) { /* gone */ } });
+    return {
+      stop: (when) => this.safe(() => {
+        const s = Math.max(when, ctx.currentTime);
+        bus.gain.setValueAtTime(1, s); bus.gain.linearRampToValueAtTime(0, s + 0.3);
+      }),
+    };
   }
 
   /**
@@ -357,10 +483,13 @@ export class Rig {
     t = Math.max(t, this.ctx.currentTime);
     if (this.trace) this.trace.push({ t, role: 'sub', midi, dur, vel });
     this.safe(() => {
-      const ctx = this.ctx, f = 440 * Math.pow(2, (midi - 69) / 12);
+      // nothing under 45 Hz: it is only headroom spent. An octave harmonic carries the note to small speakers
+      const ctx = this.ctx, f = 440 * Math.pow(2, ((midi < 30 ? midi + 12 : midi) - 69) / 12);
       const o = new OscillatorNode(ctx, { type: 'sine', frequency: f * drop });
       const g = new GainNode(ctx, { gain: 0 });
       o.connect(g); g.connect(this.inp[ch].input);
+      const up = new OscillatorNode(ctx, { type: 'sine', frequency: f * 2 }), upG = new GainNode(ctx, { gain: 0.16 });
+      up.connect(upG); upG.connect(g); up.start(t); up.stop(t + dur + 0.3);
       o.frequency.setValueAtTime(f * drop, t); o.frequency.exponentialRampToValueAtTime(f, t + 0.06);
       g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel * 0.55, t + 0.004);
       g.gain.setTargetAtTime(0, t + 0.06, dur / 3.5);

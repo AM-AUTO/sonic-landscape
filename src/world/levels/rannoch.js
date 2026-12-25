@@ -181,6 +181,7 @@ export default {
 
   // iced lochans and frozen bog: momentum runs
   physics: { ice: true },
+  rule: 'ear',                  // night: no key box, arrows or names; each sleeper calls (game/rules.js)
 
   spawn: { x: 188, y: 366 },
   pois: [
@@ -190,7 +191,7 @@ export default {
     { id: 'carn-gualainn', type: 'cairn', name: 'Càrn na Gualainn', x: 114, y: 78, hint: 'Her cairn on the shouther. Come at it fast an dunt it.' },
     // the rest of the moor
     { id: 'trig-bhric', type: 'trig', name: 'Beinn a\' Bhric', x: 80, y: 58, hint: "The hinds' hill. Birl aw the wey roond the pillar." },
-    { id: 'bothy-ba', type: 'bothy', name: 'Ba Bothy', x: 54, y: 284, hint: 'Peat reek by the drove road. Haud SHIFT at the door an bide.' },
+    { id: 'bothy-ba', type: 'bothy', name: "Black Mount Viaduct", x: 54, y: 284, form: 'viaduct', hint: "Row alang aneath the airches an hear them ring." },
     { id: 'bothy-ossian', type: 'bothy', name: 'Loch Ossian Boathouse', x: 304, y: 44, hint: 'A boathouse at the loch heid. Stop aside it twa seconds.' },
     { id: 'crag-ghuanach', type: 'crag', name: 'Creag Ghuanach', x: 166, y: 42, hint: 'Craig abune Loch Treig. Stot aff it hard.' },
     { id: 'lochan-stainge', type: 'lochan', name: 'Lochan na Stainge', x: 58, y: 198, hint: 'Lochan ablow the Black Mount. Slide richt ower the ice.' },

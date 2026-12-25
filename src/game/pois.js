@@ -54,10 +54,12 @@ export function centre(p) { return { x: Math.floor(p.x) + 0.5, y: Math.floor(p.y
 export const gestureOf = (poi) => poi.gesture || GESTURES[poi.type];
 export const needOf = (poi) => ({ ...NEED[gestureOf(poi)], ...(poi.need || {}) });
 
-/** The colliders of a world, for stepPlayer. */
+/** The colliders of the landmarks that stand alone (those with a structure get theirs from its parts). */
 export function solidsOf(world) {
   const out = [];
+  const built = new Set((world.structures || []).map((s) => s.poiId));
   for (const p of world.pois || []) {
+    if (built.has(p.id)) continue;
     const s = SOLIDS[p.type];
     if (!s) continue;
     const c = centre(p);
@@ -369,13 +371,14 @@ export class PoiSystem {
 
   /** state.gesture: the POI whose gesture is under way, else the one close enough to be heard coming. */
   active(player, t) {
+    const own = this._oneOffs || (this._oneOffs = new Set((this.world.structures || []).filter((s) => s.oneOff).map((s) => s.poiId)));
     let best = -1, bs = Infinity, live = false;
     for (let i = 0; i < this.pois.length; i++) {
       const st = this.ps[i];
       const c = this.centres[i];
       const d = Math.hypot(player.x - c.x, player.y - c.y);
       const on = st.primed || st.progress > 0.02;
-      if (!on && (d > 9 || t < st.fullUntil)) continue;
+      if (own.has(this.pois[i].id) || (!on && (d > 9 || t < st.fullUntil))) continue;   // a one-off asks for nothing but itself
       if (live && !on) continue;
       if (on && !live) { live = true; bs = Infinity; }
       if (d < bs) { bs = d; best = i; }
@@ -436,6 +439,14 @@ export class PoiSystem {
     return out;
   }
 
+  /** A structure played through wakes its landmark, whatever the gesture. */
+  wake(poiId, power, t, events) {
+    const i = this.pois.findIndex((p) => p.id === poiId);
+    if (i < 0 || t < this.ps[i].fullUntil) return;
+    this.ps[i].reset();
+    this._fire(i, true, 1, power, t, events);
+  }
+
   /** Pillars that will bank and wind a fast stone (not while they are still sounding from the last turn). */
   tethers(t) {
     const out = this._tethers || (this._tethers = []);
@@ -443,7 +454,9 @@ export class PoiSystem {
     for (let i = 0; i < this.pois.length; i++) {
       if (this.pois[i].type !== 'trig' || t < this.ps[i].fullUntil) continue;
       const c = this.centres[i];
-      out.push({ x: c.x, y: c.y, r: (this.pois[i].need && this.pois[i].need.radius) || NEED.orbit.radius });
+      // in a bowl the pillar swings the stone out on to the banking
+      const bowl = (this.world.structures || []).some((s) => s.poiId === this.pois[i].id);
+      out.push({ x: c.x, y: c.y, r: bowl ? 11 : (this.pois[i].need && this.pois[i].need.radius) || NEED.orbit.radius, c: bowl ? 7 : 3.4 });
     }
     return out;
   }

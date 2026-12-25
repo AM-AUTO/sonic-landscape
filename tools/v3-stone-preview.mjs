@@ -28,6 +28,9 @@ import { CELL_PX, COVER, dayPhase, seasonOf } from '/src/world/codes.js';
 const canvas = document.getElementById('c');
 const R = createRenderer(canvas);
 const worlds = [];
+
+const UNIQUE = { corryvreckan:'whirlpool', cruachan:'dam', lyon:'yew', cuillin:'pinnacle', rannoch:'viaduct', cairngorm:'scoop', coe:'staircase', nevis:'wire' };
+
 let w, li = -1;
 function level(i) { if (typeof i === 'string') i = LEVELS.findIndex(l => l.id === i); if (i !== li) { w = worlds[i] || (worlds[i] = buildWorld(LEVELS[i])); li = i; R.setWorld(w); } return w; }
 const PAL = new Set(PAL_U32_LIST.map(u => u & 0xffffff));
@@ -58,6 +61,23 @@ const full = (sc) => { const c = document.createElement('canvas'); c.width = 384
 /** run a path: fn(k) gives player overrides per 1/60 step */
 function run(n, fn, ui) { let s; for (let k = 0; k < n; k++) { clock += 1/60; const o = fn(k); s = state(o); draw(s, typeof ui === 'function' ? ui(k) : ui || {}); if (o.ev) for (const [m, e] of o.ev) R[m](e); } audit(); return s; }
 window.P = {
+  site(li_, type, o = {}) {
+    level(li_); const S = o.form ? w.structures.find(q => !['bowl','skittles','skerries','flume','room','circle','gully','ramp'].includes(q.form)) : w.structures.find(q => q.type === type);
+    fresh(); const poi = S.poiId, hits = S.parts.slice(0, o.hits || 0).map(p => p.id);
+    const mk = (k) => { const s = state({ x: S.x + (o.dx ?? 2), y: S.y + (o.dy ?? 2), tod: o.tod, vx: o.vx || 3, vy: o.vy || 1, awake: o.wake && k > 1 ? [poi] : [] });
+      s.structures = { [poi]: { hits, broken: (o.broken || []).map(i => S.parts[i].id), done: !!o.done } }; if (o.rule) s.rule = o.rule; if (o.rule === 'lies') s.lie = { sources: [{ x: S.x, y: S.y, r: 120 }], settled: 0, woken: [], strength: 1, angle: .5, dx: 3, dy: -2 }; if (o.rule === 'ear') s.lamp = { x: -.8, y: -.6 }; return s; };
+    for (let k = 0; k < (o.n || 6); k++) { clock += 1/60; draw(mk(k)); } audit(); return full(o.sc || 2);
+  },
+  blank(li_, o = {}) {
+    level(li_); fresh(); const S = w.structures[0]; let s;
+    let rv = null; const x0 = o.x ?? S.x - 34, y0 = o.y ?? S.y + 10, n = o.n || 300, trail = [];
+    for (let k = 0; k < n; k++) { clock += 1/60; const a = k / 60; const x = x0 + a*9, y = y0 - Math.sin(a*1.3)*7;
+      s = state({ x, y, vx: 9, vy: -5*Math.cos(a*1.3), tod: o.tod }); s.rule = 'blank'; s.survey = .1; s.structures = {};
+      if (!rv) rv = { cell: 4, w: 96, h: 96, data: new Uint8Array(9216), version: 0 };
+      for (let j = 0; j < 96; j++) for (let i = 0; i < 96; i++) if (!rv.data[j*96+i] && Math.hypot(i*4+2-x, j*4+2-y) < 34) { rv.data[j*96+i] = 1; rv.version++; } s.reveal = rv; draw(s); }
+    audit(); return full(o.sc || 2);
+  },
+
   /** a time of day at which this level really is in the named phase */
   tod(id, phase) { const lv = LEVELS.find(l => l.id === id); let hits = [];
     for (let t = 0; t < 1; t += 0.01) { const c = tintAt(t, lv.palette && lv.palette.tint, seasonOf(lv)); const ph = c.night > 0.75 ? 'night' : c.night > 0.06 || c.warm >= 0.25 ? 'dusk' : 'day'; if (ph === phase) hits.push(t); }
@@ -118,7 +138,7 @@ window.P = {
     if (mode === 'rest') still({ poi: 'bothy', dx: 4, dy: 3, resting: true });
     return full(3);
   },
-  screen(name) { level(0); const s = state({ poi: 'cairn', lit: 1, gateOpen: name === 'complete' }); fresh(); for (let i = 0; i < 40; i++) { clock += 1/60; draw(s, { screen: name }); } audit(); return full(3); },
+  screen(name, li2 = 0) { level(li2); const s = state({ poi: 'cairn', lit: 1, gateOpen: name === 'complete' }); fresh(); for (let i = 0; i < 40; i++) { clock += 1/60; draw(s, { screen: name }); } audit(); return full(3); },
   perf(li_, o) { level(li_); fresh(); const rot = [1,0,0,0,1,0,0,0,1]; const ts = []; for (let k = 0; k < 260; k++) { clock += 1/60; rotateMatrix(rot,0,1,0,.25); const s = state({ x: w.spawn.x + k*.15, y: w.spawn.y+20, vx: 9, rot, ...o }); if (k % 12 === 0) R.flashContour(Math.floor(s.player.elevation/w.contourInterval), 0, 1); const a = performance.now(); draw(s, { clock: { beat: k/30 } }); if (k > 60) ts.push(performance.now()-a); } ts.sort((a,b)=>a-b); return { avg: ts.reduce((a,b)=>a+b,0)/ts.length, p95: ts[Math.floor(ts.length*.95)] }; },
 };
 /** a mock recorder: a looping run across the sheet with marks at the POIs it passes */
@@ -144,6 +164,9 @@ Object.assign(window.P, {
     let r; for (let k = 0; k < 40; k++) { r = show.update(k ? .1 : (album ? 28 : 14) * at - 3.9, false); clock += .1; R.draw(s0, { screen: 'record', time: clock, record: r.ui }); } audit(); return full(3); },
   record(i, u) { const rec = mockRec(i); fresh(); const s = state({}); const k = Math.min(rec.samples.length-1, Math.floor(u*rec.samples.length)); clock += .1; R.draw(s, { screen: 'record', time: clock, record: { u, seconds: 14, sample: rec.samples[k], rec } }); audit(); return full(3); },
   album(u) { const routes = {}; const done = u < 0 ? 4 : 8; for (let i = 0; i < done; i++) routes[LEVELS[i].id] = routeOf(mockRec(i)); u = Math.abs(u); level(7); const s = state({}); for (let k = 0; k < 60; k++) { clock += .1; R.draw(s, { screen: 'record', time: clock, progress: { routes }, record: { u, seconds: 28, album: true } }); } audit(); return full(3); },
+  async finale(u, done = 8, cue = null) { const routes = {}; for (let i = 0; i < done; i++) routes[LEVELS[i].id] = routeOf(mockRec(i)); level(7); const s = state({});
+    const one = () => { clock += .1; R.draw(s, { screen: 'record', time: clock, progress: { routes }, record: { u, seconds: 28, album: true, cue } }); };
+    for (let k = 0; k < 80; k++) { one(); await new Promise(r => setTimeout(r, 250)); } one(); audit(); return full(3); },
   select() { const routes = { [LEVELS[0].id]: routeOf(mockRec(0)) }; level(0); clock += 1; const ui = { screen: 'select', time: clock, selected: 0, unlocked: 3, completed: [LEVELS[0].id], progress: { routes, completed: [LEVELS[0].id] }, levels: LEVELS }; R.draw(null, ui); R.draw(null, ui); audit(); return full(3); },
   place(li_, o) { level(li_); const q = o.poi != null ? w.pois.find(p => p.type === o.poi) : null; if (o.wake) o.awake = [q.id]; if (o.gate) { o.x = w.gate.x + (o.gx || 0); o.y = w.gate.y + (o.gy || 0); o.gateOpen = true; }
     if (o.gest) o.gesture = { poiId: q.id, type: o.poi, kind: q.gesture, progress: .5, primed: true, need: 7, have: 4.6 };
@@ -168,7 +191,11 @@ if (sel('levels')) for (let i = 0; i < 8; i++) { await save(`level-${i + 1}-day`
 if (sel('fx')) for (const n of ['groove', 'snow', 'water', 'gate', 'gatenight', 'tear']) await save('fx-' + n, `P.fx('${n}')`);
 if (sel('hud')) for (const n of ['prompt', 'north', 'banner', 'rest']) await save('hud-' + n, `P.hud('${n}')`);
 if (sel('real')) { for (const id of ['coe','corryvreckan','rannoch','cairngorm','cuillin','nevis','lyon','cruachan']) await save('real-' + id, `P.real('${id}',0.8,false)`); await save('real-single', `P.real('coe',0.8,false)`); await save('real-album', `P.real('nevis',0.9,true)`); }
+if (sel('maps')) for (const id of ['lyon','cuillin','cairngorm','rannoch']) await save('r5-map-' + id, `P.screen('map','${id}')`);
 if (sel('screens')) for (const n of ['map', 'complete', 'pause']) await save('screen-' + n, `P.screen('${n}')`);
+if (sel('cue')) { const c = (part, index, levelId, p) => JSON.stringify({ part, index, levelId, p }); let k = 0;
+  for (const q of [c('cameo',0,'corryvreckan',.5), c('cameo',3,'coe',.6), c('home',1,'nevis',.5), c('final',0,'nevis',.5)]) await save(`cue-${k++}`, `P.finale(0.9,8,${q})`); }
+if (sel('finale')) { await save('fin-all-55', 'P.finale(0.55)'); await save('fin-all-100', 'P.finale(1)'); await save('fin-one-55', 'P.finale(0.55,1)'); await save('fin-one-100', 'P.finale(1,1)'); }
 if (sel('record')) { for (const [i, u] of [[0, 0.3], [6, 0.62], [0, 1], [5, 0.8]]) await save(`record-${i + 1}-${Math.round(u * 100)}`, `P.record(${i},${u})`); for (const u of [-0.5, 0.55, 1]) await save(`record-album-${Math.round(u * 100)}`, `P.album(${u})`); await save('select', 'P.select()'); }
 if (sel('prints')) for (const id of ORDER) for (const ph of ['day', 'dusk', 'night']) { const t = await page.evaluate(`P.tod('${id}','${ph}')`); if (t == null) console.log('no', ph, id); else await save(`r3-${id}-${ph}`, `P.place('${id}',{tod:${t},n:8,sc:1})`); }
 if (sel('awake')) for (const [id, t, tod] of [['corryvreckan', 'bothy', 0.35], ['corryvreckan', 'bothy', 0.88], ['cruachan', 'waterfall', 0.35], ['corryvreckan', 'waterfall', 0.35], ['lyon', 'waterfall', 0.35], ['coe', 'crag', 0.35], ['cairngorm', 'crag', 0.35], ['corryvreckan', 'stone', 0.35], ['rannoch', 'lochan', 0.35]]) await save(`r3-awake-${t}-${id}${tod > .8 ? '-night' : ''}`, `P.place('${id}',{poi:'${t}',dx:7,dy:5,wake:true,tod:${tod}})`);
@@ -176,6 +203,18 @@ if (sel('opening')) for (const [id, ps] of [['corryvreckan', [0.08, 0.35, 0.7, 1
 if (sel('gesture')) for (const [i, t] of [[0, 'cairn'], [5, 'trig']]) await save('gest-' + t, `P.place(${i},{poi:'${t}',dx:8,dy:6,gest:true})`);
 if (sel('gatef')) for (const [i, gx, gy] of [[0, 16, -14], [5, 20, 8]]) await save('gate-' + i, `P.place(${i},{gate:true,gx:${gx},gy:${gy},n:200})`);
 if (sel('fast')) await save('fast', `P.place(5,{vx:17,vy:6,tod:.35,n:90})`);
+if (sel('site')) for (const [id, t] of [['corryvreckan','cairn'],['corryvreckan','stone'],['corryvreckan','bothy'],['cairngorm','trig'],['cruachan','lochan'],['cruachan','waterfall'],['coe','crag'],['nevis','summit']]) await save(`r5-${t}-${id}`, `P.site('${id}','${t}',{dx:5,dy:3})`);
+if (sel('form')) for (const id of ORDER) await save(`r5-form-${id}`, `P.site('${id}',null,{rule:'normal',form:true,dx:6,dy:7,tod:.35})`);
+if (sel('hit')) { await save('r5-hit-stone', `P.site('corryvreckan','stone',{hits:5,dx:1,dy:1})`); await save('r5-done-cairn', `P.site('corryvreckan','cairn',{hits:5,broken:[0,1,4,6],done:true,dx:9,dy:6})`); await save('r5-bothy-in', `P.site('corryvreckan','bothy',{hits:2,dx:0,dy:0,tod:.88})`); }
+if (sel('wk')) for (const [id,t,tod] of [['corryvreckan','bothy',.35],['nevis','summit',.88],['nevis','waterfall',.5]]) for (const n of [40,100,260]) await save(`r5-wake-${id}-${t}-${n}`, `P.site('${id}','${t}',{wake:true,done:true,dx:14,dy:9,tod:${tod},n:${n},sc:1})`);
+if (sel('wk1')) for (const [id,t,tod] of [['corryvreckan','bothy',.35],['nevis','bothy',.35],['nevis','waterfall',.88]]) await save(`r5-w1-${id}-${t}`, `P.site('${id}','${t}',{wake:true,done:true,dx:14,dy:9,tod:${tod},n:55,sc:1})`);
+if (sel('wk2')) for (const [id,t,tod] of [['corryvreckan','bothy',.35],['nevis','bothy',.35],['nevis','waterfall',.88]]) await save(`r5-w2-${id}-${t}`, `P.site('${id}','${t}',{wake:true,done:true,dx:14,dy:9,tod:${tod},n:230,sc:1})`);
+if (sel('r2')) { await save('r6-summit-nevis', `P.site('nevis','summit',{dx:9,dy:7})`); await save('r6-summit-done', `P.site('coe','summit',{hits:3,done:true,dx:-9,dy:8})`); await save('r6-cairn', `P.site('corryvreckan','cairn',{dx:8,dy:5})`); await save('r6-lochan', `P.site('cruachan','lochan',{dx:8,dy:5,hits:3})`); await save('r6-circle', `P.site('corryvreckan','stone',{dx:6,dy:4})`); await save('r6-cairn-wake', `P.site('corryvreckan','cairn',{dx:14,dy:9,wake:true,n:230,hits:3})`); }
+if (sel('r3')) for (const n of [40, 85, 230]) await save(`r6-wake-nevis-${n}`, `P.site('nevis','waterfall',{wake:true,done:true,dx:14,dy:9,tod:.88,n:${n}})`);
+if (sel('r4')) await save('r6-wake-bothy', `P.site('corryvreckan','bothy',{wake:true,done:true,dx:14,dy:9,n:230})`);
+if (sel('blank')) for (const n of [70, 360]) await save('r5-blank-' + n, `P.blank('cairngorm',{n:${n}})`);
+if (sel('lies')) await save('r5-lies', `P.site('cuillin','stone',{rule:'lies',dx:14,dy:9})`);
+if (sel('ear')) await save('r5-ear', `P.site('rannoch','lochan',{rule:'ear',dx:18,dy:12})`);
 if (sel('perf')) for (const [i, o, n] of [[0, {}, 'I day'], [5, { tod: 0.88 }, 'VI night'], [5, { tod: 0.88, gateOpen: true }, 'VI night peak'], [4, { gateOpen: true }, 'V peak']]) console.log('draw()', n, JSON.stringify(await page.evaluate(`P.perf(${i},${JSON.stringify(o)})`)));
 console.log('off-palette pixels:', await page.evaluate('P.bad()'));
 await browser.close();

@@ -286,6 +286,7 @@ export default {
 
   // the plateau wind shoves the stone
   physics: { wind: { x: 1.3, y: 0.9, gust: 0.6 } },
+  rule: 'blank',                // whiteout: the sheet prints where the stone rolls; no chain (game/rules.js)
 
   spawn: { x: 68, y: 22 },
   pois: [
@@ -298,7 +299,7 @@ export default {
     { id: 'bothy-corrour', type: 'bothy', name: 'Corrour Bothy', x: 86, y: 334, hint: 'A stane bothy on the Làirig flair. Stop at its door.' },
     { id: 'bothy-avon', type: 'bothy', name: 'Fords of Avon Refuge', x: 348, y: 196, hint: 'A refuge by the fords. Nae fire, but bide oot the win.' },
     { id: 'clach-dhion', type: 'stone', name: 'Clach Dhìon', x: 238, y: 210, hint: 'The shelterin stane. Chap on it three times.' },
-    { id: 'crag-sneachda', type: 'crag', name: 'Coire an t-Sneachda', x: 208, y: 100, hint: 'Corrie o the snaw. Stot aff its granite hard.' },
+    { id: 'crag-sneachda', type: 'crag', name: "Sneachda Wind Scoop", x: 208, y: 100, form: 'scoop', hint: "The wind scoops the snaw. Row in deep an let it lift ye." },
     { id: 'trig-chalamain', type: 'trig', name: 'Creag a\' Chalamain', x: 118, y: 44, hint: 'A knowe by the stane gap. Row roond the pillar.' },
     { id: 'trig-braeriach', type: 'trig', name: 'Bràigh Riabhach', x: 34, y: 140, hint: 'The brindled hill. Birl aw the wey roond its pillar.' },
     { id: 'trig-derry', type: 'trig', name: 'Càrn Gorm an Doire', x: 190, y: 292, hint: 'Grey boulders abune Glen Derry. Circle the pillar.' },

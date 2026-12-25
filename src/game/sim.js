@@ -2,7 +2,7 @@
  * Game simulation. Pure JS, no DOM. Fixed-step: call step(input, 1/60).
  * See docs/CONTRACTS.md section 2 and docs/CONTRACTS-V3.md for GameState / Event shapes; deviations are noted inline.
  */
-import { COVER, GRID_CELLS, DAY_SECONDS, RESONANCE_SECONDS, LEVEL_BPM, dayPhase, seasonOf, startTimeOf } from '../world/codes.js';
+import { COVER, GRID_CELLS, DAY_SECONDS, RESONANCE_SECONDS, LEVEL_BPM, CELL_METERS, dayPhase, seasonOf, startTimeOf } from '../world/codes.js';
 import { createPlayer, stepPlayer, settlePlayer, popStone, MAX_SPEED } from './player.js';
 import { Ground } from './features.js';
 import { PoiSystem, centre, gestureOf, solidsOf, ORBIT_FLING } from './pois.js';
@@ -10,6 +10,8 @@ import {
   normalizeProgress, revealNote, completeLevel, chainProgress, chainSatisfied, gateCentre, GATE_RADIUS, knowledgeFor,
 } from './progression.js';
 import { describeCondition } from './describe.js';
+import { Structures } from './structures.js';
+import { Rules } from './rules.js';
 import { BANNER, fmt } from '../text.js';
 
 // The world builder is written by another module; load it lazily so this file (and the tests that
@@ -37,9 +39,13 @@ const CUSHION_BOUNCE = 3.5;          // cells/s: the most it throws a stone back
 const CUSHION_SWIRL = 7;             // cells/s²: the hum carries the stone round rather than stopping it
 const GATE_DRAW = 16;                // cells/s²: once open, a stone close by is drawn through
 const NEAREST_EVERY = 10;            // steps between nearest-per-chain-type recomputes
+const CLIMB_FLOOR = 8;               // m gained before there is any tension in it
+const CLIMB_FULL = 140;              // m more to wind it right up
+const CREST_DROP = 6;                // m back down from the high point: that was the crest
 const ZERO_INPUT = Object.freeze({ x: 0, y: 0, hop: false, grip: false, beat: null });
 
 const mod = (n, m) => ((n % m) + m) % m;
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
 /**
  * How long the gate takes to open: the smallest whole number of 4-bar phrases that lasts 14 s. Where that runs
@@ -170,14 +176,15 @@ export class Game {
     const k = this._knowledge;
     const e = k[poi.id] || (k[poi.id] = { heard: 0, woken: false, learned: [] });
     const chain = this._chainTypes();
-    ev.inChain = chain.includes(poi.type);
+    const blank = this.state.rule === 'blank';             // no errand there: the keys are the survey marks
+    ev.inChain = !blank && chain.includes(poi.type);
     ev.keysTotal = chain.length;
     ev.keysSounding = this._keysSounding();
     ev.plain = [];
     ev.learnedNow = [];
     if (full) {
       e.woken = true;
-      if (ev.inChain) { this._woken.add(poi.type); this.state.form = this._woken.size; }
+      if (ev.inChain) { this._woken.add(poi.type); if (!blank) this.state.form = this._woken.size; }
     } else {
       e.heard++;
       const reveal = this.level.index === 0 || e.heard >= 2;
@@ -238,7 +245,9 @@ export class Game {
     this._knowledge = knowledgeFor(this.progress, level.id);
     const physics = level.physics || null;
     this.pois = new PoiSystem(world, { onFire: this._onFire, afterFire: this._afterFire }, { physics });
-    this._env = { physics, solids: solidsOf(world), t: 0 };
+    const places = this.progress.structures || (this.progress.structures = {});
+    this.structures = new Structures(world, places[level.id] || (places[level.id] = {}));
+    this._env = { physics, solids: solidsOf(world).concat(this.structures.solids), t: 0 };
     this._woken = new Set();
     this._chainIdx = this._chainTypes().map((type) => {
       const idx = [];
@@ -280,20 +289,40 @@ export class Game {
       },
       chainProgress: chainProgress(g, (type) => this.pois.isResonating(type)),
       knowledge: this._knowledge,
+      structures: this.structures.state,    // per poiId: {hits, broken, visit, done, inside}
+      timeScale: 1,                         // < 1 while the stone's time runs slow (inside a room)
       trail: [{ x: p.x, y: p.y }],
       fragments: this.progress.fragments,
       discovered: this.pois.discovered,
       levelComplete: false,
     };
+    this.state.climb = 0;
+    this._rise = { base: p.elevation, peak: p.elevation };
+    this.rules = new Rules(level, world);
+    this.rules.init(this.state);
     this._updateChainExtras(true);
     this._refreshProximity();
     return this.state;
   }
 
   /** remaining/count every call (cheap); nearest only every NEAREST_EVERY steps (or when forced). */
+  /** state.climb: the tension of height gained since the last low point, let go when the stone tops out. */
+  _height(p, events, dt) {
+    const r = this._rise, z = p.elevation;
+    if (z < r.base) r.base = r.peak = z;
+    if (z > r.peak) r.peak = z;
+    else if (r.peak - z > CREST_DROP) {
+      if (this.state.climb > 0.25) events.push({ type: 'crest', gain: r.peak - r.base, elevation: r.peak });
+      r.base = r.peak = z;
+    }
+    const want = clamp((r.peak - r.base - CLIMB_FLOOR) / CLIMB_FULL, 0, 1);
+    this.state.climb += (want - this.state.climb) * (1 - Math.exp(-dt / (want > this.state.climb ? 0.3 : 0.45)));
+  }
+
   _updateChainExtras(force) {
     const cp = this.state.chainProgress, res = this.pois.resonance, p = this.player, pc = this.pois.centres, pois = this.pois.pois;
-    const doNearest = force || this._stepN % NEAREST_EVERY === 0;
+    const blank = this.state.rule === 'blank';
+    const doNearest = !blank && (force || this._stepN % NEAREST_EVERY === 0);   // a blank sheet points nowhere
     for (let i = 0; i < cp.length; i++) {
       const c = cp[i];
       let rem = 0;
@@ -354,9 +383,14 @@ export class Game {
     this._env.t = s.t;
     this._env.tethers = this.pois.tethers(s.t);
     this._env.skimHelp = this.pois.skimHelp();
-    this._env.rails = this.ground.f.rails.length ? this.ground.f.rails : null;
+    const laid = this.structures.rails();
+    const rails = laid.length ? this.ground.f.rails.concat(laid) : this.ground.f.rails;
+    this._env.rails = rails.length ? rails : null;
+    if (this.structures.skims().length) this._env.skimHelp = this.structures.skims().concat(this._env.skimHelp);
     s.beat = typeof input.beat === 'number' ? input.beat : null;
-    stepPlayer(p, world, input, dt, this._pass, events, this._env);
+    const x0 = p.x, y0 = p.y;
+    s.timeScale = this.structures.timeScale(p);
+    stepPlayer(p, world, input, dt * s.timeScale, this._pass, events, this._env);
     // the ground's own instruments
     const pop = this.ground.update(s.t, p, events);
     if (pop) popStone(p, pop, events);
@@ -378,16 +412,20 @@ export class Game {
           const line = i + 1, major = mod(line, 5) === 0;
           if (major) p.climb++;
           events.push({ type: 'contour', dir: 1, index: line, major, elevation: p.elevation, speed: p.speed });
+          if (major) events.push({ type: 'climb', band: line / 5, dir: 1, grade: p.slope / CELL_METERS });
         }
       } else {
         for (let i = p.contourIndex; i > ci; i--) {
           const line = i, major = mod(line, 5) === 0;
           if (major) p.climb = 0;
           events.push({ type: 'contour', dir: -1, index: line, major, elevation: p.elevation, speed: p.speed });
+          if (major) events.push({ type: 'climb', band: line / 5, dir: -1, grade: p.slope / CELL_METERS });
         }
       }
       p.contourIndex = ci;
     }
+
+    this._height(p, events, dt);
 
     // --- 1 km grid crossings (lines every GRID_CELLS cells)
     const gx = Math.floor(p.x / GRID_CELLS), gy = Math.floor(p.y / GRID_CELLS);
@@ -408,7 +446,9 @@ export class Game {
       this._gy = gy;
     }
 
-    // --- artefacts
+    // --- artefacts: the places first, then the gestures (a place played through wakes its landmark)
+    const wakes = this.structures.update(s.t, dt, p, x0, y0, events);
+    for (const w of wakes) this.pois.wake(w.poiId, w.power, s.t, events);
     this.pois.update(s.t, dt, p, events);
     for (let i = 0; i < events.length; i++) {
       const e = events[i];
@@ -421,8 +461,11 @@ export class Game {
     // --- gate chain
     const cp = s.chainProgress;
     this._stepN++;
-    for (let i = 0; i < cp.length; i++) cp[i].resonating = this.pois.isResonating(cp[i].type);
+    this.rules.update(s, events, this);
+    const marks = s.rule === 'blank' ? this.rules.surveyed(s) : -1;
+    for (let i = 0; i < cp.length; i++) cp[i].resonating = marks >= 0 ? marks > i : this.pois.isResonating(cp[i].type);
     this._updateChainExtras(false);
+    if (marks >= 0) { s.form = marks; for (let i = 0; i < cp.length; i++) cp[i].remaining = cp[i].resonating ? RESONANCE_SECONDS : 0; }
     this._stepGate(cp, dt, events);
     if (s.gateOpen && !s.levelComplete && world.gate) {
       const gc = gateCentre(world.gate);

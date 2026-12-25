@@ -13,6 +13,7 @@
  */
 import { COVER, CELL_METERS } from '../world/codes.js';
 import { featuresOf } from './features.js';
+import { surveyTour } from './rules.js';
 import { normalGradient, gripPace, CARVE } from './player.js';
 import { centre, gestureOf, SOLIDS } from './pois.js';
 
@@ -49,14 +50,34 @@ function mapsFor(world) {
       pen[y * n + x] = (near === 2 ? 1.6 : near === 1 ? 0.4 : 0) + Math.min(5, Math.max(0, steep - 0.45) * 5);
     }
   }
+  // the places: walls cannot be rolled through, standing stones are to be steered round
+  const built = new Set((world.structures || []).map((s) => s.poiId));
+  const stones = [], walls = [];
+  for (const s of world.structures || []) for (const q of s.parts) {
+    if (!q.solid || q.breakable) continue;
+    if (q.x2 === undefined) { stones.push({ x: q.x, y: q.y, r: q.r }); continue; }
+    walls.push(q);
+    const x0 = Math.floor(Math.min(q.x, q.x2) - 2), x1 = Math.ceil(Math.max(q.x, q.x2) + 2), y0 = Math.floor(Math.min(q.y, q.y2) - 2), y1 = Math.ceil(Math.max(q.y, q.y2) + 2);
+    for (let y = Math.max(0, y0); y <= Math.min(n - 1, y1); y++) for (let x = Math.max(0, x0); x <= Math.min(n - 1, x1); x++) {
+      const sx = q.x2 - q.x, sy = q.y2 - q.y, t = Math.max(0, Math.min(1, ((x + 0.5 - q.x) * sx + (y + 0.5 - q.y) * sy) / (sx * sx + sy * sy)));
+      const d = Math.hypot(x + 0.5 - q.x - sx * t, y + 0.5 - q.y - sy * t);
+      if (d < 0.75) pass[y * n + x] = 0; else if (d < 1.6) pen[y * n + x] += 1.2;
+    }
+  }
+  for (const o of stones) for (let y = Math.floor(o.y - o.r - 1); y <= o.y + o.r + 1; y++) for (let x = Math.floor(o.x - o.r - 1); x <= o.x + o.r + 1; x++) {
+    if (x < 0 || y < 0 || x >= n || y >= n) continue;
+    const d = Math.hypot(x + 0.5 - o.x, y + 0.5 - o.y) - o.r;
+    if (d < 0.3) pass[y * n + x] = 0; else if (d < 1.2) pen[y * n + x] += 1.5;
+  }
   for (const p of world.pois || []) {                    // standing things are in the way
-    if (!SOLIDS[p.type]) continue;
+    if (!SOLIDS[p.type] || built.has(p.id)) continue;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
       const x = Math.floor(p.x) + dx, y = Math.floor(p.y) + dy;
       if (x >= 0 && y >= 0 && x < n && y < n) pen[y * n + x] += 3;
     }
   }
-  const solids = (world.pois || []).filter((p) => SOLIDS[p.type]).map(centre);
+  const solids = (world.pois || []).filter((p) => SOLIDS[p.type] && !built.has(p.id)).map((p) => ({ ...centre(p), r: SOLIDS[p.type].r }))
+    .concat(stones);
   const rail = new Uint8Array(n * n);                     // beside the railway the going is quick
   for (const s of featuresOf(world).rails) {
     const k = Math.ceil(Math.hypot(s.bx - s.ax, s.by - s.ay));
@@ -66,7 +87,7 @@ function mapsFor(world) {
     }
   }
   m = {
-    n, pass, pen, solids, rail,
+    n, pass, pen, solids, rail, walls,
     g: new Float32Array(n * n), parent: new Int32Array(n * n), seen: new Int32Array(n * n), closed: new Int32Array(n * n), gen: 0,
   };
   cache.set(world, m);
@@ -84,9 +105,10 @@ function lineClear(m, a, b, r = CLEARANCE) {
   const d = Math.hypot(b.x - a.x, b.y - a.y);
   // standing things: not through them, unless the line is aimed at one
   for (const o of m.solids) {
-    if (Math.hypot(b.x - o.x, b.y - o.y) <= 1.3) continue;
+    const keep = o.r + 0.62;
+    if (Math.hypot(b.x - o.x, b.y - o.y) <= keep) continue;
     const t = d > 0 ? Math.max(0, Math.min(1, ((o.x - a.x) * (b.x - a.x) + (o.y - a.y) * (b.y - a.y)) / (d * d))) : 0;
-    if (t > 0.02 && Math.hypot(a.x + (b.x - a.x) * t - o.x, a.y + (b.y - a.y) * t - o.y) < 1.25) return false;
+    if (t > 0.02 && Math.hypot(a.x + (b.x - a.x) * t - o.x, a.y + (b.y - a.y) * t - o.y) < keep) return false;
   }
   const n = Math.max(1, Math.ceil(d / 0.3));
   for (let i = 0; i <= n; i++) {
@@ -154,8 +176,24 @@ class Heap {
   }
 }
 
-function nearestPassable(m, cx, cy) {
-  if (cellPass(m, cx, cy)) return [cx, cy];
+/** Is there a wall between two points? */
+function walled(m, ax, ay, bx, by) {
+  const side = (px, py, qx, qy, x, y) => (qx - px) * (y - py) - (qy - py) * (x - px);
+  return m.walls.some((w) => side(ax, ay, bx, by, w.x, w.y) * side(ax, ay, bx, by, w.x2, w.y2) < 0
+    && side(w.x, w.y, w.x2, w.y2, ax, ay) * side(w.x, w.y, w.x2, w.y2, bx, by) < 0);
+}
+
+/** `from`, when given, is where the stone really is: the cell chosen must be on its side of any wall. */
+function nearestPassable(m, cx, cy, from) {
+  if (cellPass(m, cx, cy) && !(from && walled(m, from.x, from.y, cx + 0.5, cy + 0.5))) return [cx, cy];
+  if (from) {
+    let best = null, bd = Infinity;
+    for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+      const d = Math.hypot(cx + dx + 0.5 - from.x, cy + dy + 0.5 - from.y);
+      if (d < bd && cellPass(m, cx + dx, cy + dy) && !walled(m, from.x, from.y, cx + dx + 0.5, cy + dy + 0.5)) { bd = d; best = [cx + dx, cy + dy]; }
+    }
+    if (best) return best;
+  }
   for (let r = 1; r < 8; r++) {
     for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
       if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
@@ -174,7 +212,7 @@ const NB = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, Math.SQRT2], [1
 export function findPath(world, from, to, opts = {}) {
   const m = mapsFor(world);
   const n = m.n;
-  const s = nearestPassable(m, Math.floor(from.x), Math.floor(from.y));
+  const s = nearestPassable(m, Math.floor(from.x), Math.floor(from.y), from);
   const t = nearestPassable(m, Math.floor(to.x), Math.floor(to.y));
   if (!s || !t) return null;
   const sIdx = s[1] * n + s[0], tIdx = t[1] * n + t[0];
@@ -290,7 +328,7 @@ export class Autopilot {
 
   _reset() {
     this._wpT = 0; this._fired = false; this._act = null;
-    this._path = null; this._goal = null; this._grip = 0; this._slow = 0; this._prog = null;
+    this._path = null; this._goal = null; this._grip = 0; this._slow = 0; this._prog = null; this._out = null;
   }
 
   _next(ok = true) {
@@ -305,6 +343,8 @@ export class Autopilot {
     const dt = state.dt || 1 / 60;
     this._t += dt;
     let w = this.wps[this.i];
+    // the blank sheet: once enough of it is printed, the rest of the tour is dropped for the pass
+    while ((w.survey || (state.rule === 'blank' && w.gesture)) && state.gate && state.gate.phase !== 'shut') { this._next(); if (this.done) return ZERO(); w = this.wps[this.i]; }
     if (w.poiId && state.events) {
       for (const e of state.events) if (e.type === 'poi' && e.full && e.poi.id === w.poiId) this._fired = true;
     }
@@ -314,7 +354,9 @@ export class Autopilot {
     let out;
     if (w.gesture) out = this._perform(state, w, dt);
     else {
-      if (dist(p, w) <= (w.radius ?? this.opts.arriveRadius ?? 1.5)) { this._next(); return ZERO(); }
+      // at the pass before she has finished opening: wait about on the doorstep
+      const waiting = w.poiId === 'gate' && !state.levelComplete && state.gate && state.gate.phase === 'opening';
+      if (!waiting && dist(p, w) <= (w.radius ?? this.opts.arriveRadius ?? 1.5)) { this._next(); return ZERO(); }
       out = this._travel(state, w, { vEnd: 10 });
     }
     // climbing to a beat: ease off just before it, lean in on it, and the hill gives way
@@ -385,6 +427,26 @@ export class Autopilot {
     return { x: ix, y: iy, hop: false, grip: false };
   }
 
+  _walled(p) {
+    const m = this._m, x = Math.floor(p.x), y = Math.floor(p.y);
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (!cellPass(m, x + dx, y + dy)) return true;
+    return false;
+  }
+
+  /** The direction with the longest clear run, leaning toward the goal. */
+  _openWay(p, goal) {
+    const [gx, gy] = unit(goal.x - p.x, goal.y - p.y);
+    let best = null, score = -Infinity;
+    for (let k = 0; k < 24; k++) {
+      const a = (k * Math.PI) / 12, x = Math.cos(a), y = Math.sin(a);
+      let d = 0.8;
+      while (d < 8 && cellPass(this._m, Math.floor(p.x + x * d), Math.floor(p.y + y * d))) d += 0.4;
+      const s = d + 2.5 * (x * gx + y * gy);
+      if (s > score) { score = s; best = { x, y }; }
+    }
+    return best;
+  }
+
   _plan(p, goal) {
     this._path = findPath(this.world, { x: p.x, y: p.y }, { x: goal.x, y: goal.y })
       || [{ x: p.x, y: p.y }, { x: goal.x, y: goal.y }];
@@ -410,7 +472,13 @@ export class Autopilot {
     };
     let pr = project();
     // replan when well off the line, or when no ground has been made for a while
+    // pinned against a wall (the built places have them): back out along the most open way for a moment
+    if (this._out && this._out.until > this._planT) return this._drive(state, this._out.x * 8, this._out.y * 8, dt, { mayGrip: false });
     if (!this._prog || Math.hypot(p.x - this._prog.x, p.y - this._prog.y) > 1.5) this._prog = { x: p.x, y: p.y, t: this._planT };
+    else if (this._planT - this._prog.t > 1.2 && p.speed < 2.5 && !p.airborne && this._walled(p)) {
+      this._out = { ...this._openWay(p, goal), until: this._planT + 0.7 };
+      this._prog = { x: p.x, y: p.y, t: this._planT + 0.7 };
+    }
     if (pr.off > 4.5 && this._planT > 0.6 || this._planT - this._prog.t > 2.5) { this._plan(p, goal); path = this._path; pr = project(); }
     this._k = pr.i;
     const L = 1.6 + 0.32 * p.speed;
@@ -765,6 +833,7 @@ function permutations(arr) {
 export function planChainRoute(world, level, opts = {}) {
   level = level || world.level || {};
   const warnings = [];
+  const blank = level.rule === 'blank';
   const chain = (world.gate && world.gate.chain) || [];
   const pois = world.pois || [];
   const spawn = centre(world.spawn);
@@ -826,6 +895,16 @@ export function planChainRoute(world, level, opts = {}) {
   if (best.leg > LEG_LIMIT + 5) warnings.push(`estimated chain leg ${best.leg.toFixed(0)} s is long for the resonance`);
 
   const wps = best.wps.slice();
+  if (blank) {                                           // then quarter the sheet until enough of it is printed
+    const rest = surveyTour(world);
+    let cur = best.cur;
+    while (rest.length) {
+      let k = 0;
+      for (let i = 1; i < rest.length; i++) if (dist(rest[i], cur) < dist(rest[k], cur)) k = i;
+      cur = rest.splice(k, 1)[0];
+      wps.push(cur);
+    }
+  }
   const legs = best.legInfo.slice();
   if (world.gate) {
     const g = centre(world.gate);

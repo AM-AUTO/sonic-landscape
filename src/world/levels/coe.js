@@ -205,7 +205,7 @@ export default {
     { id: 'summit-stob-dearg', type: 'summit', name: 'Stob Dearg', x: 322, y: 228, hint: 'Reid peak o the Buachaille. Touch it, syne drap.' },
     { id: 'eas-gabhail', type: 'waterfall', name: 'Eas Choire Ghabhail', x: 100, y: 180, hint: "The Lost Valley's watter. Row ower the lip an get air." },
     { id: 'uamh-oisein', type: 'crag', name: 'Uamh Oisein', x: 146, y: 176, hint: "Ossian's cave in the Sister's face. Stot aff the rock." },
-    { id: 'sgor-fiannaidh', type: 'summit', name: 'Sgòr nam Fiannaidh', x: 106, y: 100, hint: "The Fianna's peak. Touch the tap, syne rin doun." },
+    { id: 'sgor-fiannaidh', type: 'summit', name: "The Devil's Staircase", x: 106, y: 100, form: 'staircase', hint: "Doon the Deil's Stair: bank roond ilka turn." },
     { id: 'meall-dearg', type: 'cairn', name: 'Meall Dearg', x: 250, y: 92, hint: 'Mid-rig on the Eagach. Tak a rin an dunt the cairn.' },
     { id: 'am-bodach', type: 'cairn', name: 'Am Bodach', x: 318, y: 96, hint: 'The auld man on the rig. Dunt him hard.' },
     { id: 'sgor-ulaidh', type: 'summit', name: 'Sgòr na h-Ulaidh', x: 70, y: 300, hint: 'The peak o the treasure. Touch it, syne flee doun.' },

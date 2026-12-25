@@ -15,6 +15,8 @@ export default {
       c('D7sus4b9', 1, 'D3 G3 C4 Eb4 A4', 'D2', 'C4 Eb4 G4', { scale: [2, 3, 5, 7, 9, 10, 0] }),
     ],
   },
+  // its own way of winding up: the gesture, its length in bars (seconds at the gate), and what it lands on
+  noise: { kind: 'climb', bars: 7, open: 16, land: 'blow' },
   parts: {
     pad: { voice: 'strings', vel: 0.62, lyrical: true },
     bass: { voice: 'acid', vel: 0.72 },
@@ -79,7 +81,7 @@ export default {
       brk: { at: 16, bars: 4, every: 32, keep: ['pad', 'theme'], after: { lead: 'theme3', comp: 'pulse', bright: 0.8, trim: -0.8 } }, fx: { size: 2.8, delay: '1/8', fb: 0.3, crunch: 0.4 }, trim: -5 },
     key3: { lead: 'theme3', pad: 0.9, bright: 0.65, bass: ['a3', 'a1'], cycle: [['cut4', 'cut5'], ['cut6', 'cut3'], ['drill2', 'drill4']], comp: 'pulse', theme: 'full',
       brk: { at: 8, bars: 4, every: 32, keep: ['pad', 'theme'], after: { lead: 'theme', bright: 0.85, trim: -0.6 } }, fx: { size: 2.4, delay: '1/8', fb: 0.32, crunch: 0.45 }, trim: -4.5 },
-    peak: { pad: 1, bright: 0.95, bass: ['a3', 'a1', 'a2'], cycle: [['cut5', 'cut6'], ['drill1', 'drill2'], ['drill4', 'drill3']], fills: ['fill1', 'fill2'], fillEvery: 4, comp: 'pulse', theme: 'full', double: -12,
+    peak: { pad: 1, bright: 0.95, bass: ['a3', 'a1', 'a2'], cycle: [['cut5', 'cut6'], ['drill1', 'drill2'], ['drill4', 'drill3']], fills: ['fill1', 'fill2'], fillEvery: 4, comp: 'pulse', theme: 'full', double: -12, breathe: 2,
       swell: { at: 4, bars: 7, every: 16 }, violent: true, fx: { size: 3, delay: '1/8', fb: 0.4, crunch: 0.75 }, trim: -0.3 },
     runout: { pad: 0.85, bright: 0.3, bass: ['low'], theme: 'full', fx: { size: 9, delay: '1/8', fb: 0.45, crunch: 0.1 }, trim: -8 },
   },

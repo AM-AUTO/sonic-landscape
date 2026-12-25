@@ -17,6 +17,8 @@ export default {
       c('Eb9#11', 1, 'Eb3 G3 Db4 F4 A4', 'Eb2', 'G3 Db4 F4 A4', { scale: [3, 5, 7, 9, 10, 0, 1] }),
     ],
   },
+  // its own way of winding up: the gesture, its length in bars (seconds at the gate), and what it lands on
+  noise: { kind: 'crush', bars: 2, open: 4, land: 'blow' },
   parts: {
     pad: { voice: 'fm', patch: 'brass', vel: 0.2 },
     pad2: { voice: 'strings', vel: 0.3 },
@@ -30,18 +32,19 @@ export default {
   },
   theme: {
     call: [
-      'E5 . . C5 . . A4 . . E4 . . G4 . ~ .',
-      '~ . A4 A4 ~ . C5 . . A4 . . G4 . E4 .',
-      'C5 . . A4 . . F4 . . C#4 . . F4 . ~ .',
-      '~ . D4 D4 ~ . E4 . . G4 . . A4 . . .',
+      'A4 . ~ A4 . C5 . ~ E5 . . . . . D5 .',
+      'C5 . A4 . ~ . G4 . . . . . ~ . E4 G4',
+      'A4 . . . . . F4 . C#5 . . . . . C5 .',
+      '~ . . . D5 . ~ D5 . E5 . . D5 . G4 .',
     ],
     answer: [
-      'D5 . . C5 . . A4 . . F4 . . A4 . ~ .',
-      '~ . C5 C5 ~ . D5 . . C5 . . A4 . F4 .',
-      'C#5 . . A4 . . F4 . . C#4 . . G4 . . .',
-      '~ . G4 G4 ~ . A4 . . F4 . . A4 . . .',
+      'A4 . ~ A4 . C5 . ~ D5 . . . . . C5 .',
+      'A4 . F4 . ~ . D4 . . . . . ~ . F4 G4',
+      'A4 . . . . . F4 . C#5 . . . . . B4 .',
+      '~ . . . A4 . ~ A4 . C#5 . . A4 . F4 .',
     ],
   },
+  seq: { notes: 'A4 E4 G4 C5 E4' },
   counter: [
     '~ . . . . . . . . . E4 . G4 . . .',
     '~ . . . . . . . D4 . . . . . . .',
@@ -58,6 +61,7 @@ export default {
     stab2: { kind: 'stab', bars: ['~ . S ~ . . S ~ . s ~ . S ~ . .', '~ . s . S ~ ~ . . . S ~ s ~ S ~'] },
   },
   drums: {
+    walk: { kick: 'x..x....x.x.....', snare: '....X..-.-..X..-', hat: 'x.o.x.o.x.o.x.o.' },
     clip2: { kick: 'x.......x.x.....', rim: '....x..o....x..o', hat: '..o...o...o..oo.' },
     funk1: { kick: 'x..x....x.x.....', snare: '....X..-.-..X..-', hat: 'xxoxxxoxxxoxxxox' },
     funk2: { kick: 'x.x...x...x..x..', snare: '....X....-..X-o.', hat: 'x.oxx.oxx.oxx.ox', open: '..............x.' },
@@ -69,8 +73,10 @@ export default {
   },
   sections: {
     // everything that makes the groove, at once, with the hook on top
-    wander: { pad: 0.7, bright: 0.6, bass: ['funk3'], drums: ['funk1', 'clip2'], fills: ['fill1'], comp: 'stab1', theme: 'full',
-      brk: { at: 24, bars: 4, every: 32, keep: ['bass'], after: { seq: 0.6, drums: ['funk1', 'funk2'], trim: -6.5 } }, fx: { size: 2.4, delay: '3/16', fb: 0.35, crunch: 0.35 }, trim: -5.5 },
+    // it starts with half the hats and grows: at 32 s the struck-metal figure walks in (five against four)
+    wander: { pad: 0.6, bright: 0.45, bass: ['funk3'], drums: ['walk', 'clip2'], fills: ['fill1'], comp: 'stab1', theme: 'full',
+      rise: { at: 16, set: { drums: ['funk1', 'clip2'], counter: true, seq: 0.8, bright: 0.65, pad: 0.75 } },
+      brk: { at: 24, bars: 4, every: 32, keep: ['bass'], after: { seq: 0.6, drums: ['funk1', 'funk2'], trim: -6.5 } }, fx: { size: 2.4, delay: '3/16', fb: 0.35, crunch: 0.35 }, trim: -9 },
     // the band drops to a clipped tick and a square chip lead: small, dry, close
     key1: { lead: 'theme2', pad: 0, bright: 0.45, bass: ['clip'], drums: ['clip2'], fills: ['fill1'], theme: 'full',
       brk: { at: 8, bars: 4, every: 16, keep: ['theme'], after: { drums: ['funk1'], bass: ['funk3'] } }, fx: { size: 1.4, delay: '3/16', fb: 0.3, crunch: 0.45 }, trim: -8 },
@@ -87,7 +93,7 @@ export default {
   },
   // surprise: the cartridge sticks: the Db bar goes round seven times, worse each time, then carries on
   surprise: { kind: 'stick', on: 'Dbmaj7#5', times: 7 },
-  a: { midi: 69, voice: 'fm', patch: 'bell', every: 1, step: 14, len: 7, vel: 0.46 },
+  a: { midi: 69, voice: 'fm', patch: 'bell', every: 1, step: 14, len: 7, vel: 0.46, only: 'runout' },   // silent until the way out
   layers: {
     crag: { kind: 'edit' },
     cairn: { kind: 'kit', drums: ['clip2', 'funk1'] },

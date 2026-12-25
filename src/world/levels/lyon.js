@@ -227,7 +227,7 @@ export default {
     // the rest of the glen
     { id: 'invermearan', type: 'bothy', name: 'Invermearan', x: 8, y: 226, hint: 'An auld lodge at the loch heid. Stop by the door.' },
     { id: 'eas-ghallabhaich', type: 'waterfall', name: 'Eas Ghallabhaich', x: 196, y: 204, hint: "The Làirig burn's lip at Innerwick. Row ower it an get air." },   // * invented name
-    { id: 'carn-nam-marbh', type: 'cairn', name: 'Càrn nam Marbh', x: 336, y: 244, hint: 'The plague stane in the field. Tak a rin an dunt it.' },
+    { id: 'carn-nam-marbh', type: 'cairn', name: 'Fortingall Yew', x: 336, y: 244, form: 'yew', hint: 'The auldest tree. Row in ae side an oot the ither.' },
     { id: 'lochan-nan-damh', type: 'lochan', name: 'Lochan nan Damh', x: 140, y: 104, hint: 'Ice on the moss. Fling yersel richt across it.' },   // * invented name
     { id: 'carn-mairg', type: 'cairn', name: 'Càrn Mairg', x: 318, y: 120, hint: 'Grey stanes on the north rig. Dunt them hard.' },
     { id: 'trig-ghaordaidh', type: 'trig', name: 'Meall Ghaordaidh', x: 100, y: 284, hint: 'A pillar on the sooth wa. Row aw the wey roond it.' },

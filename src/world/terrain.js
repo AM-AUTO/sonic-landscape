@@ -11,6 +11,7 @@ import { resolveWater, computeFlowSteps, buildStreams, findWaterfalls, dropAt, m
 import { computeSlope, assignCoverSteps } from './landcover.js';
 import { runSync } from './slices.js';
 import { GESTURES } from '../game/pois.js';
+import { carveStructures } from './structures.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const N = S * S;
@@ -276,10 +277,14 @@ export function* buildWorldSteps(levelDef) {
       }
       return false;
     };
-    switch (def.type) {
+    // a marker asked for on the water sits on the water: the stone reaches it by skimming. An `exact` one stands
+    // where it is told, on rock or not: the structure built round it makes its own ground
+    const afloat = def.exact || (def.onWater && water[ty * S + tx]);
+    if (afloat) idx = ty * S + tx;
+    switch (afloat ? 'placed' : def.type) {
+      case 'placed':
+        break;
       case 'lochan':
-        // a marker asked for on the water sits on the water: the stone reaches it by skimming
-        if (def.onWater && water[ty * S + tx]) { idx = ty * S + tx; break; }
         tryAll((sep) => (x, y, i) => base(x, y, i, sep) && nearWater(x, y, 2) && cover[i] !== COVER.WOOD);
         break;
       case 'waterfall': {
@@ -356,6 +361,10 @@ export function* buildWorldSteps(levelDef) {
   if (gi < 0) throw new Error(`world ${levelDef.id}: cannot place gate`);
   const gate = { x: gi % S, y: (gi / S) | 0, chain: gd.chain.slice(), name: gd.name, side };
 
+  yield 0.96;
+  // ---- the landmarks as places ----------------------------------------
+  const structures = carveStructures({ h, cover, stream, water, pois, gate, spawn });
+
   yield 0.97;
   // ---- connectivity guarantee ----------------------------------------
   const repairs = ensureConnected(cover, spawn, [...pois.filter((p) => !water[p.y * S + p.x]), gate], water);
@@ -375,7 +384,14 @@ export function* buildWorldSteps(levelDef) {
   });
 
   const spotHeights = computeSpotHeights(h, pois);
-  const waterfalls = falls.map((f) => ({ x: f.x, y: f.y }));
+  // a flume's fall is at its lip; a fall the carving took the burn from is gone
+  const waterfalls = falls.filter((f) => stream[f.y * S + f.x] === 1).map((f) => ({ x: f.x, y: f.y }));
+  for (const s of structures) {
+    if (s.form !== 'flume') continue;
+    const p = pois.find((q) => q.id === s.poiId);
+    stream[p.y * S + p.x] = 1;
+    if (!waterfalls.some((f) => f.x === p.x && f.y === p.y)) waterfalls.push({ x: p.x, y: p.y });
+  }
 
   // ---- World object ----------------------------------------------------
   const world = {
@@ -384,7 +400,7 @@ export function* buildWorldSteps(levelDef) {
     height: h, cover, stream,
     contourInterval: levelDef.contourInterval,
     minH, maxH,
-    pois, gate, spawn, zones,
+    pois, gate, spawn, zones, structures,
     features: { waterfalls, spotHeights, labels, paths: featPaths },
     stats: { repairs },
   };

@@ -4,6 +4,7 @@
 import { PAL } from './palette.js';
 import { drawText, measureText, wrapText } from './font.js';
 import { rect, frame, hline, vline, pline, panel, px, clamp, pdisc, pcircle, pcircleDotted } from './draw.js';
+import { ruleOf } from './glens.js';
 import { iconSprite, iconMono, gateSprite, timeSprite, blit, artCanvas, touchIcon, arrowSprite, octantOf } from './sprites.js';
 import { typeShort } from './glyphs.js';
 import { CELL_PX, SCREEN_W, SCREEN_H, RESONANCE_SECONDS, phaseBounds } from '../world/codes.js';
@@ -30,6 +31,9 @@ export function bearingDeg(heading) {
 export const SPEED_W = 36;
 const SPEED_FULL = 18;
 /** speed as a needle riding a record groove: the groove wobbles harder the faster the stone rolls */
+/** the Cuillin's lie at the stone, or nothing */
+const lieOf = (st) => (ruleOf(st) === 'lies' && st.lie) || { angle: 0, dx: 0, dy: 0 };
+
 function speedGroove(ctx, x, y, p, clock) {
   const k = clamp((p.speed || 0) / SPEED_FULL, 0, 1);
   rect(ctx, x, y, SPEED_W, 10, PAL.night);
@@ -56,7 +60,8 @@ export function stripLayout(st, R) {
   const limit = x + (sub ? measureText(sub, { font: 'small' }) : 0) + 4;
   const brg = String(bearingDeg(p.heading || 0)).padStart(3, '0') + '°';
   const alt = fmt(HUD.altitude, { n: Math.round(p.elevation || 0) });
-  const ref = gridRef(w, p.x, p.y);
+  const lie = lieOf(st);
+  const ref = gridRef(w, p.x + lie.dx, p.y + lie.dy);
   const widths = { ref: measureText(ref, {}), alt: measureText(alt, {}), spd: SPEED_W, time: 9 };
   let avail = rEnd - limit;
   const use = [];
@@ -164,6 +169,18 @@ function drainBar(ctx, x, y, w, frac, secs) {
   drawText(ctx, fmt(HUD.seconds, { n: Math.max(0, Math.ceil(secs)) }), x + w + 2, y, PAL.ink, { font: 'small' });
 }
 
+/** the blank sheet has no errand but to be printed: three marks of how much of the height has been surveyed */
+function drawSurvey(ctx, st) {
+  const have = clamp(st.survey || 0, 0, 1), x = 4, y = SCREEN_H - 23, w = 112;
+  panel(ctx, x, y, w, 20, {});
+  drawText(ctx, 'SURVEYED', x + 4, y + 3, PAL.ink, { font: 'small', spacing: 1 });
+  drawText(ctx, Math.round(have * 100) + '%', x + w - 4, y + 3, PAL.magenta, { font: 'small', align: 'right' });
+  const len = w - 8, x0 = x + 4;
+  rect(ctx, x0, y + 12, len, 4, PAL.paper2);
+  rect(ctx, x0, y + 12, Math.round(len * Math.min(1, have / 0.45)), 4, PAL.magenta);
+  for (const k of [0.15, 0.3, 0.45]) rect(ctx, x0 + Math.round((len - 1) * k / 0.45), y + 10, 1, 8, have >= k ? PAL.ink : PAL.rock);
+}
+
 function drawChain(ctx, st, R) {
   const w = st.world;
   const chain = st.chainProgress || [];
@@ -194,7 +211,7 @@ function drawChain(ctx, st, R) {
         drainBar(ctx, cx + 1, ly + 1, 20, secs / RESONANCE_SECONDS, secs);
       } else if (c.nearest) {
         const n = c.nearest;
-        const brg = n.bearing != null ? n.bearing : Math.atan2(n.y - p.y, n.x - p.x);
+        const brg = (n.bearing != null ? n.bearing : Math.atan2(n.y - p.y, n.x - p.x)) + lieOf(st).angle;
         const dist = n.dist != null ? n.dist : Math.hypot(n.x - p.x, n.y - p.y);
         lineTwo(ctx, cx, ly, octantOf(brg), dist, PAL.magenta, clock);
       } else {
@@ -293,7 +310,9 @@ function drawMessage(ctx, ui, R) {
   const elapsed = Math.max(0, dur - rem);
   const fade = rem < 0.35;
   const col = fade ? PAL.rock : PAL.ink;
-  const foot = (h) => SCREEN_H - h - 3;
+  // and they keep to the far side of the sheet from the stone
+  const low = R.stoneScreen && R.stoneScreen.y > SCREEN_H * 0.6;
+  const foot = (h) => (low ? STRIP_H + 3 : SCREEN_H - h - 3);
   if (kind === 'partial') {
     // STILL SLEEPIN: muted contour-brown banner. Title, poetic hint (italic), plain instruction (main font, wrapped).
     const title = String(msg).toUpperCase();
@@ -542,16 +561,20 @@ export function drawHud(ctx, st, ui, R) {
     }
   }
   drawStrip(ctx, st, ui, R);
+  const rule = ruleOf(st);
   // at most two floating boxes: the key bar, plus one of banner / resting / gesture prompt / minimap
-  const banner = !!(ui && ui.message && ui.messageT > 0);
+  // captions wait out the moment of contact: nothing is laid over a hit for a second and a half
+  const held = R.contactT != null && R.clock - R.contactT >= 0 && R.clock - R.contactT < 1.5;
+  const banner = !held && !!(ui && ui.message && ui.messageT > 0);
   const resting = !!(st.player && st.player.resting);
   const prompt = !banner && !resting && (!ui || ui.screen == null || ui.screen === 'play') ? activeGesture(st) : null;
   if (banner) drawMessage(ctx, ui, R);              // the banner takes the key bar's place while it speaks
   else {
-    drawChain(ctx, st, R);
+    if (rule === 'blank') drawSurvey(ctx, st);
+    else if (rule !== 'ear') drawChain(ctx, st, R);         // by ear there is no key box and no arrow
     if (resting) drawResting(ctx, st, R);
     else if (prompt) drawPrompt(ctx, st, R, prompt);
   }
-  if (!banner && !resting && !prompt && (!ui || ui.showMinimap !== false)) drawMinimap(ctx, st, R);
+  if (rule !== 'ear' && rule !== 'blank' && !banner && !resting && !prompt && (!ui || ui.showMinimap !== false)) drawMinimap(ctx, st, R);
   drawTouch(ctx, ui, R);
 }

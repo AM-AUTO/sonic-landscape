@@ -866,9 +866,14 @@ function drawPois(ctx, world, W, occ, free, cls, live) {
   // the POI itself is a live object drawn over the sheet (render/poiart.js): keep its footprint clear of names
   for (const p of pois) {
     const cx = Math.round(p.x * P + P / 2), cy = Math.round(p.y * P + P / 2);
+    const s = (world.structures || []).find((q) => q.poiId === p.id);
+    if (s) { const r = s.r * P; occ.push({ x: cx - r, y: cy - r * 0.75 - 10, w: r * 2, h: r * 1.5 + 20 }); continue; }
     occ.push(live ? { x: cx - 15, y: cy - 22, w: 31, h: 33 } : { x: cx - 10, y: cy - 16, w: 20, h: 23 });
   }
+  const built = new Set((world.structures || []).map((s) => s.poiId));     // these are places now: named live, once
+  const byEar = world.level && world.level.rule === 'ear';
   for (const p of pois) {
+    if (byEar || built.has(p.id)) continue;
     const cx = p.x * P + P / 2, cy = p.y * P + P / 2;
     const col = TYPE_COLOR[p.type] || PAL.ink;
     placeLabel(ctx, p.name || p.id, { x: cx, y: cy - (live ? 5 : 3) }, live ? 32 : 20, live ? 34 : 20, col, occ, free, { font: 'small', italic: p.type === 'lochan' || p.type === 'waterfall' });

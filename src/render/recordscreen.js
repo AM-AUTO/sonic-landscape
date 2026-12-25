@@ -133,7 +133,7 @@ export function createRecordScreen({ R, ctx, fb, fbImg }) {
     single.f = f;
     const done = u >= 0.999 ? 1 : 0;
     const ox = 2, oy = 2;
-    const [sx, sy] = play.drawSheet(fb, { thumb: single.thumb, pal: single.pal, quiet: single.quiet, pre: single.pre, route: single.route, f, ox, oy, t, done });
+    let [sx, sy] = play.drawSheet(fb, { thumb: single.thumb, pal: single.pal, quiet: single.quiet, pre: single.pre, route: single.route, f, ox, oy, t, done });
     if (!done) {
       const rot = r.sample && r.sample.rot && r.sample.rot.length >= 9 ? r.sample.rot : [1, 0, 0, 0, Math.cos(u * 90), -Math.sin(u * 90), 0, Math.sin(u * 90), Math.cos(u * 90)];
       play.stone(fb, sx, sy, rot, t);
@@ -173,40 +173,106 @@ export function createRecordScreen({ R, ctx, fb, fbImg }) {
     return null;
   }
 
-  /** all eight sheets laid out, played one after another */
+  /** a glen not rolled this time: its sheet still comes to light, ringed for a groove that is yet to be cut */
+  function uncut(sheet, n) {
+    const pre = play.prepare(NO_ROUTE, sheet.thumb, sheet.size, n);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) pre.ign[y * n + x] = (Math.hypot(x - n / 2, y - n / 2) / n) * 1.3;
+    return pre;
+  }
+  function uncutRings(fb, ox, oy, n, f, t, acc) {
+    const c = ox + (n >> 1), d = oy + (n >> 1);
+    for (const [rad, step] of [[34, 5], [26, 5], [18, 6]]) {
+      if (f * n * 0.8 < rad) continue;
+      const m = Math.ceil(rad * 6.3);
+      for (let i = 0; i < m; i++) {
+        if (((i + Math.floor(t * 4)) % step) > 1) continue;
+        const a = (i / m) * Math.PI * 2, x = Math.round(c + Math.cos(a) * rad), y = Math.round(d + Math.sin(a) * rad);
+        put(fb, x, y, acc); put(fb, x, y + 1, U.ink);
+      }
+    }
+    if (f < 0.5) return;
+    for (let y = -5; y <= 5; y++) for (let x = -17; x <= 16; x++) put(fb, c + x, d + y, x === -17 || x === 16 || y === -5 || y === 5 ? U.ink : U.paper);
+  }
+
+  /**
+   * Where each sheet stands. With the music's cue the picture follows it: each glen lights and draws through its own
+   * cameo, all eight stones run together once HOME arrives, held on the last A. Without a cue (muted, blocked, tests)
+   * the sheets take turns on the screen's own clock.
+   */
+  function albumTimes(list, u, seconds, cue, listening) {
+    const n = list.length, f = new Array(n), run = new Array(n).fill(null), on = new Array(n).fill(false);
+    if (cue) heard = heard || { done: new Set() };
+    if (heard) {
+      if (cue) heard.last = cue;
+      const c = cue || { part: 'final', p: 1 };                          // null after a cue: the last A has rung out
+      const i0 = list.findIndex((e) => e.level.id === c.levelId), all = c.part === 'home' || c.part === 'late';
+      if (c.part === 'cameo') heard.done.add(c.levelId);
+      const q = c.part === 'home' ? (c.index + c.p) / 6 : 2 / 3 + c.p / 3;      // four home chords of 3 s, 6 s held
+      for (let i = 0; i < n; i++) {
+        const mine = i === i0, last = i === n - 1;
+        if (c.part === 'final') f[i] = 1.2;
+        else if (all) { f[i] = last ? clamp01(q) : 1.2; on[i] = true; if (!last) run[i] = clamp01(q); }
+        else {
+          on[i] = c.part === 'cameo' && mine;
+          f[i] = on[i] ? clamp01(c.p) : heard.done.has(list[i].level.id) ? 1.2 : -0.01;
+        }
+      }
+      return { f, run, on, pressed: c.part === 'final' };
+    }
+    const wait = listening && u * seconds < 1.8;                          // the music waits for a downbeat: so do the sheets
+    const pos = wait ? 0 : u * n, now = Math.min(n - 1, pos | 0);
+    for (let i = 0; i < n; i++) { f[i] = u >= 1 || i < now ? 1.2 : i === now ? clamp01(pos - now) : -0.01; on[i] = u < 1 && i === now; }
+    return { f, run, on, pressed: u >= 1 };
+  }
+
+  let heard = null;                          // what the music has played of the finale so far
+
+  /** all eight sheets laid out */
   function drawAlbum(ui, list, t) {
     const n = ALBUM_N, u = clamp01((ui.record && ui.record.u) || 0);
-    if (!album || album.list !== list.map((e) => e.level.id).join()) album = { list: list.map((e) => e.level.id).join(), items: list.map((e) => ({ level: e.level, route: normaliseRoute(e.src), sheet: null, pre: null })) };
-    const pos = u * list.length, now = Math.min(list.length - 1, pos | 0);
+    // a later run has its own routes: the sheets may be kept, the grooves may not
+    if (!album || album.items.length !== list.length || list.some((e, i) => album.items[i].level.id !== e.level.id || album.items[i].src !== e.src)) { heard = null; album = { u: 0, items: list.map((e) => ({ level: e.level, src: e.src, route: normaliseRoute(e.src), sheet: null, pre: null })) }; }
+    const audio = globalThis.__contours && globalThis.__contours.audio;
+    const cue = (ui.record && ui.record.cue) || ui.cue || (audio && audio.finaleCue ? audio.finaleCue() : null);
+    if (u < album.u) heard = null;                                        // a new record
+    album.u = u;
+    const T = albumTimes(album.items, u, (ui.record && ui.record.seconds) || 28, cue, !!(audio && audio.finaleCue));
+    const first = Math.max(0, T.on.indexOf(true));
     // ask for every sheet at once; take at most one new one per frame, the one about to play first
-    for (const it of [album.items[now], ...album.items]) {
+    for (const it of [album.items[first], ...album.items]) {
       if (it.sheet) continue;
       const sheet = sheetOf(it.level, n);
       if (!sheet) continue;
       it.sheet = sheet;
-      if (it.route) it.pre = play.prepare(it.route, sheet.thumb, sheet.size, n);
+      it.wait = quietOf(sheet.pal);
+      it.pre = it.route ? play.prepare(it.route, sheet.thumb, sheet.size, n) : uncut(sheet, n);
       break;
     }
     blackout();
     const where = [];
     for (let i = 0; i < album.items.length; i++) {
-      const it = album.items[i], ox = 10 + (i % 4) * (n + 4), oy = 14 + ((i / 4) | 0) * (n + 11);
+      const it = album.items[i], ox = 10 + (i % 4) * (n + 4), oy = 14 + ((i / 4) | 0) * (n + 11), f = T.f[i];
       where.push([ox, oy]);
-      const f = u >= 1 || i < now ? 1.2 : i === now ? clamp01(pos - now) : 0;
-      if (it.sheet) {
-        if (!it.route) { it.route = NO_ROUTE; it.pre = play.prepare(NO_ROUTE, it.sheet.thumb, it.sheet.size, n); }
-        const [sx, sy] = play.drawSheet(fb, { thumb: it.sheet.thumb, pal: it.sheet.pal, pre: it.pre, route: it.route, f: it.route === NO_ROUTE ? -0.01 : f, ox, oy, t, done: u >= 1 && it.route !== NO_ROUTE ? 1 : 0, lift: true });
-        if (i === now && u < 1 && it.route !== NO_ROUTE) play.stone(fb, sx, sy, [1, 0, 0, 0, Math.cos(t * 9), -Math.sin(t * 9), 0, Math.sin(t * 9), Math.cos(t * 9)], t, 3.6);
-      } else {
-        folded(it.level, ox, oy, n);
+      if (!it.sheet) { folded(it.level, ox, oy, n); continue; }
+      const route = it.route || NO_ROUTE;
+      const [sx, sy] = play.drawSheet(fb, { thumb: it.sheet.thumb, pal: it.sheet.pal, pre: it.pre, route, f, ox, oy, t, done: T.pressed && it.route ? 1 : 0, lift: true, wait: it.wait });
+      if (T.run[i] != null && it.route) {
+        const r = it.route, q = T.run[i];
+        let k = 1;
+        while (k < r.x.length - 1 && r.f[k] < q) k++;
+        const span = r.f[k] - r.f[k - 1] || 1, w = clamp01((q - r.f[k - 1]) / span);
+        sx = ox + Math.round((r.x[k - 1] + (r.x[k] - r.x[k - 1]) * w) * it.pre.scale); sy = oy + Math.round((r.y[k - 1] + (r.y[k] - r.y[k - 1]) * w) * it.pre.scale);
       }
-      if (i === now && u < 1) for (let x = -2; x < n + 2; x++) { put(fb, ox + x, oy - 2, U.flame); put(fb, ox + x, oy + n + 1, U.flame); }
+      if (!it.route) uncutRings(fb, ox, oy, n, f, t, U[(it.level.palette && it.level.palette.accent) || 'magenta'] || U.magenta);
+      else if (T.on[i] && (T.run[i] != null || (f > 0 && f < 1))) play.stone(fb, sx, sy, [1, 0, 0, 0, Math.cos(t * 9), -Math.sin(t * 9), 0, Math.sin(t * 9), Math.cos(t * 9)], t, 3.6);
+      if (T.on[i]) for (let x = -2; x < n + 2; x++) { put(fb, ox + x, oy - 2, U.flame); put(fb, ox + x, oy + n + 1, U.flame); }
     }
     ctx.putImageData(fbImg, 0, 0);
-    drawText(ctx, u >= 1 ? 'THE ALBUM IS PRESSED' : 'THE WHOLE RECORD', SW / 2, 3, PAL.paper, { align: 'center', spacing: 2 });
+    drawText(ctx, T.pressed ? 'THE ALBUM IS PRESSED' : 'THE WHOLE RECORD', SW / 2, 3, PAL.paper, { align: 'center', spacing: 2 });
     album.items.forEach((it, i) => {
       const [ox, oy] = where[i];
-      drawText(ctx, numeralOf(it.level) + ' ' + String(it.level.name).toUpperCase(), ox + n / 2, oy + n + 3, i === now && u < 1 ? PAL.flame : i <= now || u >= 1 ? PAL.paper : PAL.ash, { align: 'center', font: 'small' });
+      if (it.sheet && !it.route && T.f[i] >= 0.5) drawText(ctx, 'UNCUT', ox + n / 2, oy + n / 2 - 2, PAL.ink, { align: 'center', font: 'small' });
+      drawText(ctx, numeralOf(it.level) + ' ' + String(it.level.name).toUpperCase(), ox + n / 2, oy + n + 3, T.on[i] ? PAL.flame : T.f[i] >= 0 ? PAL.paper : PAL.ash, { align: 'center', font: 'small' });
     });
   }
 

@@ -236,7 +236,7 @@ export default {
     { id: 'lochan-suidhe', type: 'lochan', name: 'Lochan Meall an t-Suidhe', x: 96, y: 146, hint: 'Hauf road up the track. Tak a rin an skite the lochan.' },
     { id: 'cairn-cmd', type: 'cairn', name: 'Càrn Mòr Dearg', x: 240, y: 110, hint: "Pink granite at the arête's end. Dunt its cairn hard." },
     { id: 'cairn-aonach', type: 'cairn', name: 'Aonach Beag', x: 306, y: 100, hint: 'Snaw on its north side. Come doun an dunt the cairn.' },
-    { id: 'stone-cailliche', type: 'stone', name: 'Clach na Cailliche', x: 304, y: 240, hint: 'She flang her staff here an turned tae stane. Chap her three times.' },
+    { id: 'stone-cailliche', type: 'stone', name: "The Wire at Steall", x: 304, y: 240, form: 'wire', hint: "A wire ower the gorge. Haud the line an it cairries ye." },
     { id: 'cairn-coirean', type: 'cairn', name: 'Mullach nan Coirean', x: 72, y: 332, hint: 'West end o the Mamores. Tak a rin at the cairn.' },
   ],
   // invented names: Bothan Pholl Duibh, Clach na Cailliche, Bealach an Aiseig (descriptive Gaelic, to check)

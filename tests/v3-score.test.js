@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { Score } from '../src/audio/v3/score.js';
 import { ALBUM } from '../src/audio/v3/tracks/index.js';
 import { ORCHESTRA } from '../src/audio/v3/pieces.js';
+import { Places, CALLS } from '../src/audio/v3/places.js';
 import { CROSSINGS } from '../src/audio/v3/ground.js';
 import { melody, sliceBar, hitBar, pc } from '../src/audio/v3/notation.js';
 import { PATCHES } from '../src/audio/v3/voices/patches.js';
@@ -57,7 +58,7 @@ function run(score, level, seconds, script = () => ({})) {
     ctx.currentTime = t0 + k * 0.05;
     const t = k * 0.05;
     const s = script(t, k) || {};
-    score.update({ level, player: player(t, s.player), proximity: s.proximity || [], events: s.events || [], gesture: s.gesture ?? null, form: s.form ?? 0, gateOpen: !!s.gateOpen, levelComplete: !!s.levelComplete, chainProgress: [], t: s.t, gate: s.gate, playback: s.playback });
+    score.update({ level, player: player(t, s.player), proximity: s.proximity || [], events: s.events || [], gesture: s.gesture ?? null, form: s.form ?? 0, gateOpen: !!s.gateOpen, levelComplete: !!s.levelComplete, chainProgress: [], t: s.t, gate: s.gate, playback: s.playback, ...(s.extra || {}) });
   }
 }
 
@@ -343,14 +344,14 @@ test('the last side: every sheet in playing order, then the A, the lift and sile
     const { score, t0, level } = record('nevis', 28, { order });
     assert.deepEqual(score.logList.filter((e) => e.kind === 'record-sheet').map((e) => e.of), order);
     assert.ok(!score.logList.some((e) => e.kind === 'needle-lift' && e.t < t0 + 24), 'lifted during the record');
-    run(score, level, 16, () => ({ levelComplete: true, gateOpen: true, form: 4 }));
+    run(score, level, 32, () => ({ levelComplete: true, gateOpen: true, form: 4 }));
     const a = score.logList.find((e) => e.kind === 'final-a'), lift = score.logList.find((e) => e.kind === 'needle-lift');
     assert.ok(a && lift && a.t > t0 + 23 && lift.t > a.t, JSON.stringify({ a, lift, t0 }));
     assert.ok(notes(score).filter((n) => n.t > a.t + 0.05).every((n) => pc(n.midi) === 9));
     assert.deepEqual(score.rig.errors, []);
   }
   const skipped = record('nevis', 28, { skipAt: 5 });
-  run(skipped.score, skipped.level, 16, () => ({ levelComplete: true, gateOpen: true, form: 4 }));
+  run(skipped.score, skipped.level, 32, () => ({ levelComplete: true, gateOpen: true, form: 4 }));
   assert.ok(skipped.score.logList.some((e) => e.kind === 'needle-lift'));
 });
 
@@ -475,7 +476,7 @@ test('a written breakdown is played as grains: 4 to 80 a second, 250 to 15 ms, t
 test('the last A waits for the record even when the record starts two seconds after the crossing', () => {
   const { score, t0, level } = record('nevis', 28, { delay: 2.2 });
   assert.ok(!score.logList.some((e) => e.kind === 'final-a' && e.t < t0 + 24), 'the ending played before the record');
-  run(score, level, 20, () => ({ levelComplete: true, gateOpen: true, form: 4 }));
+  run(score, level, 36, () => ({ levelComplete: true, gateOpen: true, form: 4 }));
   const one = score.logList.find((e) => e.kind === 'one-a'), a = score.logList.find((e) => e.kind === 'final-a'), lift = score.logList.find((e) => e.kind === 'needle-lift');
   assert.ok(one && a && lift && one.t < a.t && a.t < lift.t, JSON.stringify({ one, a, lift }));
 });
@@ -532,4 +533,154 @@ test('crossing the gate leaves the peak playing under the record; the run-out fo
     assert.ok(out && out.t >= at + secs - 0.3 && out.t <= at + secs + bar + 0.5, `${track.id} run-out ${out && (out.t - at - secs).toFixed(2)}`);
     assert.deepEqual(score.rig.errors, [], track.id);
   }
+});
+
+// ---------------------------------------------------------------- landmarks as places, and the three glens
+const FORM_OF = { bowl: ['trig', 'bank'], skittles: ['cairn', 'stone'], skerries: ['lochan', 'islet'], flume: ['waterfall', 'step'], room: ['bothy', 'wall'], circle: ['stone', 'stone'], gully: ['crag', 'wall'], ramp: ['summit', 'lip'] };
+const ONE_OFF = ['whirlpool', 'dam', 'yew', 'pinnacle', 'viaduct', 'scoop', 'staircase', 'wire'];
+const part = (form, id, n, extra = {}) => ({ type: 'part', poiId: 'p-' + form, structure: (FORM_OF[form] || ['stone'])[0], form, part: id, kind: (FORM_OF[form] || [0, 'stone'])[1], note: id, power: 0.3 + (id % 3) * 0.3, n, ...extra });
+
+test('every part of every form sounds at once and in key, in its own material', () => {
+  for (const track of ALBUM) {
+    const score = make(track.id, 3), level = levelOf(track.id), ok = lawful(track);
+    run(score, level, 3);
+    for (const form of [...Object.keys(FORM_OF), ...ONE_OFF]) {
+      const before = score.rig.trace.length, at = score.ctx.currentTime;
+      run(score, level, 0.05, () => ({ events: [part(form, 4, 1, { broke: form === 'skittles' })] }));
+      const made = score.rig.trace.slice(before).filter((e) => e.role === 'part');
+      assert.ok(made.length, `${track.id} ${form} silent`);
+      assert.ok(made[0].t - at < 0.1, `${track.id} ${form} late`);
+    }
+    for (const e of score.logList.filter((x) => x.kind === 'part')) assert.ok(ok.has(pc(e.midi)), `${track.id} part out of key ${e.midi}`);
+    assert.deepEqual(score.rig.errors, [], track.id);
+    const mats = new Set(score.rig.trace.filter((e) => e.role === 'part').map((e) => e.mat));
+    assert.ok(mats.size >= 12, `${track.id} only ${[...mats]}`);
+  }
+});
+
+test('higher notes are higher, harder strikes are louder', () => {
+  const score = make('cruachan', 3), level = levelOf('cruachan');
+  run(score, level, 3);
+  for (let i = 0; i < 8; i++) run(score, level, 0.05, () => ({ events: [part('flume', i, i + 1, { power: i / 8 })] }));
+  const got = score.logList.filter((e) => e.kind === 'part');
+  for (let i = 1; i < got.length; i++) assert.ok(got[i].midi >= got[i - 1].midi, got.map((e) => e.midi).join(' '));
+  assert.ok(got[7].midi - got[0].midi >= 7);
+});
+
+test('the struck line comes back in the set piece, with more on it the more parts were hit', () => {
+  const count = (n) => {
+    const score = make('lyon', 3), level = levelOf('lyon');
+    run(score, level, 3);
+    for (let i = 0; i < n; i++) run(score, level, 0.7, () => ({ events: [part('flume', i, i + 1)] }));
+    run(score, level, 0.05, () => ({ events: [{ type: 'poi', full: true, power: 0.8, poi: { id: 'p-flume', type: 'waterfall' } }], form: 1 }));
+    const from = score.rig.trace.length;
+    run(score, level, 14, () => ({ form: 1 }));
+    return score.rig.trace.slice(from).filter((e) => e.role === 'part').length;
+  };
+  const few = count(3), more = count(5), all = count(8);
+  assert.ok(few > 8 && more > few && all > more, `${few} ${more} ${all}`);
+});
+
+test('the stone circle leaves a loop in the order it was struck, and it keeps going', () => {
+  const score = make('lyon', 3), level = levelOf('lyon');
+  run(score, level, 3);
+  const order = [5, 2, 7, 0];
+  order.forEach((id, i) => run(score, level, 0.7, () => ({ events: [part('circle', id, i + 1)] })));
+  const structures = { 'p-circle': { hits: order, visit: order, done: true } };
+  run(score, level, 0.05, () => ({ events: [{ type: 'structure', poiId: 'p-circle', structure: 'stone', form: 'circle', phase: 'done', n: 4 }], extra: { structures } }));
+  assert.deepEqual(score.places.loop.notes, order);
+  const from = score.rig.trace.length;
+  run(score, level, 120, () => ({ player: { speed: 4 }, extra: { structures } }));
+  const ring = score.rig.trace.slice(from).filter((e) => e.role === 'part' && e.mat === 'lithophone');
+  assert.ok(ring.length > 150 && ring.at(-1).t > score.ctx.currentTime - 5, ring.length + ' strikes');
+  const want = order.map((n) => score.places.midiOf(n));
+  assert.ok(ring.slice(0, 8).every((e) => want.some((m) => pc(m) === pc(e.midi))));
+});
+
+test('Rannoch by ear: each sleeping place calls from where it lies (pan east/west, brightness north/south, level near/far)', () => {
+  const level = levelOf('rannoch');
+  const at = (dx, dy) => { const d = Math.hypot(dx, dy); return Places.bearing({ dx, dy, d }); };
+  assert.ok(at(100, 0).pan > 0.9 && at(-100, 0).pan < -0.9 && Math.abs(at(0, -100).pan) < 0.01);
+  assert.ok(at(0, -100).cutoff > at(100, 0).cutoff * 3 && at(100, 0).cutoff > at(0, 100).cutoff * 3);
+  assert.ok(at(30, 0).level > at(120, 0).level * 1.3 && at(400, 0).level >= 0.14);
+  const score = make('rannoch', 3);
+  run(score, level, 40, () => ({ extra: { rule: 'ear', awake: [], knowledge: {} } }));
+  const calls = score.logList.filter((e) => e.kind === 'call');
+  const chainIds = level.pois.filter((q) => level.gate.chain.includes(q.type)).map((q) => q.id);
+  for (const id of chainIds) assert.ok(calls.some((c) => c.id === id), id + ' never called');
+  // told apart by rhythm and shape
+  const shapes = Object.values(CALLS).map((c) => JSON.stringify(c));
+  assert.equal(new Set(shapes).size, shapes.length);
+  assert.deepEqual(score.rig.errors, []);
+});
+
+test('the blank sheet prints audibly, the lying map is out of tune until it settles, climbs strain and resolve', () => {
+  const blank = make('cairngorm', 3), cg = levelOf('cairngorm');
+  run(blank, cg, 20, (t) => ({ extra: { rule: 'blank', survey: Math.min(0.5, t * 0.025) + (t > 10 ? 0.04 : 0) } }));
+  assert.ok(blank.logList.filter((e) => e.kind === 'print').length > 10);
+  assert.equal(blank.logList.filter((e) => e.kind === 'stamp').length, 3);
+  const lies = make('cuillin', 3), cu = levelOf('cuillin');
+  run(lies, cu, 4, () => ({ extra: { rule: 'lies', lie: { strength: 0.9, settled: 0 } } }));
+  assert.ok(lies.rig.tune < -0.2 && lies.seq.bend > 30);
+  run(lies, cu, 2, () => ({ extra: { rule: 'lies', lie: { strength: 0, settled: 1 } } }));
+  assert.equal(lies.rig.tune, 0);
+  assert.ok(lies.logList.some((e) => e.kind === 'true'));
+  const up = make('coe', 3), co = levelOf('coe');
+  run(up, co, 8, (t, k) => ({ events: k % 30 === 0 ? [{ type: 'climb', band: k / 30, dir: 1, grade: 0.3 }] : [], extra: { climb: t / 8 } }));
+  run(up, co, 3, () => ({ extra: { climb: 0 } }));
+  const climbs = up.logList.filter((e) => e.kind === 'climb');
+  assert.ok(climbs.length >= 3 && climbs.at(-1).midi > climbs[0].midi);
+  assert.ok(up.logList.some((e) => e.kind === 'climb-release'));
+  for (const s of [blank, lies, up]) assert.deepEqual(s.rig.errors, []);
+});
+
+test('the glens read what the sim says: state.ear calls, contour climbs where there is no state.climb', () => {
+  const score = make('rannoch', 3), level = levelOf('rannoch');
+  const ear = [{ poiId: 'east', type: 'stone', key: true, dist: 100, bearing: 0 }, { poiId: 'north', type: 'cairn', key: false, dist: 20, bearing: -Math.PI / 2 }];
+  run(score, level, 20, () => ({ extra: { rule: 'ear', ear } }));
+  const calls = score.logList.filter((e) => e.kind === 'call');
+  assert.ok(calls.some((c) => c.id === 'east' && c.pan > 0.9) && calls.some((c) => c.id === 'north' && Math.abs(c.pan) < 0.01 && c.cutoff > 4000));
+  const up = make('coe', 3), co = levelOf('coe');
+  run(up, co, 8, (t, k) => ({ player: { speed: 4, climb: Math.floor(t / 2) }, events: k % 45 === 44 ? [{ type: 'contour', dir: 1, index: 5, major: true }] : [] }));
+  run(up, co, 3, () => ({ player: { speed: 4, climb: 0 } }));
+  assert.ok(up.logList.some((e) => e.kind === 'climb') && up.logList.some((e) => e.kind === 'climb-release'));
+});
+
+test('the throw out of the whirlpool and the lift off the scoop are heard', () => {
+  for (const [id, form, phase] of [['corryvreckan', 'whirlpool', 'fling'], ['cairngorm', 'scoop', 'lift']]) {
+    const score = make(id, 3), level = levelOf(id);
+    run(score, level, 3);
+    const n = score.rig.trace.length;
+    run(score, level, 0.05, () => ({ events: [{ type: 'structure', poiId: 'x', structure: 'lochan', form, phase, n: 1 }] }));
+    assert.ok(score.rig.trace.length > n && score.rig.trace.slice(n).some((e) => e.role === 'part'), id);
+    assert.deepEqual(score.rig.errors, []);
+  }
+});
+
+test('the finale tells the sheets where it is, part by part, and only during it', () => {
+  const { score, level } = record('nevis', 28, { order: NEW });
+  assert.equal(score.finaleCue(-1), null);
+  run(score, level, 32, () => ({ levelComplete: true, gateOpen: true, form: 4 }));
+  const cues = score.seq.cues;
+  assert.deepEqual(cues.map((c) => c.part), [...Array(7).fill('cameo'), 'turn', 'home', 'home', 'home', 'home', 'late', 'final']);
+  assert.deepEqual(cues.slice(0, 7).map((c) => c.levelId), NEW.slice(0, 7));
+  assert.deepEqual(cues.slice(0, 7).map((c) => c.index), [0, 1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(cues.filter((c) => c.part === 'home').map((c) => c.index), [0, 1, 2, 3]);
+  for (let i = 0; i + 1 < cues.length; i++) assert.ok(Math.abs(cues[i].t1 - cues[i + 1].t0) < 0.02, 'a gap after ' + cues[i].part + ' ' + i);
+  assert.ok(Math.abs(cues[0].t1 - cues[0].t0 - 3) < 1e-6 && Math.abs(cues[11].t1 - cues[8].t0 - 12) < 1e-6);
+  const mid = score.finaleCue(cues[2].t0 + 1.5);
+  assert.deepEqual(Object.keys(mid).sort(), ['index', 'levelId', 'p', 'part']);
+  assert.ok(mid.part === 'cameo' && mid.index === 2 && Math.abs(mid.p - 0.5) < 1e-6);
+  assert.equal(score.finaleCue(cues[cues.length - 1].t1 + 0.1), null);
+  // HOME starts on the first bar of its tune, and the sheets are logged where the cue is
+  const first = score.logList.find((e) => e.kind === 'theme' && e.stated && e.t >= cues[8].t0 - 0.02);
+  assert.ok(first && Math.abs(first.t - cues[8].t0) < 0.02);
+  assert.equal(make('lyon', 1).finaleCue(0), null);
+});
+
+test('Nevis tells the call and the answer of its tune, with other records passing in between', () => {
+  const score = make('nevis', 3), level = levelOf('nevis');
+  run(score, level, 110, () => ({ form: 1 }));
+  const told = score.logList.filter((e) => e.kind === 'theme' && e.by === 'score').map((e) => e.phrase);
+  assert.ok(told.includes('call') && told.includes('answer'), [...new Set(told)].join());
 });

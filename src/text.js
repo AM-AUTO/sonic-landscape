@@ -186,6 +186,15 @@ export const BANNER = Object.freeze({
   gateOpen: 'THE BEALACH STAUNS OPEN. ROW THROUGH.',
   gateOpening: Object.freeze({ title: 'THE BEALACH IS WAUKENIN', sub: 'Mak for {name}. She opens on the beat.' }),
   gateWait: 'SHE\'S NO OPEN YET. CIRCLE HER AN HEAR THE HUM.',
+  // the three glens that break the errand (level.rule)
+  rule: Object.freeze({
+    lies: 'THE ROCK\'S MAGNETIC: THE MAP LEES NEAR IT. TRUST THE SLOPE AN YER LUGS.',
+    ear: 'NICHT ON THE MOOR. EACH SLEEPER CRIES FAE ITS AIN AIRT: GANG BY EAR.',
+    blank: 'WHITE-OOT. THE SHEET PRENTS WHAUR YE ROW. SURVEY IT TAE OPEN THE PASS.',
+  }),
+  survey: Object.freeze({ title: '{pct}% SURVEYED', sub: 'MARK {n}/{N}' }),
+  earHint: 'A ROUGH RING\'S ON YER SHEET. LOOK AT THE MAP.',
+  gateSurvey: 'THE PASS BIDES TILL NEAR HAUF THE SHEET IS PRENTED.',
 });
 
 /** Grouped view of everything above, for tests and tools/export-text.mjs. */

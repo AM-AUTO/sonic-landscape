@@ -197,7 +197,7 @@ export default {
     // the rest of the sheet
     { id: 'bothy-glennoe', type: 'bothy', name: 'Gleann Nodha', x: 60, y: 90, hint: 'A roof on the sea loch. Haud SHIFT at the door an bide.' },
     { id: 'bothy-strae', type: 'bothy', name: 'Àirigh Shreith', x: 336, y: 140, hint: 'Shieling hoose in Glen Strae. Stop aside it twa seconds.' },
-    { id: 'lochan-reservoir', type: 'lochan', name: 'Cruachan Reservoir', x: 192, y: 112, hint: 'Watter held ahint a wa. Tak a rin an skite ower it.' },
+    { id: 'lochan-reservoir', type: 'lochan', name: "Cruachan Dam", x: 192, y: 112, form: 'dam', hint: "Doon the spillway an intae the turbine. Let it birl ye." },
     { id: 'cairn-stob-dearg', type: 'cairn', name: 'Stob Dearg', x: 138, y: 92, hint: 'The Taynuilt peak. Come doun the rig an dunt the cairn hard.' },
     { id: 'trig-eunaich', type: 'trig', name: 'Beinn Eunaich', x: 292, y: 44, hint: 'Hill o the birds. Birl aw the wey roond the pillar.' },
     { id: 'crag-aonaidh', type: 'crag', name: 'Creag an Aonaidh', x: 84, y: 194, hint: 'Craigs ower the Pass. Hit them at a lick an stot aff.' },

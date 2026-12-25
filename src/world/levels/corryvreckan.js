@@ -274,7 +274,7 @@ export default {
     { id: 'cruib', type: 'bothy', name: 'Cruib', x: 202, y: 230, hint: 'A bothy on Loch Tarbert. Stop by the door twa seconds.' },
     { id: 'eas-coille', type: 'waterfall', name: 'Eas na Coille', x: 290, y: 133, hint: 'A burn fa in the aik wid. Row doun by it an hap ower the lip.' },                    // * name
     { id: 'uamh-chalman', type: 'crag', name: 'Uamh nan Calman', x: 124, y: 300, hint: 'Auld sea cliff abune the beach. Stot aff the rock, hard.' },     // * name
-    { id: 'sgriob-caillich', type: 'stone', name: 'Sgrìob na Caillich', x: 214, y: 280, hint: 'Her slide, stanes in raws. Dunt this yin three times ower.' },
+    { id: 'sgriob-caillich', type: 'stone', name: "The Cailleach's Tub", x: 170, y: 44, onWater: true, form: 'whirlpool', hint: "The auld wife's washtub. Ride the birl in an let it fling ye." },
     { id: 'trig-an-oir', type: 'trig', name: 'Beinn an Òir', x: 300, y: 292, hint: 'The Pap o gowd. Row aw the wey roond the pillar.' },
     { id: 'summit-shiantaidh', type: 'summit', name: 'Beinn Shiantaidh', x: 337, y: 262, hint: 'The holy Pap. Touch the tap, syne let yersel gang doun.' },
     { id: 'loch-an-t-siob', type: 'lochan', name: 'Loch an t-Siob', x: 318, y: 287, hint: 'A lochan atween twa Paps. Come at it fast an skite it.' },

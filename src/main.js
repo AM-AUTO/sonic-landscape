@@ -23,6 +23,7 @@ import { Recorder, RecordShow, compactRoute } from './game/record.js';
 import { createWorldLoader } from './game/worldloader.js';
 import { primeWorld } from './world/terrain.js';
 import { createRenderer } from './render/renderer.js';
+import { SURVEY_KEYS } from './game/rules.js';
 import { setProfileFromWorld } from './render/panels.js';
 import { drawText, measureText } from './render/font.js';
 import { PAL } from './render/palette.js';
@@ -310,6 +311,7 @@ async function startLevel(index) {
   ui.screen = away || document.hidden ? 'pause' : 'play';
   if (ui.screen === 'pause') ui.selected = 0;
   const lvl = game.level;
+  if (BANNER.rule[lvl.rule]) tips.push({ at: 4, text: BANNER.rule[lvl.rule], dur: 7 });
   say(fmt(BANNER.levelStart.title, { name: lvl.name.toUpperCase() }), { kind: 'artefact', sub: fmt(BANNER.levelStart.sub, { subtitle: lvl.subtitle || '' }), dur: 5, now: true });
   // one box at the start; the rest comes a line at a time, once the stone is moving
   const first = index === 0 && !game.progress.completed.includes(lvl.id);
@@ -378,12 +380,23 @@ function handleEvents(events) {
         say(fmt(BANNER.fieldNote, { note: ev.text }), { dur: 8 });
         saveSoon();
         break;
+      case 'survey':
+        say(fmt(BANNER.survey.title, { pct: Math.round(100 * SURVEY_KEYS[ev.key - 1]) }), { kind: 'artefact', sub: fmt(BANNER.survey.sub, { n: ev.key, N: ev.of }), dur: 4 });
+        break;
+      case 'ear-hint':
+        say(BANNER.earHint, { dur: 5 });
+        break;
+      case 'part':
+        renderer.part?.(ev);
+        saveSoon();                                       // what is broken stays broken
+        break;
       case 'bothy-near':
         say(BANNER.bothyNear, { dur: 5 });
         break;
       case 'gate-near':
         if (ev.open) say(BANNER.gateOpen, { dur: 5 });
         else if (ev.opening) say(BANNER.gateWait, { dur: 5 });
+        else if (game.state.rule === 'blank') say(BANNER.gateSurvey, { dur: 5 });
         else {
           const keys = ev.chain.map((t) => TYPE_LABEL[t] || t.toUpperCase()).join(' \u00b7 ');
           say(fmt(BANNER.gateStone.title, { keys }), { kind: 'artefact', sub: BANNER.gateStone.sub, dur: 6 });

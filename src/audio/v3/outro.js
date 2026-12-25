@@ -3,7 +3,6 @@
  * the journey, every mark along it strikes again in key and on the grid, and the side ends by turning into the next one:
  * its tempo, its opening chord, the head of its tune. After VIII all eight go by, one sheet each, before the last A.
  */
-import { TRACKS } from './tracks/index.js';
 import { melody, fold, ladder } from './notation.js';
 import { snap } from './sequencer.js';
 
@@ -25,7 +24,7 @@ export class Outro {
     if (!this.active) {
       this.reset();
       this.active = true;
-      if (seq.final) seq.holding = true;          // the last A waits for the whole record
+      if (seq.final) { seq.holding = true; seq.replay(); }   // the finale plays under the sheets; the last A waits for it
       score.log({ t: now, kind: 'record', seconds: fin(pb.seconds, 14) });
     }
     const secs = Math.max(4, fin(pb.seconds, 14));
@@ -49,9 +48,8 @@ export class Outro {
       this.nextT = at + seq.sd * 0.9;
     }
 
-    if (seq.final) this.album(u, secs, now);
-    else this.turn(left, now);
-    if (seq.final && left <= 4) this.finish();
+    this.u = u;
+    if (!seq.final) this.turn(left, now);
   }
 
   /** the record has finished or was skipped */
@@ -61,7 +59,10 @@ export class Outro {
     const seq = this.score.seq;
     if (!seq) return;
     seq.journey = false;
-    if (seq.final) this.finish();
+    if (!seq.final) return;
+    // skipped: cut to the ending. Run to its end: let the finale finish its own last bars
+    if (seq.replaying && this.u < 0.85) seq.stopReplay();
+    if (!seq.replaying) this.finish();
   }
 
   finish() {
@@ -116,37 +117,6 @@ export class Outro {
     const t = seq.nextGrid(now + 0.02, 1);
     this.sleeve(next, t, bar, 60 / next.bpm / 4, 1);
     score.log({ t, kind: 'turn', to: next.id, bpm: next.bpm });
-  }
-
-  /** the last side: every sheet in playing order, one after another across everything but the last four seconds */
-  album(u, secs, now) {
-    if (this.ended) return;
-    const span = Math.max(8, secs - 4);
-    const order = this.score.order, n = order.length;
-    const i = Math.min(n - 1, Math.floor((u * secs) / span * n));
-    if (i <= this.sheet || (u * secs) >= span) return;
-    this.sheet = i;
-    const seq = this.score.seq;
-    seq.journey = true;
-    const t = seq.nextGrid(now + 0.02, 2);
-    const track = TRACKS[order[i]];
-    this.sleeve(track, t, span / n, seq.sd, 0.85);
-    this.band(track, t, span / n);
-    this.score.log({ t, kind: 'record-sheet', of: track.id });
-  }
-
-  /** the last record passes each side with its own drumming under it: the album replayed at full strength */
-  band(track, t, dur) {
-    const rig = this.score.rig, seq = this.score.seq, sd = seq.sd;
-    if (!track.kit || !track.signature) { rig.note('layer', fm('gong'), fold(track.chords.main[0].bass, 40, 51), t, dur, 0.7); return; }
-    const kit = rig.kit(track.kit, seq.bpm), pat = seq.drumsOf(track.signature, track);
-    const bars = Math.max(1, Math.floor(dur / (sd * 16)));
-    for (let b = 0; b < bars; b++) for (let i = 0; i < 16; i++) {
-      const at = t + (b * 16 + i) * sd;
-      for (const h of pat.hits[i]) rig.hit(kit, h.name, at, h.vel * 0.9);
-      const x = pat.slices && pat.slices[i];
-      if (x) rig.slice(kit, x.i, at, x.vel * 0.85, { rate: Math.pow(2, x.pitch / 12), reverse: x.reverse, dur: sd * 2 });
-    }
   }
 
   /** a record in one gesture: its first chord, its root, the first notes of its tune in its own voice */

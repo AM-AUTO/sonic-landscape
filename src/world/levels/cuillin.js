@@ -199,13 +199,14 @@ export default {
     },
   },
 
-  // magnetic gabbro on the black ridge bends the heading (rad/s at the centre)
-  physics: { magnet: [{ x: 100, y: 164, r: 28, strength: 0.7 }, { x: 72, y: 230, r: 22, strength: -0.7 }, { x: 140, y: 120, r: 18, strength: 0.6 }] },
+  // the gabbro is magnetic: the MAP lies near it (game/rules.js). The ground and the stone stay honest.
+  rule: 'lies',
+  lies: [{ x: 100, y: 164, r: 90 }, { x: 72, y: 250, r: 80 }, { x: 180, y: 90, r: 90 }, { x: 300, y: 140, r: 80 }, { x: 170, y: 300, r: 70 }],
 
   spawn: { x: 192, y: 4 },
   pois: [
     // the rite: ricochet, strike, skim Coruisk, ring the stone
-    { id: 'crag-pinnacle', type: 'crag', name: 'Sròn na Cìche', x: 48, y: 268, hint: 'Rouch gabbro. Stot aff it at a lick an it dirls.' },
+    { id: 'crag-pinnacle', type: 'crag', name: "The Cìoch Pinnacle", x: 58, y: 270, form: 'pinnacle', bearing: 1.5708, exact: true, hint: "A blade o gabbro. Ride its edge an dinnae faw." },
     { id: 'cairn-caillich', type: 'cairn', name: 'Beinn na Caillich', x: 326, y: 130, hint: "The auld wife's muckle cairn. Tak a rin an dunt it." },
     { id: 'loch-coruisg', type: 'lochan', name: 'Loch Coruisg', x: 162, y: 300, hint: 'Black watter in the rig. Come at it fast an skite ower.' },
     { id: 'clach-choruisg', type: 'stone', name: 'Clach Choruisg', x: 132, y: 198, hint: 'The compass birls by this stane. Chap it three times.' },   // * name

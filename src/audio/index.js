@@ -7,6 +7,8 @@
  *   audio.update(state);           // every frame (real-time) or every ~50 ms of audio time (offline render)
  *   audio.clock();                 // { bpm, beat, phase, bar, section } — main.js feeds phase to the sim as input.beat
  *   audio.log;                     // musical events: { t, kind, ... }
+ *   audio.finaleCue();             // during the last record only, what is being HEARD right now:
+ *                                  //   { part: 'cameo'|'turn'|'home'|'late'|'final', index, levelId, p } or null
  *
  * IMPORTANT — events: update(state) consumes `state.events` and nothing else carries them. A caller that steps the
  * simulation several times between audio updates must pass a state whose `events` is the concatenation of all events
@@ -43,6 +45,18 @@ export async function createAudio(ctx, { seed = 1 } = {}) {
   await bakeTables(ctx, engine);
   const score = new Score(engine, { voices, seed });
   const seen = new Set();
+  /** the context time of the sample leaving the speakers now (scheduled time runs ahead of it by the output latency) */
+  function heardTime() {
+    const now = ctx.currentTime;
+    if (ctx.state === 'running' && typeof ctx.getOutputTimestamp === 'function') {
+      const s = ctx.getOutputTimestamp();
+      if (s && s.contextTime > 0 && s.performanceTime > 0 && typeof performance !== 'undefined') {
+        const t = s.contextTime + (performance.now() - s.performanceTime) / 1000;
+        if (t <= now && now - t < 1) return t;
+      }
+    }
+    return now - (ctx.outputLatency || ctx.baseLatency || 0);
+  }
   const audio = {
     ctx, engine, score,
     /** exceptions caught inside update() or a voice (the music must never take the game down) */
@@ -56,6 +70,8 @@ export async function createAudio(ctx, { seed = 1 } = {}) {
     /** how long the record should play over the peak, asked by the game as it starts (seconds; 14 if in doubt) */
     recordSeconds(state) { let n = 14; guard(() => { n = score.recordSeconds(state); }); return Number.isFinite(n) ? n : 14; },
     clock() { return score.clock(); },
+    /** the finale's clock, for the sheets to follow: part, index, levelId and how far through (p 0..1); null outside it */
+    finaleCue() { let c = null; guard(() => { c = score.finaleCue(heardTime()); }); return c; },
     setMasterVolume(v) {
       score.setVolume(v);
     },

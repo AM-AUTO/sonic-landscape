@@ -78,7 +78,7 @@ test('fmt fills {slots} and leaves unknown ones alone', () => {
 });
 
 test('placeholders in text.js are the ones the game fills', () => {
-  const known = new Set(['n', 'N', 'secs', 'name', 'subtitle', 'artefact', 'artefacts', 'place', 'note', 'plain', 'keys', 'phase', 'type', 'numeral', 'km', 'ref']);
+  const known = new Set(['n', 'N', 'secs', 'name', 'subtitle', 'artefact', 'artefacts', 'place', 'note', 'plain', 'keys', 'phase', 'type', 'numeral', 'km', 'ref', 'pct']);
   for (const [path, s] of allStrings()) for (const m of s.matchAll(/\{(\w+)\}/g)) assert.ok(known.has(m[1]), `${path}: {${m[1]}}`);
   assert.deepEqual(INTRO.length, 6);
 });

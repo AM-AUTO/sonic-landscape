@@ -2,6 +2,7 @@
  * Full-screen scenes: title, select (track list), pause, map, notes, complete.
  * Each takes an env { R, ctx, state, ui, t, since, SW, SH } from the renderer.
  */
+import { ruleOf } from './glens.js';
 import { LEVELS } from '../world/levels/index.js';
 import { albumPos } from './album.js';
 import { PAL } from './palette.js';
@@ -275,9 +276,13 @@ function mapScreen(env) {
 
   // every POI on the sheet, with what the walker knows about it
   const pulse = Math.floor(t * 2.5) & 1;
+  const byEar = ruleOf(state || { world: w }) === 'ear';
   for (const poi of pois) {
     const spr = symbolSprite(poi.type);
     const kn = know[poi.id];
+    if (byEar && !(kn && (kn.woken || kn.heard > 0))) continue;          // by ear, the sheet shows only what you have met
+    const rv0 = state && state.rule === 'blank' && state.reveal;
+    if (rv0 && !rv0.data[Math.floor(poi.y / rv0.cell) * rv0.w + Math.floor(poi.x / rv0.cell)]) continue;
     const cxp = mx + poi.x * f, cyp = my + poi.y * f;
     const X = Math.round(cxp - spr.width / 2), Y = Math.round(cyp - spr.height / 2);
     if (chainTypes.has(poi.type)) pcircle(ctx, Math.round(cxp), Math.round(cyp), 6, PAL.magenta);
@@ -303,6 +308,15 @@ function mapScreen(env) {
       const right = X + spr.width + 3 + tw < mx + n - 2;
       drawText(ctx, txt, right ? X + spr.width + 3 : X - 3 - tw, Y + (spr.height >> 1) - 1, PAL.contourIdx, { font: 'small', halo: PAL.paper });
     }
+  }
+  // ...and after a minute with nothing found, a rough ring round somewhere worth listening
+  const rc = byEar && state && state.roughCircle;
+  if (rc) { pcircle(ctx, Math.round(mx + rc.x * f), Math.round(my + rc.y * f), Math.round(rc.r * f), PAL.magenta); pcircle(ctx, Math.round(mx + rc.x * f), Math.round(my + rc.y * f), Math.round(rc.r * f) + 1 + pulse, PAL.magenta); }
+  // the blank sheet is blank here too, but for what has been surveyed
+  const rv = state && state.rule === 'blank' && state.reveal;
+  if (rv) {
+    const k = rv.cell * f;
+    for (let j = 0; j < rv.h; j++) for (let i = 0; i < rv.w; i++) if (!rv.data[j * rv.w + i]) rect(ctx, mx + Math.floor(i * k), my + Math.floor(j * k), Math.ceil(k), Math.ceil(k), PAL.snow);
   }
   // gate
   const gp = gatePlacement(w);
@@ -346,7 +360,7 @@ function mapScreen(env) {
   drawText(ctx, MAP.legend, ix0, 30 + ho, PAL.contourIdx, { font: 'small', spacing: 1 });
   const present = new Set(pois.map((p) => p.type));
   POI_TYPES.forEach((type, i) => {
-    const y = 38 + ho + i * 9;
+    const y = 37 + ho + i * 8;
     const spr = symbolSprite(type);
     const here = present.has(type);
     const cxm = ix0 + 5;
@@ -357,10 +371,10 @@ function mapScreen(env) {
     drawText(ctx, typeLabel(type), ix0 + LAYOUT.map.labelX, y + 1, here ? PAL.ink : PAL.rock, { font: 'small' });
     drawText(ctx, type === 'bothy' ? MAP.bothyRow : ARTEFACT_NAMES[type].toUpperCase(), ix0 + LAYOUT.map.nameX, y + 1, here ? PAL.contourIdx : PAL.rock, { font: 'small' });
   });
-  hline(ctx, rx + 5, 111 + ho, rw - 10, PAL.grid);
+  hline(ctx, rx + 5, 102 + ho, rw - 10, PAL.grid);
 
   // the key: what has to sound together
-  let ky = 114 + ho;
+  let ky = 105 + ho;
   // "KEY · WAUKEN THEGITHER": the first word in magenta, the rest in the legend brown
   const [keyWord, ...keyRest] = MAP.keyHeading.split(' ');
   const keyW = drawText(ctx, keyWord, ix0, ky, PAL.magenta, { font: 'small', spacing: 1 });
@@ -372,7 +386,7 @@ function mapScreen(env) {
     const label = count > 1 ? fmt(MAP.anyType, { type: typeShort(c.type) }) : typeShort(c.type);
     const cw = 12 + measureText(label, { font: 'small' }) + 1;
     const sep = i < chain.length - 1 ? 7 : 0;
-    if (kx > ix0 && kx + cw > ix0 + iw) { kx = ix0; ky += 11; }
+    if (kx > ix0 && kx + cw > ix0 + iw) { kx = ix0; ky += 10; }
     rect(ctx, kx, ky - 1, 10, 10, c.resonating ? PAL.paper : PAL.paper2);
     frame(ctx, kx, ky - 1, 10, 10, c.resonating ? PAL.magenta : PAL.rock);
     ctx.drawImage(iconSprite(c.type, true), kx + 1, ky);
@@ -406,7 +420,7 @@ function mapScreen(env) {
   }
   const room = Math.max(0, Math.min(4, Math.floor((footTop - 2 - ly) / 7)));
   if (!learnedLines.length) {
-    wrapText(MAP.learnedEmpty, iw, { font: 'small' }).slice(0, 2).forEach((l, i) => drawText(ctx, l, ix0, ly + i * 7, PAL.rock, { font: 'small' }));
+    wrapText(MAP.learnedEmpty, iw, { font: 'small' }).slice(0, Math.min(2, Math.floor((footTop - ly) / 7))).forEach((l, i) => drawText(ctx, l, ix0, ly + i * 7, PAL.rock, { font: 'small' }));
   }
   learnedLines.slice(0, room).forEach((L, i) => {
     const gw = measureText(L.gl, { font: 'small' });

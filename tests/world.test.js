@@ -164,14 +164,31 @@ for (const lv of LEVELS) {
       assert.ok(!p.condition && !p.requires, `${p.id} has no arrival condition`);
       assert.ok(Math.abs(p.elevation - w.height[p.y * S + p.x]) < 0.1, 'elevation filled');
       switch (p.type) {
-        case 'lochan':
+        case 'lochan': {
+          // the dam stands where the reservoir's shore was: its water is held back behind the wall, up the spillway
+          const dam = w.structures.find((s) => s.poiId === p.id && s.form === 'dam');
+          if (dam) {
+            assert.ok(dam.parts.filter((q) => q.kind === 'wall').length >= 6, `${p.id} has its wall and drum`);
+            assert.ok(within(w, p.x, p.y, 24, (x, y) => w.cover[y * S + x] === COVER.SHALLOW), `${p.id} holds water`);
+            break;
+          }
           assert.ok(within(w, p.x, p.y, 2, (x, y) => [COVER.SHALLOW, COVER.DEEP].includes(w.cover[y * S + x])), `${p.id} by water`);
           break;
+        }
         case 'crag':
+          // the wind scoop replaces its craig with a snow bowl: snow underfoot and a back wall above it
+          if (w.structures.some((s) => s.poiId === p.id && s.form === 'scoop')) {
+            assert.equal(w.cover[p.y * S + p.x], COVER.SNOW, `${p.id} in the snow`);
+            assert.ok(within(w, p.x, p.y, 13, (x, y) => w.height[y * S + x] - p.elevation > 30), `${p.id} has a back wall`);
+            break;
+          }
+          // a gully or a pinnacle carries its own rock walls
+          if (w.structures.some((s) => s.poiId === p.id && s.parts.some((q) => q.kind === 'wall'))) break;
           assert.ok(within(w, p.x, p.y, 2, (x, y) => w.cover[y * S + x] === COVER.CRAG), `${p.id} next to crag`);
           break;
         case 'summit':
         case 'trig': {
+          if (w.structures.some((s) => s.poiId === p.id)) break;      // banked about, or ramped off
           let mx = -Infinity;
           for (let dy = -5; dy <= 5; dy++) for (let dx = -5; dx <= 5; dx++) {
             const x = Math.min(S - 1, Math.max(0, p.x + dx)), y = Math.min(S - 1, Math.max(0, p.y + dy));
@@ -311,7 +328,8 @@ test('level-specific features', () => {
   // the physics twists of ALBUM.md
   assert.ok(by.corryvreckan.physics.whirl && by.cruachan.physics.current > 0 && by.nevis.physics.current > 0);
   assert.ok(by.lyon.physics.ice && by.rannoch.physics.ice);
-  assert.ok(by.cairngorm.physics.wind && by.coe.physics.gravity < 1 && by.cuillin.physics.magnet.length > 0);
+  assert.ok(by.cairngorm.physics.wind && by.coe.physics.gravity < 1);
+  assert.ok(by.cuillin.rule === 'lies' && by.cuillin.lies.length > 0 && by.rannoch.rule === 'ear' && by.cairngorm.rule === 'blank');
 });
 
 test('sculpt kit: T.loch islands stay dry land above the water, the loch around them is water', async () => {

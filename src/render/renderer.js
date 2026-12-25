@@ -39,6 +39,10 @@ import { lookOf } from './look.js';
 import { put } from './pix.js';
 import { createFx } from './fx.js';
 import { drawText } from './font.js';
+import { createStructures, nameAnchor } from './structures.js';
+import { createKeep, paintFaces } from './near.js';
+import { createWakes } from './wake.js';
+import { createPrint, createDrift, ruleOf } from './glens.js';
 import { rect, frame, px, resolveColor, clamp, ditherRect } from './draw.js';
 import { drawHud, STRIP_H } from './hud.js';
 import { Screens } from './screens.js';
@@ -490,15 +494,6 @@ export function createRenderer(canvas) {
 
   // ------------------------------------------------------------- the stone
   const tile = new Uint32Array(TILE * TILE);
-  let tileCanvas = null, tileCtx = null, tileImg = null;
-  function ensureTile() {
-    if (tileCanvas) return;
-    tileCanvas = typeof document !== 'undefined' ? document.createElement('canvas') : new OffscreenCanvas(TILE, TILE);
-    tileCanvas.width = TILE; tileCanvas.height = TILE;
-    tileCtx = tileCanvas.getContext('2d');
-    tileImg = tileCtx.createImageData(TILE, TILE);
-  }
-
   /** rotation, spin axis and dust from the player state; missing fields are integrated from velocity */
   function updateStone(state, dt, light) {
     const p = state.player, S = R.stone;
@@ -548,7 +543,6 @@ export function createRenderer(canvas) {
   const rasterOpts = { rot: null, r: BASE_R, sx: 1, sy: 1, light: null, spinRate: 0, axis: [0, 1], time: 0, rim: 0, halo: 0, ramp: 'gabbro' };
   function drawStone(state, camX, camY, light, night) {
     const p = state.player, S = R.stone;
-    ensureTile();
     const z = Math.max(0, p.z || 0);
     const sq = R.clock - S.squashT;
     const squash = sq >= 0 && sq < 0.05 ? 0.2 : sq >= 0.05 && sq < 0.1 ? 0.09 : 0;
@@ -563,10 +557,11 @@ export function createRenderer(canvas) {
     o.rim = night > 0.45 ? U.frost : 0;
     o.halo = night > 0.45 ? U.paleblue : U.snow;
     rasterBoulder(tile, o);
-    new Uint32Array(tileImg.data.buffer).set(tile);
-    tileCtx.putImageData(tileImg, 0, 0);
     const sx = Math.round(p.x * CELL_PX) - camX, sy = Math.round(p.y * CELL_PX) - camY - stoneLift(p) + Math.round(squash * 5);
-    ctx.drawImage(tileCanvas, sx - TILE / 2, sy - TILE / 2);
+    for (let y = 0, i = 0; y < TILE; y++) {                        // into the frame, so walls and roofs can cover it
+      const Y = sy - TILE / 2 + y;
+      for (let x = 0; x < TILE; x++, i++) { const X = sx - TILE / 2 + x; if (tile[i] >>> 24 && X >= 0 && Y >= 0 && X < SW && Y < SH) fb[Y * SW + X] = tile[i]; }
+    }
     R.stoneScreen.x = sx; R.stoneScreen.y = sy; R.stoneScreen.r = Math.ceil(o.r) + 1;
   }
   R.stoneScreen = { x: SW / 2, y: SH / 2, r: 8 };
@@ -591,7 +586,7 @@ export function createRenderer(canvas) {
     for (let i = 0; i < list.length; i++) {
       const poi = list[i];
       const x = Math.round(poi.x * CELL_PX + CELL_PX / 2) - camX, y = Math.round(poi.y * CELL_PX + CELL_PX / 2) - camY;
-      if (x < -40 || y < -40 || x > SW + 40 || y > SH + 40) continue;
+      if (x < -40 || y < -40 || x > SW + 40 || y > SH + 40 || structured(poi.id)) continue;
       const f = R.poiFx.get(poi.id);
       const mine = g && g.poiId === poi.id;
       poiOpts.state = poiState(state, poi, p);
@@ -614,7 +609,7 @@ export function createRenderer(canvas) {
     if (know) {
       for (const poi of w.pois || []) {
         const k = know[poi.id];
-        if (!k || k.woken || !(k.heard > 0)) continue;              // woken places speak for themselves
+        if (!k || k.woken || !(k.heard > 0) || structured(poi.id)) continue;              // woken places speak for themselves
         const x = Math.round(poi.x * CELL_PX + CELL_PX / 2 - camX), y = Math.round(poi.y * CELL_PX + CELL_PX / 2 - camY);
         if (x < -20 || y < -20 || x > SW + 20 || y > SH + 20) continue;
         const mx = x + 11, my = y - 18;
@@ -721,8 +716,41 @@ export function createRenderer(canvas) {
     return { phase: L.phase, prev: L.prev, k: clamp((R.clock - L.t0) / SWEEP_S, 0, 1) };
   }
 
+  const S0 = {};
+  const structs = createStructures(), keep = createKeep(), airKeep = createKeep(34), wakes = createWakes(), print = createPrint(), drift = createDrift();
+  const sopts = {};
+  let builtFor = null;
+  const structured = (id) => { const l = R.world.structures; if (l) for (let i = 0; i < l.length; i++) if (l[i].poiId === id) return true; return false; };
+  /** one name per landmark: beside the structure, out of the stone's way; by ear it prints only once found */
+  function drawNames(state, camX, camY, rule) {
+    const list = R.world.structures;
+    if (!list) return;
+    const know = state.knowledge || {};
+    for (const S of list) {
+      const poi = (R.world.pois || []).find((q) => q.id === S.poiId);
+      if (!poi) continue;
+      const st = state.structures && state.structures[S.poiId];
+      if (rule === 'ear' && !(st && st.done) && !(know[poi.id] && know[poi.id].woken)) continue;
+      if (rule === 'blank' && !print.printed(Math.round(S.x), Math.round(S.y))) continue;
+      const [x, y] = nameAnchor(S, camX, camY, R.stoneScreen.x, R.stoneScreen.y);
+      if (x < -40 || x > SW + 40 || y < STRIP_H + 1 || y > SH - 8) continue;
+      drawText(ctx, String(poi.name || poi.id).toUpperCase(), x, y, st && st.done ? PAL.magenta : PAL.ink, { font: 'small', align: 'center', spacing: 1, halo: PAL.paper });
+    }
+  }
+
+  /** a part of a landmark struck: chips off it (it lights and stays lit from state.structures) */
+  function part(ev) {
+    if (!ev || !R.world || !Number.isFinite(ev.x)) return;
+    R.contactT = R.clock;
+    const col = U[ev.form === 'skerries' || ev.form === 'flume' ? 'snow' : 'fog'];
+    R.parts.burst(ev.x * CELL_PX, ev.y * CELL_PX - 4, ev.broke ? 14 : 5, { colors: [col, U.ash, U.ink], spread: 18, lift: 26, dur: 0.5, big: ev.broke ? 0.6 : 0.1, dirx: 0, diry: 0 });
+    if (ev.broke || (ev.power || 0) > 0.6) { R.stone.shakeT = R.clock; R.stone.shakeA = ev.broke ? 2.5 : 1.5; }
+  }
+
+  const survey = palettesFor('corryvreckan');
   function renderWorldLayer(state, ui, dt, dim) {
     if (state.world && state.world !== R.world) setWorld(state.world);
+    if (builtFor !== R.world) { builtFor = R.world; R.contactT = null; wakes.reset(); structs.reset(); print.reset(); }
     if (!R.baked) { rect(ctx, 0, 0, SW, SH, PAL.night); return false; }
     if (!dim) checkReveal(state);
     updateCamera(state, dt);
@@ -754,7 +782,9 @@ export function createRenderer(canvas) {
 
     // ---- the sheet, through its palette
     const o = blitOpts, weather = FX.weather;
-    const sweeping = ph.k < 1 && ph.prev !== ph.phase;
+    const rule = state.player ? ruleOf(state) : 'normal';
+    // the blank sheet prints as a fresh survey: black, brown and blue on white, whatever the hour
+    const sweeping = ph.k < 1 && ph.prev !== ph.phase && rule !== 'blank';
     o.lut = pal[sweeping ? ph.prev : ph.phase]; o.veil = pal[(sweeping ? ph.prev : ph.phase) + 'Veil'];
     o.lutB = pal[ph.phase]; o.veilB = pal[ph.phase + 'Veil'];
     o.sweep = sweeping ? Math.round(ph.k * (SW + 200)) : -1;
@@ -765,17 +795,20 @@ export function createRenderer(canvas) {
     pool.x = ppx; pool.y = ppy;
     // a clean ring of ground round the stone: unveiled, and after dark lit a stop brighter
     pool.r = dim || bankT >= 256 || ph.phase === 'night' ? 0 : 50;
-    const near = sweeping && ph.k < 0.5 ? ph.prev : ph.phase;          // the pool turns with the shadow
+    const near = rule === 'blank' ? 'day' : sweeping && ph.k < 0.5 ? ph.prev : ph.phase;          // the pool turns with the shadow
     pool.lut = pal[near];
     o.pool = pool;
     o.bareR = 0;
     fb.fill(U.night);
+    if (rule === 'blank') { o.lut = o.lutB = survey.day; o.veil = o.veilB = survey.dayVeil; o.pool = null; o.bankT = 256; }
     R.blit(fb, R.sheet, camX, camY, o);
-    const lut = pal[ph.phase];
+    const lut = rule === 'blank' ? survey.day : pal[ph.phase];
 
+    if (rule === 'lies' && state.lie) drift(fb, camX, camY, R.clock, state.lie, R.baked);
     // ---- what the woken places have done to the map
     if (state.player) R.lasting.paint(fb, { world: R.world, sheet: R.sheet, baked: R.baked, awake: awakeOf(state), camX, camY, clock: R.clock, night, lut, still: !!dim, lamps: lampsFor(lut, near) });
     // ---- sound made visible
+    if (state.player) { if (wakes.note(state, awakeOf(state), R.clock)) { S.wakeT = R.contactT = R.clock; } wakes.paint(fb, R.baked, camX, camY, R.clock, night, !!dim, lut); keep.save(fb, ppx, ppy); }
     if (!dim) {
       FX.paintSignature(fb, camX, camY, R.clock);
       const opening = state.gate && state.gate.phase === 'opening' && R.world.gate;
@@ -792,31 +825,51 @@ export function createRenderer(canvas) {
       if (ui.clock) paintBeat(fb, camX, camY, R.baked, beat, ppx, ppy, night);
       if (state.player) paintStreaks(camX, camY, state.player, lut);
     }
-    paintLabels(fb, R.sheet, camX, camY, lut, ppx, ppy, 0);                // names stay whole over rings and light; the stone is drawn above them
+    // near the stone the ornament goes and the fall of the ground is shaded; then the places themselves
+    if (state.player && !dim) {
+      const age = R.clock - S.wakeT;
+      if (!(age < 3.2)) keep.restore(fb);
+      if (rule !== 'blank') paintFaces(fb, R.world, R.sheet, lut, camX, camY, ppx, ppy);
+    }
+    sopts.fb = fb; sopts.world = R.world; sopts.camX = camX; sopts.camY = camY; sopts.sstate = state.structures; sopts.clock = R.clock; sopts.night = night; sopts.lut = lut;
+    sopts.sx = ppx; sopts.sy = ppy;
+    if (rule === 'blank' && state.player && !dim) { print.update(state, R.clock); print.paint(fb, R.baked, camX, camY, R.clock); }
+    sopts.shown = rule === 'blank' ? print.printed : null;
+    if (!dim) R.travel.paint(fb, camX, camY, R.clock, night);        // light runs along the map's lines, so it passes under the built places
     if (!dim && near === 'night' && state.player) {                                   // the stone's own lamp
-      lamp.world = R.world; lamp.camX = camX; lamp.camY = camY; lamp.x = ppx; lamp.y = ppy; lamp.r = 33; lamp.t = R.clock; lamp.tables = lampsFor(lut, near).night;
+      lamp.world = R.world; lamp.camX = camX; lamp.camY = camY; lamp.x = ppx; lamp.y = ppy;
+      if (rule === 'ear') {
+        const L = state.lamp || { x: 0, y: 0 }, tx = L.x * 22, ty = L.y * 22;     // it leans to the nearest sleeper
+        S0.lx = (S0.lx || 0) + (tx - (S0.lx || 0)) * Math.min(1, dt * 3); S0.ly = (S0.ly || 0) + (ty - (S0.ly || 0)) * Math.min(1, dt * 3);
+        lamp.x = Math.round(ppx + S0.lx); lamp.y = Math.round(ppy + S0.ly);
+      } lamp.r = 33; lamp.t = R.clock; lamp.tables = lampsFor(lut, near).night;
       paintLamp(fb, lamp);
     }
+    structs.paint('ground', sopts);
+    if (rule !== 'blank') paintLabels(fb, R.sheet, camX, camY, lut, ppx, ppy, 0);                // names stay whole over rings and light; the stone is drawn above them
     R.groove.paint(fb, camX, camY, night);
     if (!dim) {
       R.groove.paintHot(fb, camX, camY, R.clock);
-      R.travel.paint(fb, camX, camY, R.clock, night);
     }
     applyRipples(camX, camY);
     paintCollar(fb, R.sheet, camX, camY, lut, GRID_CELLS * CELL_PX);
     if (state.player) paintPois(state, camX, camY, night, beat);
+    structs.paint('back', sopts);
     if (!dim && state.player) paintApproach(state, camX, camY);
     if (!dim) {
       if (state.player) { paintShadow(fb, ppx, ppy, state.player, light, night); paintSlope(ppx, ppy, state.player); }
       R.parts.paint(fb, camX, camY, R.clock, dt);
+      if (state.player) airKeep.save(fb, ppx, ppy);
       FX.paintAir(fb, camX, camY, R.clock, R.baked.lvl, R.baked.W);   // smoke, rain/snow, lightning: over the map, under the HUD
+      if (state.player) airKeep.restore(fb);                          // but not where the stone is deciding
       const ta = (R.clock - S.tearT) / S.tearDur;
       if (ta >= 0 && ta < 1) paintTear(fb, ta, R.baked.W, R.clock, scratch);
     }
+    if (state.player) { drawStone(state, camX, camY, light, night); structs.paint('front', sopts); }
     ctx.putImageData(fbImg, 0, 0);
     drawCollarText(camX, camY);
     drawMarkLayer(state, camX, camY);
-    if (state.player) drawStone(state, camX, camY, light, night);
+    if (state.player) drawNames(state, camX, camY, rule);
     R.cam.drawX = camX; R.cam.drawY = camY;
     return true;
   }
@@ -897,7 +950,7 @@ export function createRenderer(canvas) {
     resize();
   }
 
-  const renderer = { setWorld, prepareWorld, draw, flashContour, ripple, pulse, impact, gesture, hop, skim, resize, _R: R, get scale() { return R.scale; }, fx: R.fx, onLightning: (cb) => R.fx.onLightning(cb) };
+  const renderer = { setWorld, prepareWorld, draw, part, flashContour, ripple, pulse, impact, gesture, hop, skim, resize, _R: R, get scale() { return R.scale; }, fx: R.fx, onLightning: (cb) => R.fx.onLightning(cb) };
   R.stone = freshStone();
   return renderer;
 }

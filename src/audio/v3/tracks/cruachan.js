@@ -14,12 +14,14 @@ export default {
       c('Dmaj9#11', 3, 'D2 C#3 A3 E4 G#4', 'D2', 'A3 C#4 E4 G#4'),
     ],
   },
+  // its own way of winding up: the gesture, its length in bars (seconds at the gate), and what it lands on
+  noise: { kind: 'gate', bars: 4, open: 8, land: 'blow' },
   parts: {
     pad: { voice: 'fm', patch: 'choir', vel: 0.42 },
     pad2: { voice: 'strings', vel: 0.28 },
-    bass: { voice: 'fm', patch: 'solidBass', vel: 0.85 },
-    theme: { voice: 'fm', patch: 'brass', vel: 0.55 },
-    theme2: { voice: 'fm', patch: 'hollowOrgan', vel: 0.62 },
+    bass: { voice: 'fm', patch: 'growl', vel: 0.8 },
+    theme: { voice: 'fm', patch: 'stab', vel: 0.5 },
+    theme2: { voice: 'fm', patch: 'turbine', vel: 0.5 },
     theme3: { voice: 'psg', vel: 0.4, vib: true },
     comp: { voice: 'fm', patch: 'hollowOrgan', vel: 0.34 },
     counter: { voice: 'psg', vel: 0.24 },

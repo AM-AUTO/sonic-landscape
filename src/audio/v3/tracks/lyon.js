@@ -13,15 +13,19 @@ export default {
       c('D/C', 1, 'C3 A3 D4 F#4', 'C2', 'A3 D4 F#4', { scale: [2, 4, 6, 7, 9, 11, 0] }),
       c('Gadd9/B', 2, 'B2 G3 A3 D4', 'B1', 'G3 A3 D4'),
       c('Gmadd9/Bb', 1, 'Bb2 G3 A3 D4', 'Bb1', 'G3 A3 D4', { scale: [7, 9, 10, 0, 2, 4, 6] }),
-      c('A7sus4', 2, 'A2 E3 G3 D4', 'A1', 'G3 D4 E4', { scale: [9, 11, 1, 2, 4, 6, 7] }),
+      // the way down breaks its step here: Bb, up to Eb, then the A
+      c('Ebmaj7#11', 1, 'Eb2 Bb2 G3 A3 D4', 'Eb2', 'G3 A3 D4', { scale: [3, 5, 7, 9, 10, 0, 2] }),
+      c('A7sus4', 1, 'A2 E3 G3 D4', 'A1', 'G3 D4 E4', { scale: [9, 11, 1, 2, 4, 6, 7] }),
     ],
   },
+  // its own way of winding up: the gesture, its length in bars (seconds at the gate), and what it lands on
+  noise: { kind: 'fall', bars: 1, open: 6, land: 'silence' },
   parts: {
     pad: { voice: 'strings', vel: 0.34, dark: true },
     bass: { voice: 'fm', patch: 'subBass', vel: 0.6 },
     theme: { voice: 'keys', vel: 0.86, pair: true },
     theme2: { voice: 'fm', patch: 'stringsFM', vel: 0.6 },
-    theme3: { voice: 'fm', patch: 'glassEP', vel: 0.66 },
+    theme3: { voice: 'fm', patch: 'stoneMallet', vel: 0.66 },
     comp: { voice: 'keys', vel: 0.34 },
     counter: { voice: 'keys', vel: 0.4 },
     arp: { voice: 'keys', vel: 0.36 },
@@ -36,14 +40,14 @@ export default {
     answer: [
       'B4 . . B4 . . . . A4 . D4 . . . . .',
       '~ . . . Bb4 . . . . . A4 . . . G4 .',
-      'E4 . . E4 . . . . D4 . A3 . . . . .',
+      'D4 . . D4 . . . . Bb3 . A3 . . . . .',
       '~ . . . . . . . E4 . . . A4 . . .',
     ],
   },
   counter: [
     '~ . . . . . . . . . . . A3 . . .',
     'D3 . . . . . . . E3 . . . . . . .',
-    '~ . . . . . . . . . E4 . D4 . . .',
+    '~ . . . . . . . . . A4 . D4 . . .',
     'D4 . . . . . . . A3 . . . . . . .',
   ],
   bass: {
