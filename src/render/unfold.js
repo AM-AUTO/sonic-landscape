@@ -3,6 +3,7 @@
  * Needs no World: ui.unfold = { p: 0..1, levelId }. The sheet is drawn once per level into its own buffer;
  * each frame only blits panels and the one flap that is turning.
  */
+import { finish } from './field.js';
 import { PAL, PAL_U32 as U } from './palette.js';
 import { SCREEN_W as SW, SCREEN_H as SH } from '../world/codes.js';
 import { drawText, measureText } from './font.js';
@@ -190,7 +191,7 @@ export function createUnfold({ ctx, fb, fbImg }) {
     const bw = 160, bx = (SW - bw) / 2, by = SH - 9;
     fill(bx - 1, by - 1, bw + 2, 5, U.ash);
     for (let i = 0; i < 10; i++) fill(bx + i * 16, by, 16, 3, i < Math.floor(shown * 10) ? (i & 1 ? U.paper : U[(m.level.palette && m.level.palette.accent) || 'magenta'] || U.magenta) : U.char);
-    ctx.putImageData(fbImg, 0, 0);
+    finish(fb); ctx.putImageData(fbImg, 0, 0);
     // margin lettering
     const name = numeralOf(m.level) + '  ·  ' + String(m.level.name).toUpperCase();
     drawText(ctx, name, SW / 2, 7, PAL.paper, { align: 'center', spacing: 2, font: measureText(name, { spacing: 2 }) > SW - 16 ? 'small' : 'main' });

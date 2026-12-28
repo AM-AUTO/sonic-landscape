@@ -1,6 +1,7 @@
 /**
  * screen 'record': the run played back over the whole sheet (see playback.js), and after VIII all eight sheets.
  */
+import { finish } from './field.js';
 import { REVEAL_RADIUS } from '../game/rules.js';
 import { PAL, PAL_U32 as U, PAL_RGB, PAL_NAMES } from './palette.js';
 import { SCREEN_W as SW, SCREEN_H as SH } from '../world/codes.js';
@@ -129,7 +130,7 @@ export function createRecordScreen({ R, ctx, fb, fbImg }) {
     blackout();
     const lv = (R.world && R.world.level) || {};
     if (!single) {                                   // nothing recorded: show the sheet itself
-      ctx.putImageData(fbImg, 0, 0);
+      finish(fb); ctx.putImageData(fbImg, 0, 0);
       drawText(ctx, 'THE RECORD', SW / 2, SH / 2 - 4, PAL.paper, { align: 'center', spacing: 2 });
       return;
     }
@@ -147,7 +148,7 @@ export function createRecordScreen({ R, ctx, fb, fbImg }) {
     const mx = SIDE + 8, mw = SW - mx - 6, cx = mx + mw / 2;
     const accent = U[(lv.palette && lv.palette.accent) || 'magenta'] || U.magenta;
     play.disc(fb, Math.round(cx) - 4, 96, f, done ? t * 0.5 : t, accent);
-    ctx.putImageData(fbImg, 0, 0);
+    finish(fb); ctx.putImageData(fbImg, 0, 0);
     const accCss = PAL[(lv.palette && lv.palette.accent) || 'magenta'] || PAL.magenta;
     drawText(ctx, done ? 'PRESSED' : 'THE RECORD', cx, 12, PAL.paper, { align: 'center', spacing: 2 });
     drawText(ctx, 'SIDE ' + numeralOf(lv), cx, 26, accCss, { align: 'center', font: 'small', spacing: 2 });
@@ -272,7 +273,7 @@ export function createRecordScreen({ R, ctx, fb, fbImg }) {
       else if (T.on[i] && (T.run[i] != null || (f > 0 && f < 1))) play.stone(fb, sx, sy, [1, 0, 0, 0, Math.cos(t * 9), -Math.sin(t * 9), 0, Math.sin(t * 9), Math.cos(t * 9)], t, 3.6);
       if (T.on[i]) for (let x = -2; x < n + 2; x++) { put(fb, ox + x, oy - 2, U.flame); put(fb, ox + x, oy + n + 1, U.flame); }
     }
-    ctx.putImageData(fbImg, 0, 0);
+    finish(fb); ctx.putImageData(fbImg, 0, 0);
     drawText(ctx, T.pressed ? 'THE ALBUM IS PRESSED' : 'THE WHOLE RECORD', SW / 2, 3, PAL.paper, { align: 'center', spacing: 2 });
     album.items.forEach((it, i) => {
       const [ox, oy] = where[i];

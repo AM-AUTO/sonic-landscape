@@ -540,6 +540,9 @@ function beatAt(clock, ago) {
   const p = clock.phase - (ago * clock.bpm) / 60;
   return Number.isFinite(p) ? ((p % 1) + 1) % 1 : null;
 }
+/** a lean is given on the screen; the stone is told it on the map, whichever way the view is turned */
+const byView = (i) => ((i.x || i.y) ? { ...i, ...renderer.lean(i.x, i.y) } : i);
+
 function frame(now) {
   requestAnimationFrame(frame);
   const dtReal = lastFrame == null ? STEP : Math.min(0.1, (now - lastFrame) / 1000);
@@ -555,7 +558,7 @@ function frame(now) {
     let steps = 0;
     const maxSteps = 8 * SPEED;
     while (accumulator >= STEP && steps < maxSteps) {
-      const held = autopilot && !autopilot.done ? autopilot.input(game.state) : input.state();
+      const held = autopilot && !autopilot.done ? autopilot.input(game.state) : byView(input.state());
       let inp = ui.screen === 'complete' ? null : held;
       if (inp && ui.clock) inp = { ...inp, beat: beatAt(ui.clock, accumulator - STEP) };
       game.step(inp, STEP);

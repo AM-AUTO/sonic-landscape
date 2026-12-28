@@ -12,7 +12,7 @@ import { HUD, fmt } from '../text.js';
 import * as TEXT from '../text.js';
 
 export const STRIP_H = 13;
-const MINI = 48;
+export const MINI = 48;
 
 /** 6-figure grid reference, e.g. "NN 162 563", from a world and a cell position. */
 export function gridRef(world, x, y) {
@@ -107,13 +107,12 @@ function drawMinimap(ctx, st, R) {
   frame(ctx, x - 2, y - 2, MINI + 4, MINI + 4, PAL.ink);
   ctx.drawImage(mini, x, y);
   const w = st.world, p = st.player;
-  const mapPx = w.size * CELL_PX;
   const f = MINI / w.size;
-  // viewport rectangle
-  const vw = Math.max(3, Math.round((SCREEN_W / mapPx) * MINI)), vh = Math.max(2, Math.round((SCREEN_H / mapPx) * MINI));
-  const vx = Math.round(p.x * f - vw / 2), vy = Math.round(p.y * f - vh / 2);
-  const cvx = clamp(vx, 0, MINI - vw), cvy = clamp(vy, 0, MINI - vh);
-  frame(ctx, x + cvx, y + cvy, vw, vh, PAL.snow);
+  // what the view takes in: the two edges of it, from the stone
+  for (const side of [-0.82, 0.82]) for (let i = 3; i < 17; i++) {
+    const a = (R.yaw || 0) + side, vx = Math.round(p.x * f + Math.sin(a) * i), vy = Math.round(p.y * f - Math.cos(a) * i);
+    if ((i & 1) && vx >= 0 && vy >= 0 && vx < MINI && vy < MINI) px(ctx, x + vx, y + vy, PAL.snow);
+  }
   // discovered pois
   const disc = new Set(st.discovered || []);
   for (const poi of w.pois || []) {
@@ -212,7 +211,7 @@ function drawChain(ctx, st, R) {
         drainBar(ctx, cx + 1, ly + 1, 20, secs / full, secs, !!c.held);
       } else if (c.nearest) {
         const n = c.nearest;
-        const brg = (n.bearing != null ? n.bearing : Math.atan2(n.y - p.y, n.x - p.x)) + lieOf(st).angle;
+        const brg = (n.bearing != null ? n.bearing : Math.atan2(n.y - p.y, n.x - p.x)) + lieOf(st).angle - (R.yaw || 0);
         const dist = n.dist != null ? n.dist : Math.hypot(n.x - p.x, n.y - p.y);
         lineTwo(ctx, cx, ly, octantOf(brg), dist, PAL.magenta, clock);
       } else {
@@ -236,7 +235,7 @@ function drawChain(ctx, st, R) {
     if (open) drawText(ctx, HUD.gateOpen, cx + 3, ly + 1, PAL.magenta, { font: 'small' });
     else if (gate && p) {
       const dx = gate.x - p.x, dy = gate.y - p.y;
-      lineTwo(ctx, cx, ly, octantOf(Math.atan2(dy, dx)), Math.hypot(dx, dy), allLit ? PAL.magenta : PAL.waterInk, clock);
+      lineTwo(ctx, cx, ly, octantOf(Math.atan2(dy, dx) - (R.yaw || 0)), Math.hypot(dx, dy), allLit ? PAL.magenta : PAL.waterInk, clock);
     }
   }
   // artefacts sounding that are not part of the key: a slim row above the bar

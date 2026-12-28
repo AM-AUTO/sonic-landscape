@@ -21,62 +21,19 @@ const N_ROLE = N_PAL + 7;
 const KEYS = ['base', 'shade', 'deep', 'rock', 'line', 'idx', 'water', 'waterDeep', 'waterInk', 'wood', 'woodDark', 'bog', 'ink', 'snow', 'cliff'];
 const s = (str) => { const v = str.split(' '); return Object.fromEntries(KEYS.map((k, i) => [k, v[i]])); };
 
-/** Eight unmistakable prints, one per sheet. */
+
+const DARK = s('ink ink char char slate rock char char slate char char char fog slate char'), WHITE = s('snow snow fog fog ash slate fog fog ash rock ash fog ink snow ash');
+/** one print for every glen: greys on black, and Cairngorm (and any fresh survey) on white. The glens differ in how field.js reads them. */
 export const SCHEMES = Object.freeze({
-  // I: a sea chart. Cream land in a deep blue race.
-  corryvreckan: {
-    day: s('paper paper2 fog rock contour contourIdx blue steel deepblue wood woodDark bog ink snow ink'),
-    dusk: s('contour contourIdx blood contourIdx blood ink steelD deepblue paper woodDark ink contourIdx ink paper ink'),
-    night: s('deepblue night night char steel paleblue steelD steel paleblue night woodDark night fog blue char'),
-  },
-  // II: the works. Concrete grey, black bars, signal-orange index lines.
-  cruachan: {
-    day: s('fog rock ash ash slate ember ink ink ember ink ink rock ink snow ink'),
-    dusk: s('ash slate char slate ink flame ink ink ember ink ink slate ink fog ink'),
-    night: s('ink char slate char ash ember ink ink ember slate char ink fog ash slate'),
-  },
-  // III: rose ice, heather and blood lines.
-  lyon: {
-    day: s('bolt paleblue dusk dusk heather blood ice dusk night dusk night paleblue ink snow night'),
-    dusk: s('dusk deepblue night steelD bolt paper steelD deepblue ice night ink deepblue ink bolt ink'),
-    night: s('night ink ink char heather bolt steelD steel paleblue woodDark night night fog dusk char'),
-  },
-  // IV: white-blue moor, rust grass.
-  rannoch: {
-    day: s('frost paleblue blue rock rust blood steel steelD deepblue woodDark slate ember ink snow slate'),
-    dusk: s('heather blood blood blood lamp flame dusk deepblue bolt blood ink rust ink bolt ink'),
-    night: s('deepblue night ink char ember flame steelD steel paleblue night ink blood frost blue ink'),
-  },
-  // V: an etching, black on white.
-  cairngorm: {
-    day: s('snow fog ash slate ash ink ink ink snow fog char fog ink snow blood'),
-    dusk: s('fog rock ash slate slate ink ink ink snow rock char rock ink snow blood'),
-    night: s('ink char slate char slate snow char ink snow char slate char snow fog blood'),
-  },
-  // VI: the dark glen. Black, bone lines, and red.
-  coe: {
-    day: s('ink char char slate ash fog blood blood rust char ink char paper fog char'),
-    dusk: s('blood ink ink char contour paper2 deepblue night paleblue ink ink char paper fog ink'),
-    night: s('char ink ink night ash fog deepblue night blue ink night night fog paleblue ink'),
-  },
-  // the blank sheet's own print: an etching, black on white with one red
-  survey: {
-    day: s('snow fog ash slate ash ink ink ink snow fog char fog ink snow blood'),
-    dusk: s('snow fog ash slate ash ink ink ink snow fog char fog ink snow blood'),
-    night: s('snow fog ash slate ash ink ink ink snow fog char fog ink snow blood'),
-  },
-  // VII: near-black gabbro with bright contours.
-  cuillin: {
-    day: s('night deepblue ink char blue frost steelD steel paleblue woodDark ink night fog snow ink'),
-    dusk: s('ink char char char rust ember heather dusk bolt blood ink char fog lamp ink'),
-    night: s('ink ink night char steel ice deepblue steelD blue night ink ink rock paleblue night'),
-  },
-  // VIII: warm spring light, gold relief and red-brown lines.
-  nevis: {
-    day: s('flame lamp ember rust rust blood ink ink blood rust blood ember ink snow slate'),
-    dusk: s('flame lamp ember contour rust blood steelD deepblue paper woodDark ink contourIdx ink paper ink'),
-    night: s('blood night ink char ember flame deepblue steelD paleblue night ink night paper heather ink'),
-  },
+  corryvreckan: { day: DARK, dusk: DARK, night: DARK },
+  cruachan: { day: DARK, dusk: DARK, night: DARK },
+  lyon: { day: DARK, dusk: DARK, night: DARK },
+  cuillin: { day: DARK, dusk: DARK, night: DARK },
+  rannoch: { day: DARK, dusk: DARK, night: DARK },
+  cairngorm: { day: WHITE, dusk: WHITE, night: WHITE },
+  coe: { day: DARK, dusk: DARK, night: DARK },
+  nevis: { day: DARK, dusk: DARK, night: DARK },
+  survey: { day: WHITE, dusk: WHITE, night: WHITE },
 });
 export const schemeOf = (id) => SCHEMES[id] || SCHEMES.corryvreckan;
 
@@ -95,7 +52,7 @@ export function lutFor(variant, dark) {
   set('wood', v.wood); set('woodDark', v.woodDark); set('bog', v.bog); set('ink', v.ink); set('snow', v.snow);
   set('paper', v.base); set('paper2', v.shade); set('fog', v.shade); set('frost', v.base);
   set('contour', v.line); set('contourIdx', v.idx);
-  if (dark) { set('char', 'slate'); set('rock', v.rock); set('grid', 'steelD'); set('paleblue', 'steel'); }
+  if (dark) { set('char', 'slate'); set('rock', v.rock); set('grid', 'char'); set('paleblue', 'slate'); }
   t[ROLE.BASE] = U[v.base]; t[ROLE.SHADE] = U[v.shade]; t[ROLE.DEEP] = U[v.deep]; t[ROLE.ROCK] = U[v.rock];
   t[ROLE.LINE] = U[v.line]; t[ROLE.IDX] = U[v.idx]; t[ROLE.CLIFF] = U[v.cliff];
   return t;

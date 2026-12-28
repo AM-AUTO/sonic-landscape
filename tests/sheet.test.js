@@ -10,8 +10,7 @@ import { LEVELS } from '../src/world/levels/index.js';
 const IN_PALETTE = new Set(PAL_U32_LIST);
 const flat = (role) => ({ W: 512, role: new Uint8Array(512 * 512).fill(role), bare: new Uint8Array(512 * 512).fill(role) });
 
-test('every level has its own day, dusk and night print, in palette, with contours that stand off the ground', () => {
-  const days = new Set();
+test('every level has a day, dusk and night print, in palette, with contours that stand off the ground', () => {
   for (const lv of LEVELS) {
     assert.ok(SCHEMES[lv.id], lv.id);
     const p = palettesFor(lv.id);
@@ -23,9 +22,7 @@ test('every level has its own day, dusk and night print, in palette, with contou
         assert.notEqual(t[ROLE.LINE], t[ROLE.BASE], `${lv.id} ${k}${veil}: contour`);
       }
     }
-    days.add([p.day[ROLE.BASE], p.day[ROLE.IDX]].join());
   }
-  assert.equal(days.size, 8, 'no two sheets share ground and line');
 });
 
 test('the blitter is a pure palette swap: solid ground, clean pool, sweep, and nothing off the sheet', () => {

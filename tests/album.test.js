@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { albumPos, numeralOf } from '../src/render/album.js';
 import { LEVELS } from '../src/world/levels/index.js';
+import { GLENS } from '../src/render/land.js';
 import { palettesFor } from '../src/render/sheet.js';
 
 const ORDER = ['corryvreckan', 'cruachan', 'lyon', 'cuillin', 'rannoch', 'cairngorm', 'coe', 'nevis'];
@@ -18,7 +19,8 @@ test('numerals and sheet numbers follow the running order, not the level file', 
 
 test('a print belongs to its level id in any order', () => {
   for (const id of ORDER) assert.ok(palettesFor(id).dusk, id);
-  assert.notDeepEqual([...palettesFor('cuillin').day], [...palettesFor('rannoch').day]);
+  assert.deepEqual(Object.keys(GLENS), ORDER);
+  assert.equal(new Set(ORDER.map((id) => GLENS[id].mode)).size, 8);            // eight glens, eight ways of drawing one
 });
 
 test('render code never reads level.index or a numbered roman table', () => {

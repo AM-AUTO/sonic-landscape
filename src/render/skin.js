@@ -1,18 +1,28 @@
-/** The printed furniture (strip, chain, cards, name haloes) in each glen's own ink. Swapped by colour as it is drawn. */
+/** The furniture (strip, chain, cards, maps) in the field's own greys and one signal colour. Swapped by colour as it is drawn. */
 import { PAL } from './palette.js';
+import { LIGHTS } from './lights.js';
 
-const skinOf = (o) => Object.freeze(Object.fromEntries(Object.entries(o).map(([a, b]) => [PAL[a], PAL[b]])));
-export const SKINS = Object.freeze({
-  cruachan: skinOf({ paper: 'ink', paper2: 'char', ink: 'fog', contourIdx: 'ember', contour: 'rust', waterInk: 'ash', grid: 'slate', magenta: 'ember', rock: 'ash', night: 'rock' }),
-  lyon: skinOf({ paper: 'night', paper2: 'dusk', ink: 'bolt', contourIdx: 'paleblue', contour: 'dusk', waterInk: 'ice', grid: 'dusk', magenta: 'ice', rock: 'blue', night: 'ink' }),
-  cuillin: skinOf({ paper: 'ink', paper2: 'deepblue', ink: 'frost', contourIdx: 'blue', contour: 'steel', waterInk: 'blue', grid: 'steelD', magenta: 'flame', rock: 'steel', night: 'steelD' }),
-  rannoch: skinOf({ paper: 'ink', paper2: 'blood', ink: 'ember', contourIdx: 'rust', contour: 'blood', waterInk: 'flame', grid: 'blood', magenta: 'flame', rock: 'rust', night: 'deepblue' }),
-  cairngorm: skinOf({ paper: 'snow', paper2: 'fog', contourIdx: 'ash', contour: 'rock', waterInk: 'slate', grid: 'rock', magenta: 'blood', night: 'ink' }),
-  coe: skinOf({ paper: 'ink', paper2: 'blood', ink: 'paper', contourIdx: 'ember', contour: 'rust', waterInk: 'ash', grid: 'rust', magenta: 'ember', rock: 'ash', night: 'rust' }),
-  nevis: skinOf({ paper: 'ink', paper2: 'blood', ink: 'flame', contourIdx: 'ember', contour: 'rust', waterInk: 'lamp', grid: 'rust', magenta: 'snow', rock: 'rust', night: 'blood' }),
-});
+const GREYS = ['ink', 'char', 'slate', 'ash', 'rock', 'fog', 'snow'], HOT = new Set(['ember', 'magenta', 'flame', 'lamp']);
+const lum = (h) => { const n = parseInt(h.slice(1), 16); return 0.3 * (n >> 16) + 0.59 * ((n >> 8) & 255) + 0.11 * (n & 255); };
+/** every palette name -> the nearest grey, or the signal */
+export function develop() {
+  const out = {};
+  for (const k of Object.keys(PAL)) {
+    if (typeof PAL[k] !== 'string') continue;
+    out[k] = HOT.has(k) ? 'ember' : GREYS.reduce((a, g) => (Math.abs(lum(PAL[g]) - lum(PAL[k])) < Math.abs(lum(PAL[a]) - lum(PAL[k])) ? g : a), 'ink');
+  }
+  return out;
+}
+const skinOf = (o) => Object.freeze(Object.fromEntries(Object.entries({ ...develop(), ...o }).map(([a, b]) => [PAL[a], PAL[b]])));
+const dark = skinOf({ paper: 'ink', paper2: 'char', ink: 'fog', contourIdx: 'ash', contour: 'slate', waterInk: 'rock', water: 'slate', waterDeep: 'char', grid: 'char', rock: 'ash', night: 'ink', wood: 'ash', woodDark: 'slate', bog: 'slate' });
+const white = skinOf({ paper: 'snow', paper2: 'fog', ink: 'ink', contourIdx: 'slate', contour: 'ash', waterInk: 'slate', grid: 'rock', rock: 'ash', night: 'ink' });
+const plain = skinOf({});                                                   // already light on dark: only the colour goes
+/** the furniture of a glen, in that glen's own light */
+const lit = (id) => Object.freeze(Object.fromEntries(Object.entries(dark).map(([a, b]) => { const i = GREYS.findIndex((g) => PAL[g] === b); return [a, i < 0 ? b : LIGHTS[id][i]]; })));
+export const SKINS = Object.freeze({ dark, white, plain, ...Object.fromEntries(Object.keys(LIGHTS).map((id) => [id, lit(id)])) });
 let now = null, name = '';
-export const wear = (id) => { now = (id && SKINS[id]) || null; name = now ? '@' + id : ''; };
+/** the skin for a glen (Cairngorm is a white sheet), or null for the stock colours */
+export const wear = (id) => { const k = id === 'cairngorm' ? 'white' : id === 'record' ? 'plain' : SKINS[id] ? id : id ? 'dark' : ''; now = SKINS[k] || null; name = k ? '@' + k : ''; };
 /** tag for anything cached in the skin's colours */
 export const worn = () => name;
 export const inkOf = (c) => (now && now[c]) || c;

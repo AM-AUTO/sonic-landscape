@@ -5,7 +5,8 @@
 import { ruleOf } from './glens.js';
 import { LEVELS } from '../world/levels/index.js';
 import { albumPos } from './album.js';
-import { PAL } from './palette.js';
+import { PAL, PAL_U32 as U } from './palette.js';
+import { terrainOf, hAt } from './titleart.js';
 import { drawText, measureText, wrapText } from './font.js';
 import { rect, frame, hline, vline, pline, panel, px, ditherRect, clamp, ruler, pcircle } from './draw.js';
 import { typeLabel, typeShort, glyphFor } from './glyphs.js';
@@ -80,7 +81,6 @@ function title(env) {
 
 // ================================================================== select
 /** Tracklist thumbnail: the track's own night skyline (a ridge panel, cached in panels.js). */
-function thumbSpec(index, locked) { return { kind: 'ridge', levelIndex: index, locked: !!locked }; }
 
 function isUnlocked(ui, levels, i) {
   const l = levels[i];
@@ -97,13 +97,30 @@ function isCompleted(ui, levels, i) {
   return Array.isArray(c) && (c.includes(l.id) || c.includes(i));
 }
 
+/** the glen from above, with the signal line climbing through its real heights from the lowest ground to the summit */
+let sliceCv = null, sliceImg = null;
+function slice(ctx, i, x0, y0, w, h, t, open) {
+  if (!sliceCv || sliceCv.width !== w || sliceCv.height !== h) { sliceCv = document.createElement('canvas'); sliceCv.width = w; sliceCv.height = h; sliceImg = null; }
+  const c2 = sliceCv.getContext('2d'); if (!sliceImg) sliceImg = c2.createImageData(w, h);
+  const T = terrainOf(i), k = T.size / Math.max(w, h), d = new Uint32Array(sliceImg.data.buffer), at = open ? ((t / 9) % 1) * 1.04 : 0.45, row = new Float32Array(w + 1), prev = new Float32Array(w + 1);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x <= w; x++) row[x] = hAt(T, x * k, y * k);
+    for (let x = 0; x < w; x++) {
+      const v = row[x], u = y ? prev[x] : v, edge = (v > at) !== (row[x + 1] > at) || (v > at) !== (u > at), step = Math.floor(v * 9) !== Math.floor(row[x + 1] * 9) || Math.floor(v * 9) !== Math.floor(u * 9);
+      d[y * w + x] = edge ? (open ? U.ember : U.slate) : step ? (v > at ? U.ash : U.char) : v > at && ((x + y) & 1) === 0 ? U.char : U.ink;
+    }
+    prev.set(row);
+  }
+  c2.putImageData(sliceImg, 0, 0); ctx.drawImage(sliceCv, x0, y0);
+}
+
 function select(env) {
   const { ctx, ui, t, SW, SH } = env;
   const levels = levelList(ui);
   const sel = clamp(ui.selected | 0, 0, levels.length - 1);
-  const accName = levels[sel] ? levels[sel].accent : 'magenta';
+  const accName = 'magenta';
   const accent = PAL[accName], onAcc = onFill(accent);
-  rect(ctx, 0, 0, SW, SH, PAL.ink);
+  rect(ctx, 0, 0, SW, SH, PAL.paper);
   // parchment header: a scroll bar with the accent line under it
   rect(ctx, 0, 0, SW, 16, PAL.paper2);
   hline(ctx, 0, 16, SW, accent);
@@ -154,11 +171,11 @@ function select(env) {
   const rx = LAYOUT.select.panelX, rw = SW - rx - 8;
   const lv = levels[sel];
   const unlocked = isUnlocked(ui, levels, sel);
-  rect(ctx, rx, 19, rw, SH - 19 - 15, PAL.ink);
+  rect(ctx, rx, 19, rw, SH - 19 - 15, PAL.paper);
   frame(ctx, rx, 19, rw, SH - 19 - 15, accent);
   frame(ctx, rx + 2, 21, rw - 4, SH - 19 - 15 - 4, PAL.night);
   const tx = rx + Math.round((rw - THUMB.w) / 2), ty = 28;
-  drawPanel(ctx, thumbSpec(sel, !unlocked), tx, ty, THUMB.w, THUMB.h, t);
+  slice(ctx, sel, tx, ty, THUMB.w, THUMB.h, t, unlocked);
   // a finished side shows its sheet with the groove cut into it
   const routes = ui.progress && ui.progress.routes, def = LEVELS.find((l) => l.id === lv.id);
   if (unlocked && routes && routes[lv.id] && def && env.R.records) {
@@ -514,20 +531,9 @@ function notes(env) {
 
 // ================================================================= complete
 function motifStave(ctx, cx, y, t, acc = PAL.magenta) {
-  // five lines + the contour motif [0,2,4,1,3] as notes
-  const w = 70;
-  const x = cx - w / 2;
-  for (let i = 0; i < 5; i++) hline(ctx, x, y + i * 3, w, PAL.ink);
-  const motif = [0, 2, 4, 1, 3];
-  motif.forEach((deg, i) => {
-    const nx = x + 8 + i * 13, ny = y + 12 - deg * 1.5;
-    const on = Math.floor(t * 4) % 5 === i;
-    const col = on ? acc : PAL.ink;
-    ctx.fillStyle = col;
-    ctx.fillRect(Math.round(nx) - 2, Math.round(ny) - 1, 5, 3);
-    ctx.fillRect(Math.round(nx) - 1, Math.round(ny) - 2, 3, 5);
-    ctx.fillRect(Math.round(nx) + 2, Math.round(ny) - 9, 1, 9);
-  });
+  // the contour motif [0,2,4,1,3] as five marks on the strip, the sounding one in the signal colour
+  const w = 70, x = cx - w / 2;
+  [0, 2, 4, 1, 3].forEach((deg, i) => { const on = Math.floor(t * 4) % 5 === i; ctx.fillStyle = on ? acc : PAL.ink; ctx.fillRect(Math.round(x + 4 + i * 14), Math.round(y + 12 - 3 - deg * 2.5), on ? 6 : 3, 3 + deg * 2.5); });
 }
 
 function complete(env) {
@@ -535,42 +541,25 @@ function complete(env) {
   const lv = (state && state.world && state.world.level) || (state && state.level) || {};
   const idx = albumPos(lv);
   const ease = clamp(since / 0.5, 0, 1);
-  const acc = accentOfLevel(lv), onAcc = onFill(acc);
-  // the banner is set at 2x when it fits on one line, otherwise it wraps (still 2x) and the card grows
-  const w = LAYOUT.complete.w;
-  const bannerLines = wrapText(COMPLETE.banner, (w - 24) / 2, { spacing: 2 }).slice(0, 3);
-  const extra = (bannerLines.length - 1) * 17;
-  const h = 146 + extra;
-  const x = Math.round((SW - w) / 2);
-  const y = Math.round((SH - h) / 2 - 8 + (1 - ease) * -40);
-  panel(ctx, x, y, w, h, { fill: PAL.paper, shadow: null, inner: acc });
-  rect(ctx, x + 4, y + 4, w - 8, 30 + extra, acc);
-  bannerLines.forEach((l, i) => {
-    drawText(ctx, l, SW / 2 + 2, y + 10 + 2 + i * 17, onAcc === PAL.snow ? PAL.ink : PAL.snow, { scale: 2, spacing: 2, align: 'center' });
-    drawText(ctx, l, SW / 2, y + 10 + i * 17, onAcc, { scale: 2, spacing: 2, align: 'center' });
-  });
-  const gate = state && state.world && state.world.gate;
-  drawText(ctx, gate ? gate.name : 'Bealach', SW / 2, y + 40 + extra, PAL.contourIdx, { italic: true, align: 'center' });
-  ctx.drawImage(gateSprite(true), Math.round(SW / 2 - 5), y + 52 + extra);
-  const num = ROMAN[idx] || String(idx + 1);
-  drawText(ctx, fmt(COMPLETE.line, { numeral: num }), SW / 2, y + 68 + extra, PAL.ink, { align: 'center', spacing: 1 });
-  drawText(ctx, String(lv.subtitle || lv.name || '').toUpperCase(), SW / 2, y + 79 + extra, PAL.contourIdx, { font: 'small', align: 'center', spacing: 1 });
-  motifStave(ctx, SW / 2 - 52, y + 92 + extra, t, acc);
+  const acc = PAL.ember;
+  // the glen stays in view: the words stand over it, and the facts are a band along the foot
+  const bannerLines = wrapText(COMPLETE.banner, (LAYOUT.complete.w - 24) / 2, { spacing: 2 }).slice(0, 3), foot = SH - Math.round(62 * ease), num = ROMAN[idx] || String(idx + 1);
+  bannerLines.forEach((l, i) => { const x = 14 - Math.round((1 - ease) * (60 + i * 50)), y = 40 + i * 20; for (const [a, b] of [[-1, 0], [1, 0], [0, -1], [0, 1], [2, 2]]) drawText(ctx, l, x + a, y + b, PAL.paper, { scale: 2, spacing: 2 }); drawText(ctx, l, x, y, acc, { scale: 2, spacing: 2 }); });
+  rect(ctx, 0, foot, SW, SH - foot, PAL.paper); hline(ctx, 0, foot, SW, PAL.ink); rect(ctx, 0, foot, Math.round(SW * ease), 2, acc);
+  const gate = state && state.world && state.world.gate, mid = 150, right = SW - 12;
+  drawText(ctx, fmt(COMPLETE.line, { numeral: num }), 12, foot + 10, PAL.ink, { spacing: 1 });
+  drawText(ctx, String(lv.subtitle || lv.name || '').toUpperCase(), 12, foot + 22, PAL.contourIdx, { font: 'small', spacing: 1 });
+  drawText(ctx, gate ? gate.name : 'Bealach', 12, foot + 32, PAL.contourIdx, { italic: true });
+  motifStave(ctx, mid + 28, foot + 13, t, acc);
   const nf = ui.fragmentCount != null ? ui.fragmentCount : ((state && state.fragments) || []).length;
-  drawText(ctx, fmt(COMPLETE.motifCounter, { n: Math.max(nf, idx + 1) }), SW / 2 + 6, y + 91 + extra, PAL.ink, { font: 'small', spacing: 1 });
-  drawText(ctx, COMPLETE.motifDone, SW / 2 + 6, y + 99 + extra, PAL.contourIdx, { font: 'small', spacing: 1 });
-  // next track
+  drawText(ctx, fmt(COMPLETE.motifCounter, { n: Math.max(nf, idx + 1) }) + ' ' + COMPLETE.motifDone, mid, foot + 33, PAL.contourIdx, { font: 'small', spacing: 1 });
   const next = ui.next || (ui.levels && ui.levels[idx + 1]);
-  hline(ctx, x + 8, y + h - 33, w - 16, PAL.grid);
   if (next) {
-    drawText(ctx, COMPLETE.nextHeading, x + 10, y + h - 27, PAL.contourIdx, { font: 'small', spacing: 1 });
-    drawText(ctx, String(next.name).toUpperCase(), x + 10, y + h - 20, PAL.ink, { spacing: 1 });
-    drawText(ctx, String(next.subtitle || '').toUpperCase(), x + w - 10, y + h - 19, PAL.contourIdx, { font: 'small', align: 'right', spacing: 1 });
-  } else {
-    const last = wrapText(COMPLETE.lastTrack, w - 20, { spacing: 1 }).slice(0, 2);
-    last.forEach((l, i) => drawText(ctx, l, SW / 2, y + h - 27 + i * 9 + (last.length > 1 ? 0 : 5), PAL.ink, { align: 'center', spacing: 1 }));
-  }
-  if (blink(t, 1.3, 0.65)) drawText(ctx, COMPLETE.prompt, SW / 2, y + h - 9, PAL.ink, { font: 'small', align: 'center', spacing: 2 });
+    drawText(ctx, COMPLETE.nextHeading, right, foot + 9, PAL.contourIdx, { font: 'small', align: 'right', spacing: 1 });
+    drawText(ctx, String(next.name).toUpperCase(), right, foot + 17, PAL.ink, { align: 'right', spacing: 1 });
+    drawText(ctx, String(next.subtitle || '').toUpperCase(), right, foot + 29, PAL.contourIdx, { font: 'small', align: 'right', spacing: 1 });
+  } else wrapText(COMPLETE.lastTrack, 118, { spacing: 1 }).slice(0, 3).forEach((l, i) => drawText(ctx, l, right, foot + 9 + i * 10, PAL.ink, { align: 'right', spacing: 1 }));
+  if (blink(t, 1.3, 0.65)) drawText(ctx, COMPLETE.prompt, SW / 2, foot + 50, PAL.ink, { font: 'small', align: 'center', spacing: 2 });
 }
 
 export const Screens = { title, select, pause, map: mapScreen, notes, complete };
