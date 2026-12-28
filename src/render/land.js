@@ -177,7 +177,7 @@ export function createLand() {
     const count = { rannoch: 4, cairngorm: 1 }[id]; if (!count) return;
     while (watch.length < count) watch.push({ x: -999, y: 0, k: watch.length, tall: 15 + hash(watch.length, 5) * 13, t0: 0, away: 0 });
     for (const o of watch) {
-      const d = Math.hypot(o.x - s.x, o.y - s.y), seen = R.project(o.x, o.y, 0, p0), inView = seen && seen.x > -30 && seen.x < SW + 30, l = o.k === 0 && s.lamp && Math.hypot(s.lamp.x, s.lamp.y) > 0.05 ? s.lamp : null;
+      const d = Math.hypot(o.x - s.x, o.y - s.y), seen = R.project(o.x, o.y, 0, p0), inView = seen && seen.z > cam.V.z0 + 16 && seen.x > -30 && seen.x < SW + 30, l = o.k === 0 && s.lamp && Math.hypot(s.lamp.x, s.lamp.y) > 0.05 ? s.lamp : null;
       o.away = inView ? 0 : o.away + s.dt;
       if (!s.still && (o.x < -900 || d > 150 || (!inView && o.away > (o.k ? 5 : 1.5)))) {
         const a = l ? Math.atan2(l.x, -l.y) : yaw + (o.x < -900 ? (o.k - count / 2 + 0.7) * 0.5 : (0.5 + hash(o.k, s.clock | 0) * 0.7) * (hash(o.k, s.clock | 0) < 0.5 ? -1 : 1)), r = 58 + hash(o.k, (s.clock | 0) + 3) * 30;

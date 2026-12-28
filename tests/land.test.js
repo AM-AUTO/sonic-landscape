@@ -40,3 +40,8 @@ test('nothing standing in front of the stone hides it', () => {
   const w = world('coe', { structures: [{ poiId: 'a', x: 80, y: 104, r: 6, parts: [{ id: 0, kind: 'wall', x: 70, y: 104, x2: 90, y2: 104, r: 0.3, z: 1.8, solid: true }] }] });
   const mark = 0xff123456, fb = shot('coe', { stone(f, e) { for (let y = -8; y <= 8; y++) for (let x = -8; x <= 8; x++) f[(Math.round(e.y) - 8 + y) * SW + Math.round(e.x) + x] = mark; } }, w).fb; let n = 0; for (const c of fb) if (c === mark) n++; assert.ok(n > 289 * 0.8, String(n));
 });
+test('the hinds of the moor only ever stand beyond the stone, so none looms over the view', () => {
+  const l = createLand(), fb = new Uint32Array(SW * SH), flat = { ...world('rannoch'), height: new Float32Array(N * N).fill(100) }; l.reset(flat, 0); let most = 0;
+  for (let i = 0; i < 900; i++) { const a = i / 90; l.paint(fb, S({ x: 80 + Math.sin(a) * 30, y: 80 - Math.cos(a) * 30, vx: Math.cos(a) * 9, vy: Math.sin(a) * 9, clock: i / 30, dt: 1 / 30 })); if (i % 15) continue; let n = 0; for (let y = 24; y < 70; y++) for (let x = 0; x < SW; x++) if (fb[y * SW + x] === fb[215 * SW] && x > 0 && fb[y * SW + x] === 0xff0a1312) n++; most = Math.max(most, n); }
+  assert.ok(most > 20 && most < 1800, String(most));
+});
