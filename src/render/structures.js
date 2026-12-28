@@ -55,8 +55,58 @@ export function createStructures() {
       if (c) fb[y * SW + x] = c;
     }
   }
+  /**
+   * Anything that stands up is cut in the glen's own hand; the footprint is the same everywhere, so it plays the same.
+   * MARK[glen](v 0 foot..1 top, x, z, w, c, h) -> colour, or 0 for nothing there. lean and width are set in SHAPE.
+   */
+  let glen = '', now = 0;
+  const SHAPE = {                                                                       // [half width at v, sideways lean at v]
+    corryvreckan: (v, w, h) => [w * (1 - v * 0.55), v * v * 7],                         // blades, all blown the one way
+    cruachan: (v, w) => [w, 0],                                                         // rams in a row
+    lyon: (v, w, h) => [w * (v < 0.3 ? 0.7 + v : 1 - (v - 0.3) * 1.35), (h & 1 ? 1 : -1) * v * 4],
+    cuillin: (v, w, h) => [w * (1 - v) * (0.75 + ((h >>> ((v * 6) | 0)) & 1) * 0.6) + 0.5, ((h >>> 5) & 3) * v * 2 - 3 * v],
+    rannoch: (v, w) => [w * (0.8 - 0.25 * v), 0],
+    cairngorm: (v, w) => [w * (1 - 0.2 * v), 0],
+    coe: (v, w, h) => [w * (1 - 0.25 * v), Math.sin(v * 2 + (h & 3)) * 2],
+    nevis: (v, w) => [w * (1.1 - 0.5 * v), 0],
+  };
+  const MARK = {
+    corryvreckan: (v, x, z, w, c) => (x > w - 2 ? c.light : (z + x) % 5 === 0 ? c.dark : U.ink),
+    cruachan: (v, x, z, w, c) => (z % 6 < 2 ? U.ink : v > 0.82 ? c.top : x < 0 ? c.light : c.dark),
+    lyon: (v, x, z, w, c) => (x < (z % 11) - 5 ? c.top : c.mid),
+    cuillin: (v, x, z, w, c) => (x < -w + 1.6 ? c.light : U.ink),
+    rannoch: (v, x, z, w, c) => (Math.abs(x) < 1 && v > 0.3 && v < 0.85 ? (c.top === U.snow ? U.flame : U.blood) : U.ink),
+    cairngorm: (v, x, z, w, c) => (c.top === U.snow ? U.ink : (z & 7) === 7 ? U.fog : U.snow),
+    coe: (v, x, z, w, c, h) => ((h >>> ((x + 16) & 15)) & 1 && v < 0.95 ? (c.top === U.snow ? U.ember : U.blood) : x < 0 ? c.mid : c.dark),
+    nevis: (v, x, z, w, c) => (((x + z) & 3) === 0 && ((x - z) & 3) === 0 && v > 0.2 ? c.light : U.ink),
+  };
+  function standing(cx, cy, rx, ry, h, c) {
+    const seed = Math.imul((cx + camAt[0]) * 73 + (cy + camAt[1]) * 151 + 7, 2654435761) >>> 0, tall = glen === 'cruachan' ? h - 3 + Math.round(3 * Math.sin(now * 3 + (seed & 7))) : h + (seed >>> 20) % 5;
+    for (let i = 2; i < 9; i++) for (let x = -rx; x <= rx; x++) if ((x + i) & 1) px(cx + x + i, cy + (i >> 1), U.ink);      // a hard slanted shadow
+    disc(cx, cy, rx + 1, ry + 1, U.ink);
+    for (let z = 0; z <= tall; z++) {
+      const v = z / tall, [w, lean] = SHAPE[glen](v, rx, seed), a = Math.round(cx + lean - w), b = Math.round(cx + lean + w);
+      for (let X = a; X <= b; X++) px(X, cy - z, X === a || X === b || z === tall ? (glen === 'nevis' || glen === 'rannoch' ? (c.top === U.snow ? U.flame : U.rust) : U.ink) : MARK[glen](v, X - cx - lean, z, w, c, seed));
+    }
+    if (glen === 'coe') for (let x = -rx + 1; x < rx; x++) if ((seed >>> ((x + 16) & 15)) & 1) for (let d = 1, n = 3 + ((seed >>> (x + 9 & 15)) & 7); d <= n; d++) px(cx + x, cy + ry + d, U.blood);
+  }
+  const camAt = [0, 0];
+
+  /** the bothy's lid: no slates, a plate in the glen's own hand */
+  const LID = {
+    corryvreckan: (u, v) => ((Math.hypot(u, v) + 64) % 5 < 1.4 ? U.steel : U.ink),
+    cruachan: (u, v) => (((u + 128) | 0) % 6 < 2 ? U.ember : U.ink),
+    lyon: (u, v) => (u * 0.6 + v > 0 ? U.dusk : u > v * 2 ? U.ice : U.night),
+    cuillin: (u, v) => (Math.abs(v) < 1 ? U.flame : U.ink),
+    rannoch: (u, v) => (Math.hypot(u, v * 1.6) < 4 ? U.ember : U.ink),
+    cairngorm: (u, v) => (v < 0 ? U.snow : ((u - v + 128) | 0) % 3 === 0 ? U.ink : U.fog),
+    coe: (u, v) => (((u + 128) | 0) % 5 === 0 ? U.blood : U.ink),
+    nevis: (u, v) => (((u + 128) | 0) % 5 < 2 && ((v + 128) | 0) % 5 < 2 ? U.rust : U.ink),
+  };
+
   /** a standing lump: footprint ellipse rx x ry raised h px; lit from the north-west, inked round */
   function pillar(cx, cy, rx, ry, h, c, taper = 0) {
+    if (h >= 10 && MARK[glen]) return standing(cx, cy, rx, ry, h, c);
     disc(cx + 3, cy + 2, rx + 2, ry + 1, U.ink, 0.5);                                  // cast shadow to the south-east
     for (let z = 0; z <= h; z++) {
       const k = 1 - taper * (z / (h || 1)), w = Math.max(1, Math.round(rx * k));
@@ -272,7 +322,15 @@ export function createStructures() {
           for (let k = -16; k <= 16; k++) { const q = a + k * 0.0125; for (let d = -4; d <= 0; d++) px(Math.round(cx + Math.cos(q) * (rr + d)), Math.round(cy + Math.sin(q) * (rr + d)), d === -4 ? U.ink : d > -2 ? U.snow : U[acc]); }
         }
         break;
-      case 'islet': disc(x0 + 2, y0 + 2, r + 2, r * 0.66 + 1, U.ink, 0.5); disc(x0, y0, r + 1, r * 0.66 + 1, U.ink); disc(x0, y0 - 1, r, r * 0.62, lit ? U[acc] : night > 0.45 ? U.woodDark : U.wood); disc(x0 - 1, y0 - 2, r * 0.45, r * 0.25, lit ? U.snow : U.fog); if (lit) { ring(x0, y0, r + 4, (r + 4) * 0.66, U.snow); ring(x0, y0, r + 7, (r + 7) * 0.66, U[acc], null, 2); } break;
+      case 'islet': {                                                                    // a broken plate lying in the water, not a stepping stone
+        const seed = Math.imul((x0 + camX) * 31 + (y0 + camY) * 17, 2654435761) >>> 0, cut = 0.25 + (seed & 3) * 0.12, rr = r + 2, ink = lit ? U[acc] : night > 0.45 ? U.char : U.slate;
+        for (let y = -rr; y <= rr; y++) for (let x = -rr; x <= rr; x++) {
+          const yy = y * 1.4, e = Math.max(Math.abs(x) + Math.abs(yy) * 0.5, Math.abs(yy) * 0.95 + (seed & 4 ? x : -x) * cut) / rr;
+          if (e < 1) px(x0 + x, y0 + y, e > 0.78 ? U.ink : (x + (seed & 8 ? y : -y) * 2) % 7 === 0 ? (lit ? U.snow : U.ash) : ink);
+        }
+        if (lit) ring(x0, y0, r + 7, (r + 7) * 0.66, U[acc], null, 2);
+        break;
+      }
       case 'step':
         if (S.type === 'waterfall' && seg) { ledge(x0, y0 - jump, x1, y1 - jump, o.ux, o.uy, lit, acc, clock); break; }
         if (S.type === 'summit') {                                       // a gate across the chute: a broad chevron
@@ -307,11 +365,8 @@ export function createStructures() {
       const hu = o.hw + 3, hv = o.hh + 3;
       turned(cx, cy - 11, ux, uy, hu, hv, (u, v) => {
         if (Math.abs(u) > hu - 1 || Math.abs(v) > hv - 1) return U.ink;
-        if (Math.abs(v) < 1) return U.fog;
-        const lit = (v < 0) === (ux > 0);
-        return Math.round(v + 64) % 4 === 0 || Math.round(u + 128 + Math.floor(v / 4) * 3) % 7 === 0 ? U.night : lit ? U.steel : U.slate;
+        return (LID[glen] || LID.cuillin)(u, v);
       });
-      for (const k of [-0.7, 0.7]) { const x = Math.round(cx + ux * hu * k), y = Math.round(cy - 11 + uy * hu * k); for (let j = 0; j < 9; j++) for (let i = -3; i <= 3; i++) px(x + i, y - j, Math.abs(i) === 3 || j === 8 ? U.ink : i < 0 ? U.rock : U.ash); }
       if (done || night > 0.45) { const x = Math.round(cx - uy * hv), y = Math.round(cy - 11 + ux * hv); for (let i = -3; i <= 2; i++) for (let j = 0; j < 6; j++) px(x + i, y - j + 4, U.lamp); }
     }
     if (form === 'wire') {
@@ -532,7 +587,7 @@ export function createStructures() {
    * layer: 'ground' | 'back' | 'front'. o: {fb, world, camX, camY, sstate, sx, sy (stone, screen px), clock, night, lut}
    */
   function paint(layer, o) {
-    fb = o.fb;
+    fb = o.fb; glen = (o.world && o.world.level && o.world.level.id) || ''; now = o.still ? 0 : o.clock; camAt[0] = o.camX; camAt[1] = o.camY;
     const list = o.world && o.world.structures;
     if (!list || !list.length) return;
     for (const S of list) {

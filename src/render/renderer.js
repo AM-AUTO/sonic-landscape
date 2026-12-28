@@ -578,6 +578,11 @@ export function createRenderer(canvas) {
     o.halo = night > 0.45 ? U.paleblue : U.snow;
     rasterBoulder(tile, o);
     const sx = Math.round(p.x * CELL_PX) - camX, sy = Math.round(p.y * CELL_PX) - camY - stoneLift(p) + Math.round(squash * 5);
+    const q = Math.ceil(o.r) + 4, q0 = (o.r + 1.6) ** 2, q1 = (o.r + 3) ** 2;            // always the same hard edge: ink, then light
+    for (let y = -q; y <= q; y++) for (let x = -q; x <= q; x++) {
+      const e = x * x + y * y, X = sx + x, Y = sy + y; if (e > q1 || X < 0 || Y < 0 || X >= SW || Y >= SH) continue;
+      fb[Y * SW + X] = e > q0 ? U.snow : U.ink;
+    }
     for (let y = 0, i = 0; y < TILE; y++) {                        // into the frame, so walls and roofs can cover it
       const Y = sy - TILE / 2 + y;
       for (let x = 0; x < TILE; x++, i++) { const X = sx - TILE / 2 + x; if (tile[i] >>> 24 && X >= 0 && Y >= 0 && X < SW && Y < SH) fb[Y * SW + X] = tile[i]; }
@@ -754,6 +759,7 @@ export function createRenderer(canvas) {
       if (rule === 'blank' && !print.printed(Math.round(S.x), Math.round(S.y))) continue;
       const [x, y] = nameAnchor(S, camX, camY, R.stoneScreen.x, R.stoneScreen.y);
       if (x < -40 || x > SW + 40 || y < STRIP_H + 1 || y > SH - 8) continue;
+      if (Math.abs(y + 3 - R.stoneScreen.y) < 24 && Math.abs(x - R.stoneScreen.x) < 20 + String(poi.name || poi.id).length * 2.5) continue;     // never over the stone
       drawText(ctx, String(poi.name || poi.id).toUpperCase(), x, y, st && st.done ? PAL.magenta : PAL.ink, { font: 'small', align: 'center', spacing: 1, halo: PAL.paper });
     }
   }
@@ -830,9 +836,9 @@ export function createRenderer(canvas) {
 
     if (state.player) {
       const chain = (R.world.gate && R.world.gate.chain && R.world.gate.chain.length) || 3;
-      const wakeP = wakeAge >= 0 && wakeAge < 3 ? (wakeAge < 1.1 ? 1 : (3 - wakeAge) / 1.9) : 0, hitP = blow >= 0 && blow < 0.5 ? (1 - blow / 0.5) * clamp(S.shakeA / 5, 0, 0.5) : 0;
+      const wakeP = wakeAge >= 0 && wakeAge < 3 ? (wakeAge < 1.1 ? 1 : (3 - wakeAge) / 1.9) : 0, hitP = blow >= 0 && blow < 0.5 ? (1 - blow / 0.5) * clamp(S.shakeA / 9, 0, 0.28) : 0;
       Object.assign(plateO, { camX, camY, clock: R.clock, beat, lut: o.lut, lutB: o.lutB || o.lut, sweep: o.sweep, sx: ppx, sy: ppy, vx: state.player.vx || 0, vy: state.player.vy || 0,
-        grip: rule === 'blank' ? clamp((state.survey || 0) * 2, 0, 1) : state.gateOpen ? 1 : clamp(awakeOf(state).length / (chain + 1), 0, 1), power: dim ? 0 : calmed ? wakeP * 0.35 : Math.max(wakeP, hitP), still: !!dim || calmed });
+        grip: rule === 'blank' ? clamp((state.survey || 0) * 2, 0, 1) : state.gateOpen ? 1 : clamp(awakeOf(state).length / (chain + 1), 0, 1), power: dim ? 0 : calmed ? wakeP * 0.35 : Math.max(wakeP, hitP), swell: dim ? 0 : calmed ? 0 : wakeP, still: !!dim || calmed });
       plates.paint(fb, plateO);
     }
     if (rule === 'lies' && state.lie) drift(fb, camX, camY, R.clock, state.lie, R.baked, lut);
@@ -864,7 +870,7 @@ export function createRenderer(canvas) {
       if (rule !== 'blank') paintFaces(fb, R.world, R.sheet, lut, camX, camY, ppx, ppy);
     }
     sopts.fb = fb; sopts.world = R.world; sopts.camX = camX; sopts.camY = camY; sopts.sstate = state.structures; sopts.clock = R.clock; sopts.night = night; sopts.lut = lut;
-    sopts.sx = ppx; sopts.sy = ppy;
+    sopts.sx = ppx; sopts.sy = ppy; sopts.still = !!dim || calmed;
     if (rule === 'blank' && state.player && !dim) { print.update(state, R.clock); print.paint(fb, R.baked, camX, camY, R.clock); plates.stranger(fb, plateO, print.printed); }
     sopts.shown = rule === 'blank' ? print.printed : null;
     if (!dim) R.travel.paint(fb, camX, camY, R.clock, night);        // light runs along the map's lines, so it passes under the built places
