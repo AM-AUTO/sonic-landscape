@@ -123,7 +123,8 @@ async function capture(n) {
   };
   let frame = 0;
   let extended = false;
-  const filler = [8, 15, 40, 60, 90, 120].map((s) => s * 60);
+  const at = val('--at');
+  const filler = (at ? at.split(',').map(Number) : [8, 15, 40, 60, 90, 120]).map((s) => s * 60);      // --at 9,10,11: stills at these seconds as well
   while (frame < maxFrames) {
     const next = filler.length ? filler[0] : maxFrames;
     const r = await page.evaluate((m) => window.__run(m), Math.max(1, Math.min(600, next - frame, maxFrames - frame)));
@@ -138,7 +139,7 @@ async function capture(n) {
       await page.evaluate(() => window.__frame());
     } else if (r.name) await shoot(r.name, r);
     else {
-      if (filler.length && frame >= filler[0]) { filler.shift(); if (shots.length < 8) await shoot('t' + Math.round(frame / 60) + 's', r); }
+      if (filler.length && frame >= filler[0]) { filler.shift(); if (at || shots.length < 8) await shoot('t' + Math.round(frame / 60) + 's', r); }
       if (r.done) break;
     }
   }

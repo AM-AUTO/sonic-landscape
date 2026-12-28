@@ -8,6 +8,7 @@
  * drawText(ctx, text, x, y, color, {align, scale, font, shadow, italic, spacing, halo})
  *   y is the top of the capital letters.  Returns the drawn width in px.
  */
+import { inkOf } from './skin.js';
 
 const MAIN_HEX = {
   ' ': '00 00 00 00 00 00 00 00',
@@ -234,6 +235,7 @@ const ALL_CHARS = Array.from(new Set(CHARS.concat(SMALL_CHARS)));
 const charIndex = new Map(ALL_CHARS.map((c, i) => [c, i]));
 
 function getAtlas(fontName, color) {
+  color = inkOf(color);
   const key = fontName + color;
   let a = atlasCache.get(key);
   if (a) return a;

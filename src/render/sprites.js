@@ -4,6 +4,7 @@
  * strings; characters index a colour map (see COLORS). '.' is transparent.
  */
 import { PAL } from './palette.js';
+import { inkOf, worn } from './skin.js';
 
 export const COLORS = {
   k: PAL.ink, m: PAL.magenta, n: PAL.night, s: PAL.paper2, S: PAL.paper, b: PAL.waterInk, h: PAL.water,
@@ -37,7 +38,7 @@ const cache = new Map();
 
 /** Paint an art array to a canvas (cached by key). cmap overrides/extends COLORS. */
 export function artCanvas(key, art, { flipX = false, cmap = null, mono = null } = {}) {
-  const ck = key + (flipX ? '|f' : '') + (mono ? '|' + mono : '');
+  const ck = key + (flipX ? '|f' : '') + (mono ? '|' + mono : '') + worn();
   const hit = cache.get(ck);
   if (hit) return hit;
   check(key, art);
@@ -51,7 +52,7 @@ export function artCanvas(key, art, { flipX = false, cmap = null, mono = null } 
       if (ch === '.' || ch === ' ') continue;
       const col = mono || cm[ch];
       if (!col) continue;
-      x.fillStyle = col;
+      x.fillStyle = inkOf(col);
       x.fillRect(xx, yy, 1, 1);
     }
   }
@@ -689,6 +690,7 @@ export function octantOf(bearing) { return (((Math.round(bearing / (Math.PI / 4)
 const ARROW_V = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
 /** 7x7 pixel arrow pointing in one of 8 directions, single colour. Cached. */
 export function arrowSprite(oct, color) {
+  color = inkOf(color);
   const key = 'arrow' + oct + color;
   const hit = cache.get(key);
   if (hit) return hit;

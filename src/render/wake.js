@@ -13,10 +13,17 @@ const HUE = {
 };
 const LAST = 104, FRONT = 250, DUR = 3.2;
 
+/** what a woken place leaves the lines printed in: [on dark ground, on light ground] */
+const GLEN = {
+  corryvreckan: ['paper', 'deepblue'],
+  cruachan: ['ember', 'ember'], lyon: ['ice', 'dusk'], cuillin: ['flame', 'flame'], rannoch: ['ember', 'ember'],
+  cairngorm: ['snow', 'blood'], coe: ['ember', 'ember'], nevis: ['snow', 'ink'],
+};
 export function createWakes() {
   const list = new Map();                              // poiId -> {x, y (sheet px), t0, type}
-  let primed = false;
+  let primed = false, state_ = null;
   function note(state, awake, clock) {
+    state_ = state.world;
     const pois = state.world.pois || [];
     let fresh = false;
     for (const a of awake) {
@@ -33,11 +40,11 @@ export function createWakes() {
     const lvl = baked.lvl, kind = baked.lvlKind, W = baked.W, paper = lut[ROLE.BASE], dark = night > 0.45;
     for (const w of list.values()) {
       const age = clock - w.t0, cx = w.x - camX, cy = w.y - camY;
-      const live = age < DUR && !still;
+      const live = age < DUR && !still && !GLEN[state_ && state_.level && state_.level.id];      // elsewhere the glen's own plate is the event
       const reach = live ? FRONT : LAST;
       if (cx + reach < 0 || cy + reach < 0 || cx - reach > SW || cy - reach > SH) continue;
-      const hue = HUE[w.type] || HUE.stone;
-      const ink = U[dark ? hue[0] : hue[1]], wash = U[dark ? hue[1] : hue[0]];
+      const id = state_ && state_.level && state_.level.id, own = GLEN[id], hue = own || HUE[w.type] || HUE.stone;
+      const ink = U[dark ? hue[0] : hue[1]], wash = own ? paper : U[dark ? hue[1] : hue[0]];
       const R = live ? FRONT * (1 - (1 - Math.min(1, age / 1.1)) ** 2) : 0;
       const back = live ? Math.max(0, age - 1) * 190 : 1e4;           // behind this the detail has come back
       const y0 = Math.max(0, cy - reach), y1 = Math.min(SH - 1, cy + reach);

@@ -21,7 +21,8 @@ function dimTo(rgb, cap) {
   let best = 0, bd = Infinity;
   for (let i = 0; i < PAL_NAMES.length; i++) {
     if (LUMA[i] > cap) continue;
-    const c = PAL_RGB[PAL_NAMES[i]], d = (c[0] - rgb[0]) ** 2 + (c[1] - rgb[1]) ** 2 + (c[2] - rgb[2]) ** 2;
+    const c = PAL_RGB[PAL_NAMES[i]], tint = (v) => Math.max(...v) - Math.min(...v);
+    const d = (c[0] - rgb[0]) ** 2 + (c[1] - rgb[1]) ** 2 + (c[2] - rgb[2]) ** 2 + 3 * (tint(c) - tint(rgb)) ** 2;      // a grey stays a grey
     if (d < bd) { bd = d; best = i; }
   }
   return U[PAL_NAMES[best]];

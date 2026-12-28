@@ -42,6 +42,8 @@ import { drawText } from './font.js';
 import { createStructures, nameAnchor } from './structures.js';
 import { createKeep, paintFaces } from './near.js';
 import { createWakes } from './wake.js';
+import { createPlates, cutLut } from './plates.js';
+import { dress, wear } from './skin.js';
 import { createPrint, createDrift, ruleOf } from './glens.js';
 import { rect, frame, px, resolveColor, clamp, ditherRect } from './draw.js';
 import { drawHud, STRIP_H } from './hud.js';
@@ -69,6 +71,7 @@ export function createRenderer(canvas) {
   canvas.height = SH;
   const ctx = canvas.getContext('2d');
   ctx.imageSmoothingEnabled = false;
+  dress(ctx);
   const fbImg = ctx.createImageData(SW, SH);
   const fb = new Uint32Array(fbImg.data.buffer);
 
@@ -199,7 +202,7 @@ export function createRenderer(canvas) {
   }
   function reprint(cv, world, pal) {
     const g = cv.getContext('2d'), img = g.getImageData(0, 0, cv.width, cv.height), u = new Uint32Array(img.data.buffer);
-    const pr = lookOf(world.level).print, day = pal.day;
+    const pr = lookOf(world.level).print, day = world.level && world.level.rule === 'ear' ? pal.night : pal.day;      // the moor is only ever seen by night
     const map = new Map();
     for (const [name, v] of Object.entries(U)) map.set(v, day[Object.keys(PAL).indexOf(name)]);
     map.set(U[pr.rock], day[ROLE.ROCK]); map.set(U[pr.shade], day[ROLE.SHADE]); map.set(U[pr.base], day[ROLE.BASE]);
@@ -734,7 +737,7 @@ export function createRenderer(canvas) {
   }
 
   const S0 = {};
-  const structs = createStructures(), keep = createKeep(), airKeep = createKeep(34), wakes = createWakes(), print = createPrint(), drift = createDrift(), earLamp = {};
+  const structs = createStructures(), keep = createKeep(), airKeep = createKeep(34), wakes = createWakes(), print = createPrint(), drift = createDrift(), plates = createPlates(), plateO = {}, cuts = new Map(), earLamp = {};
   const sopts = {};
   let builtFor = null;
   const structured = (id) => { const l = R.world.structures; if (l) for (let i = 0; i < l.length; i++) if (l[i].poiId === id) return true; return false; };
@@ -764,10 +767,10 @@ export function createRenderer(canvas) {
     if (ev.broke || (ev.power || 0) > 0.6) { R.stone.shakeT = R.clock; R.stone.shakeA = ev.broke ? 2.5 : 1.5; }
   }
 
-  const survey = palettesFor('corryvreckan');
+  const survey = palettesFor('survey');
   function renderWorldLayer(state, ui, dt, dim) {
     if (state.world && state.world !== R.world) setWorld(state.world);
-    if (builtFor !== R.world) { builtFor = R.world; R.contactT = null; wakes.reset(); structs.reset(); print.reset(); }
+    if (builtFor !== R.world) { builtFor = R.world; R.contactT = null; wakes.reset(); structs.reset(); print.reset(); cuts.clear(); if (R.sheet) plates.reset(R.world, R.sheet); }
     if (!R.baked) { rect(ctx, 0, 0, SW, SH, PAL.night); return false; }
     if (!dim) checkReveal(state);
     updateCamera(state, dt);
@@ -818,10 +821,22 @@ export function createRenderer(canvas) {
     o.bareR = 0;
     fb.fill(U.night);
     if (rule === 'blank') { o.lut = o.lutB = survey.day; o.veil = o.veilB = survey.dayVeil; o.pool = null; o.bankT = 256; }
+    let lut = rule === 'blank' ? survey.day : pal[ph.phase];
+    // a wake cuts the sheet to its bare plate, holds, and lets it back: one change in, one out, never a flicker
+    const wakeAge = R.clock - S.wakeT, blow = R.clock - S.shakeT, calmed = reducedMotion();
+    const cut = !dim && !calmed && state.player && wakeAge >= 0 && wakeAge < 0.55;
+    if (cut) { if (!cuts.has(lut)) cuts.set(lut, cutLut(plates.id, lut)); lut = o.lut = o.lutB = cuts.get(lut); o.veil = o.veilB = lut; o.pool = null; }
     R.blit(fb, R.sheet, camX, camY, o);
-    const lut = rule === 'blank' ? survey.day : pal[ph.phase];
 
+    if (state.player) {
+      const chain = (R.world.gate && R.world.gate.chain && R.world.gate.chain.length) || 3;
+      const wakeP = wakeAge >= 0 && wakeAge < 3 ? (wakeAge < 1.1 ? 1 : (3 - wakeAge) / 1.9) : 0, hitP = blow >= 0 && blow < 0.5 ? (1 - blow / 0.5) * clamp(S.shakeA / 5, 0, 0.5) : 0;
+      Object.assign(plateO, { camX, camY, clock: R.clock, beat, lut: o.lut, lutB: o.lutB || o.lut, sweep: o.sweep, sx: ppx, sy: ppy, vx: state.player.vx || 0, vy: state.player.vy || 0,
+        grip: rule === 'blank' ? clamp((state.survey || 0) * 2, 0, 1) : state.gateOpen ? 1 : clamp(awakeOf(state).length / (chain + 1), 0, 1), power: dim ? 0 : calmed ? wakeP * 0.35 : Math.max(wakeP, hitP), still: !!dim || calmed });
+      plates.paint(fb, plateO);
+    }
     if (rule === 'lies' && state.lie) drift(fb, camX, camY, R.clock, state.lie, R.baked, lut);
+    if (state.player) plates.over(fb, plateO);
     // ---- what the woken places have done to the map
     if (state.player) R.lasting.paint(fb, { world: R.world, sheet: R.sheet, baked: R.baked, awake: awakeOf(state), camX, camY, clock: R.clock, night, lut, still: !!dim, lamps: lampsFor(lut, near) });
     // ---- sound made visible
@@ -850,7 +865,7 @@ export function createRenderer(canvas) {
     }
     sopts.fb = fb; sopts.world = R.world; sopts.camX = camX; sopts.camY = camY; sopts.sstate = state.structures; sopts.clock = R.clock; sopts.night = night; sopts.lut = lut;
     sopts.sx = ppx; sopts.sy = ppy;
-    if (rule === 'blank' && state.player && !dim) { print.update(state, R.clock); print.paint(fb, R.baked, camX, camY, R.clock); }
+    if (rule === 'blank' && state.player && !dim) { print.update(state, R.clock); print.paint(fb, R.baked, camX, camY, R.clock); plates.stranger(fb, plateO, print.printed); }
     sopts.shown = rule === 'blank' ? print.printed : null;
     if (!dim) R.travel.paint(fb, camX, camY, R.clock, night);        // light runs along the map's lines, so it passes under the built places
     if (!dim && state.player && rule === 'ear') {                                     // the beam leans to the nearest sleeper
@@ -863,7 +878,7 @@ export function createRenderer(canvas) {
       lamp.r = 33; lamp.t = R.clock; lamp.tables = lampsFor(lut, near).night;
       paintLamp(fb, lamp);
     }
-    structs.paint('ground', sopts);
+    plates.hold(fb); structs.paint('ground', sopts); plates.recast(fb);
     if (rule !== 'blank') paintLabels(fb, R.sheet, camX, camY, lut, ppx, ppy, 0);                // names stay whole over rings and light; the stone is drawn above them
     R.groove.paint(fb, camX, camY, night);
     if (!dim) {
@@ -872,7 +887,7 @@ export function createRenderer(canvas) {
     applyRipples(camX, camY);
     paintCollar(fb, R.sheet, camX, camY, lut, GRID_CELLS * CELL_PX);
     if (state.player) paintPois(state, camX, camY, night, beat);
-    structs.paint('back', sopts);
+    plates.hold(fb); structs.paint('back', sopts); plates.recast(fb);
     if (!dim && state.player) paintApproach(state, camX, camY);
     if (!dim) {
       if (state.player) { paintShadow(fb, ppx, ppy, state.player, light, night); paintSlope(ppx, ppy, state.player); }
@@ -883,11 +898,13 @@ export function createRenderer(canvas) {
       const ta = (R.clock - S.tearT) / S.tearDur;
       if (ta >= 0 && ta < 1) paintTear(fb, ta, R.baked.W, R.clock, scratch);
     }
-    if (state.player) { drawStone(state, camX, camY, light, night); structs.paint('front', sopts); }
+    if (state.player) { drawStone(state, camX, camY, light, night); plates.hold(fb); structs.paint('front', sopts); plates.recast(fb); }
     ctx.putImageData(fbImg, 0, 0);
     drawCollarText(camX, camY);
+    wear(plates.id);
     drawMarkLayer(state, camX, camY);
     if (state.player) drawNames(state, camX, camY, rule);
+    wear(null);
     R.cam.drawX = camX; R.cam.drawY = camY;
     return true;
   }
@@ -923,24 +940,24 @@ export function createRenderer(canvas) {
       case 'title': Screens.title(env); break;
       case 'select': Screens.select(env); break;
       case 'play':
-        if (state && renderWorldLayer(state, ui, dt, 0)) drawHud(ctx, state, ui, R);
+        if (state && renderWorldLayer(state, ui, dt, 0)) { wear(plates.id); drawHud(ctx, state, ui, R); wear(null); }
         else rect(ctx, 0, 0, SW, SH, PAL.night);
         break;
       case 'pause':
-        if (state && renderWorldLayer(state, ui, dt, 0.97)) { drawHud(ctx, state, { ...ui, message: null }, R); }
+        if (state && renderWorldLayer(state, ui, dt, 0.97)) { wear(plates.id); drawHud(ctx, state, { ...ui, message: null }, R); wear(null); }
         else rect(ctx, 0, 0, SW, SH, PAL.night);
-        Screens.pause(env);
+        wear(plates.id); Screens.pause(env); wear(null);
         break;
       case 'record':
         if (state && state.world && state.world !== R.world) setWorld(state.world);
         records.draw(ui, R.clock);
         break;
       case 'unfold': unfold.draw(ui, R.clock); break;
-      case 'map': Screens.map(env); break;
+      case 'map': wear(plates.id); Screens.map(env); wear(null); break;
       case 'notes': Screens.notes(env); break;                  // field notes: a plain dark page, one note at a time
       case 'complete':
-        if (state && renderWorldLayer(state, ui, dt, 0.8)) { drawHud(ctx, state, { ...ui, message: null }, R); } else rect(ctx, 0, 0, SW, SH, PAL.night);
-        Screens.complete(env);
+        if (state && renderWorldLayer(state, ui, dt, 0.8)) { wear(plates.id); drawHud(ctx, state, { ...ui, message: null }, R); wear(null); } else rect(ctx, 0, 0, SW, SH, PAL.night);
+        wear(plates.id); Screens.complete(env); wear(null);
         break;
       default:
         rect(ctx, 0, 0, SW, SH, PAL.night);

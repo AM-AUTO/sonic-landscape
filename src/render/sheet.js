@@ -29,15 +29,15 @@ export const SCHEMES = Object.freeze({
     dusk: s('contour contourIdx blood contourIdx blood ink steelD deepblue paper woodDark ink contourIdx ink paper ink'),
     night: s('deepblue night night char steel paleblue steelD steel paleblue night woodDark night fog blue char'),
   },
-  // II: cold industrial blue-grey with wet greens.
+  // II: the works. Concrete grey, black bars, signal-orange index lines.
   cruachan: {
-    day: s('fog rock ash ash steel deepblue steelD deepblue frost bog woodDark woodDark ink snow char'),
-    dusk: s('blue steel steelD steel deepblue ink deepblue ink frost woodDark ink steelD ink frost ink'),
-    night: s('night deepblue ink char steel blue deepblue steelD paleblue woodDark night night fog steel ink'),
+    day: s('fog rock ash ash slate ember ink ink ember ink ink rock ink snow ink'),
+    dusk: s('ash slate char slate ink flame ink ink ember ink ink slate ink fog ink'),
+    night: s('ink char slate char ash ember ink ink ember slate char ink fog ash slate'),
   },
-  // III: a rose-grey frozen glen, heather lines on old tan.
+  // III: rose ice, heather and blood lines.
   lyon: {
-    day: s('paper2 fog rock ash heather blood ice blue deepblue woodDark char rock ink snow char'),
+    day: s('bolt paleblue dusk dusk heather blood ice dusk night dusk night paleblue ink snow night'),
     dusk: s('dusk deepblue night steelD bolt paper steelD deepblue ice night ink deepblue ink bolt ink'),
     night: s('night ink ink char heather bolt steelD steel paleblue woodDark night night fog dusk char'),
   },
@@ -47,17 +47,23 @@ export const SCHEMES = Object.freeze({
     dusk: s('heather blood blood blood lamp flame dusk deepblue bolt blood ink rust ink bolt ink'),
     night: s('deepblue night ink char ember flame steelD steel paleblue night ink blood frost blue ink'),
   },
-  // V: blue lines on white.
+  // V: an etching, black on white.
   cairngorm: {
-    day: s('snow frost paleblue paleblue blue steelD blue steel deepblue woodDark slate bog ink snow slate'),
-    dusk: s('bolt paleblue blue blue heather dusk dusk deepblue frost steelD deepblue blue ink paper dusk'),
-    night: s('steelD deepblue night night blue frost deepblue night ice night ink steel snow paleblue night'),
+    day: s('snow fog ash slate ash ink ink ink snow fog char fog ink snow blood'),
+    dusk: s('fog rock ash slate slate ink ink ink snow rock char rock ink snow blood'),
+    night: s('ink char slate char slate snow char ink snow char slate char snow fog blood'),
   },
-  // VI: the dark glen. Peat-black brown with bone-pale lines, clear and dramatic.
+  // VI: the dark glen. Black, bone lines, and red.
   coe: {
-    day: s('slate char char ash fog paper steelD deepblue ice woodDark ink char paper snow ink'),
+    day: s('ink char char slate ash fog blood blood rust char ink char paper fog char'),
     dusk: s('blood ink ink char contour paper2 deepblue night paleblue ink ink char paper fog ink'),
     night: s('char ink ink night ash fog deepblue night blue ink night night fog paleblue ink'),
+  },
+  // the blank sheet's own print: an etching, black on white with one red
+  survey: {
+    day: s('snow fog ash slate ash ink ink ink snow fog char fog ink snow blood'),
+    dusk: s('snow fog ash slate ash ink ink ink snow fog char fog ink snow blood'),
+    night: s('snow fog ash slate ash ink ink ink snow fog char fog ink snow blood'),
   },
   // VII: near-black gabbro with bright contours.
   cuillin: {
@@ -67,7 +73,7 @@ export const SCHEMES = Object.freeze({
   },
   // VIII: warm spring light, gold relief and red-brown lines.
   nevis: {
-    day: s('paper flame lamp rock rust blood water waterDeep waterInk wood woodDark bog ink snow slate'),
+    day: s('flame lamp ember rust rust blood ink ink blood rust blood ember ink snow slate'),
     dusk: s('flame lamp ember contour rust blood steelD deepblue paper woodDark ink contourIdx ink paper ink'),
     night: s('blood night ink char ember flame deepblue steelD paleblue night ink night paper heather ink'),
   },
