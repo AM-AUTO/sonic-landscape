@@ -3,6 +3,7 @@
  * See docs/CONTRACTS.md section 2 and docs/CONTRACTS-V3.md for GameState / Event shapes; deviations are noted inline.
  */
 import { COVER, GRID_CELLS, DAY_SECONDS, resonanceSeconds, LEVEL_BPM, CELL_METERS, dayPhase, seasonOf, startTimeOf } from '../world/codes.js';
+import { stanesOf, POWERS, STANE_BACK } from './loose.js';
 import { createPlayer, stepPlayer, settlePlayer, popStone, fireSling, slingPath, MAX_SPEED } from './player.js';
 import { Ground } from './features.js';
 import { PoiSystem, centre, gestureOf, solidsOf, ORBIT_FLING } from './pois.js';
@@ -261,6 +262,7 @@ export class Game {
     this._held = false;
     this._stepN = 0;
     this.ground = new Ground(world, p);
+    this._shockT = -9; this._late = null;
     this._gx = Math.floor(p.x / GRID_CELLS);
     this._gy = Math.floor(p.y / GRID_CELLS);
     const tod = startTimeOf(level);
@@ -281,6 +283,8 @@ export class Game {
       form: 0,                              // chain types woken so far this level (monotonic)
       awake: [],                            // [{poiId,type,t}] every POI woken this level: the map keeps its mark
       beat: null,                           // beat phase handed in with the input, if any
+      power: null,                          // {kind, left, secs} while the stone is changed (loose.js)
+      stanes: stanesOf(world).map((s) => ({ ...s, back: 0 })),   // back = when a taken one returns (state.t)
       sling: null,                          // {hx,hy,power} while the stone is drawn back
       gateOpen: false,
       // {phase:'shut'|'opening'|'open', p 0..1, opensAt (state.t seconds), seconds, from, to, hum 0..1, early}
@@ -375,6 +379,20 @@ export class Game {
     p.vx *= k; p.vy *= k; p._sx *= k; p._sy *= k; p.speed = sp * k;
   }
 
+  /** The stones that change ours: taken by rolling through them. And the blows that carry through the ground. */
+  _powers(s, p, dt, events) {
+    if (s.power && (s.power.left -= dt) <= 0) { events.push({ type: 'power', kind: null, was: s.power.kind }); s.power = null; }
+    if (!p.sunk && p.z < 4) for (const q of s.stanes) if (s.t >= q.back && Math.abs(q.x - p.x) < 2.8 && Math.abs(q.y - p.y) < 2.8) { q.back = s.t + STANE_BACK; const secs = POWERS[q.kind].secs; s.power = { kind: q.kind, left: secs, secs }; events.push({ type: 'power', kind: q.kind, x: q.x, y: q.y }); }
+    const kind = s.power && s.power.kind; let force = 0, r = 0;
+    for (const e of events) {
+      const f = e.type === 'land' ? e.impact : e.type === 'hit' ? Math.min(1, e.vn / 14) : e.type === 'sling' ? e.power * 0.8 : 0; if (!f || f <= force) continue;
+      if (kind === 'thunner' && f > 0.12) { force = f; r = 6 + 9 * f; } else if (kind === 'airn' && e.type === 'land' && f > 0.25) { force = f; r = 3 + 4 * f; } else if (kind === 'gless' && e.type !== 'sling' && f > 0.72) { force = 1; r = 12; } else if (e.type === 'land' && f > 0.7) { force = f; r = 3.5; }
+    }
+    if (!force || s.t - this._shockT < 0.4) return; this._shockT = s.t;
+    const n = this.structures.blast(p.x, p.y, r, force, s.t, events); if (kind || n) events.push({ type: 'shock', kind: kind || null, x: p.x, y: p.y, r, power: force, n });
+    if (kind === 'gless') { events.push({ type: 'power', kind: null, was: 'gless', burst: true }); s.power = null; }
+  }
+
   /** the way a push would go from where the stone is now */
   foresee(hx, hy, power, seconds, dt) { return slingPath(this.state.player, this.world, hx, hy, power, { pass: this._pass, env: this._env, seconds, dt }); }
 
@@ -403,8 +421,10 @@ export class Game {
     if (s.sling) input = { ...input, grip: true };
     if (input.draw) this._late = null; if (input.fire) this._late = { ...input.fire, until: s.t + 1.5 };
     if (this._late && !p.airborne && !p.sunk) { const f = this._late; this._late = null; if (s.t < f.until) fireSling(p, world, f.hx, f.hy, f.power, events); }
+    this._env.power = p.power = s.power ? s.power.kind : null;
     s.timeScale = this.structures.timeScale(p);
     stepPlayer(p, world, input, dt * s.timeScale, this._pass, events, this._env);
+    this._powers(s, p, dt, events);
     // the ground's own instruments
     const pop = this.ground.update(s.t, p, events);
     if (pop) popStone(p, pop, events);

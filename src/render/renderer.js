@@ -467,8 +467,15 @@ export function createRenderer(canvas) {
     if (lift > 2) { for (let x = -7; x <= 7; x++) for (let y = -2; y <= 2; y++) if (x * x / 49 + y * y / 5 <= 1) dotTo(f, sx + x, foot + y, out); for (let y = sy; y < foot; y += 2) dotTo(f, sx, y, U.ember); }      // its place on the ground, and how far off it
     for (let y = -q; y <= q; y++) for (let x = -q; x <= q; x++) { const d = x * x + y * y; if (d <= r1 * r1) dotTo(f, sx + x, sy + y, d > r0 * r0 ? out : inn); }
     for (let y = 0, i = 0; y < TILE; y++) for (let x = 0; x < TILE; x++, i++) if (tile[i] >>> 24) dotTo(f, sx - TILE / 2 + x, sy - TILE / 2 + y, tile[i]);
+    const P = state.power; if (P) {                                 // changed: its body, and round it how long it lasts
+      const w = land.white, a = w ? U.ink : U.snow, b = w ? U.snow : U.ink, R2 = r1 + 4, tick = Math.floor(R.clock * 12);
+      for (let y = -q; y <= q; y++) for (let x = -q; x <= q; x++) { const d = x * x + y * y; if (d > r0 * r0) continue; const n = d / (r0 * r0), X = sx + x, Y = sy + y;
+        if (P.kind === 'airn') { if (n < 0.86) dotTo(f, X, Y, n < 0.12 ? a : (x + y + 40) % 6 === 0 ? U.ash : b); } else if (P.kind === 'gless') dotTo(f, X, Y, n > 0.7 || (x - y + 60 + tick) % 7 === 0 ? a : U.slate); else if (P.kind === 'howe') { if (n < 0.45) dotTo(f, X, Y, b); else dotTo(f, X, Y, n < 0.6 ? a : U.rock); } else if (hash(x + tick * 7, y - tick * 3) < 0.3) dotTo(f, X, Y, a); }
+      const left = P.left / P.secs, n = 56; for (let i = 0; i < n * left; i++) { if (left < 0.25 && tick % 4 < 2) break; const an = i / n * 6.2832 - 1.5708; for (const o of P.kind === 'thunner' ? [(hash(i, tick) - 0.5) * 5, 0] : [0, 1]) dotTo(f, Math.round(sx + Math.cos(an) * (R2 + o)), Math.round(sy + Math.sin(an) * (R2 + o)), a); }
+    }
     R.stoneScreen.x = sx; R.stoneScreen.y = sy; R.stoneScreen.r = Math.ceil(r1);
   }
+  const hash = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v); };
   const STONE = [U.ink, U.slate, U.ash, U.rock, U.fog, U.snow];
   const VIEW_LIGHT = [-0.5, -0.68, 0.54], dotTo = (f, x, y, c) => { if (x >= 0 && y >= 0 && x < SW && y < SH) f[y * SW + x] = c; };
   R.stoneScreen = { x: SW / 2, y: SH / 2, r: 8 };
@@ -533,12 +540,17 @@ export function createRenderer(canvas) {
   /** a part of a landmark struck: chips off it (it lights and stays lit from state.structures) */
   function part(ev) {
     if (!ev || !R.world || !Number.isFinite(ev.x)) return;
-    land.struck(ev.poiId + ev.part, R.clock); land.burst(ev.x, ev.y, ev.broke ? 26 : 9, ev.broke ? 1.3 : 0.8); if (ev.broke) land.ring(ev.x, ev.y, R.clock, 8, 0.6);
+    const wee = ev.structure === 'dyke'; if (wee) { land.struck(ev.poiId + ev.part, R.clock); land.burst(ev.x, ev.y, 12, 1.2); land.mark(ev.x, ev.y, 5, 255); if (ev.by !== 'dyke') { R.stone.shakeT = R.clock; R.stone.shakeA = 1.5; } return; }
+    land.struck(ev.poiId + ev.part, R.clock); if (ev.broke) land.mark(ev.x, ev.y, 7, 255); land.burst(ev.x, ev.y, ev.broke ? 26 : 9, ev.broke ? 1.3 : 0.8); if (ev.broke) land.ring(ev.x, ev.y, R.clock, 8, 0.6);
     R.contactT = R.clock;
     const col = U[ev.form === 'skerries' || ev.form === 'flume' ? 'snow' : 'fog'];
     R.parts.burst(ev.x * CELL_PX, ev.y * CELL_PX - 4, ev.broke ? 14 : 5, { colors: [col, U.ash, U.ink], spread: 18, lift: 26, dur: 0.5, big: ev.broke ? 0.6 : 0.1, dirx: 0, diry: 0 });
     if (ev.broke || (ev.power || 0) > 0.6) { R.stone.shakeT = R.clock; R.stone.shakeA = ev.broke ? 2.5 : 1.5; }
   }
+
+  /** a blow that carries through the ground, and a stone that changes or changes back */
+  function shock(ev) { land.ring(ev.x, ev.y, R.clock, ev.r * 1.25, 0.9); if (ev.kind) { land.ring(ev.x, ev.y, R.clock - 0.08, ev.r * 0.8, 0.8); land.mark(ev.x, ev.y, 3 + ev.power * 9, 255); } land.burst(ev.x, ev.y, ev.kind === 'gless' ? 70 : 24, 1 + ev.power); R.stone.shakeT = R.clock; R.stone.shakeA = 1.5 + 2.5 * ev.power; }
+  function power(ev) { const p = playerNow(); if (p && ev.kind) { land.ring(p.x, p.y, R.clock, 10, 0.6); land.burst(p.x, p.y, 18, 1); } }
 
   const survey = palettesFor('survey');
   function renderWorldLayer(state, ui, dt, dim) {
@@ -604,7 +616,7 @@ export function createRenderer(canvas) {
     Object.assign(landO, {
       x: pl.x, y: pl.y, z: pl.z || 0, vx: pl.vx || 0, vy: pl.vy || 0, clock: R.clock, beat, dt, still: !!dim, calm: calmed, structures: state.structures, awake: (id) => isAwake(state, id), lamp: lampNow,
       wind: weather && weather.wind, lie: rule === 'lies' ? state.lie : null, printed: rule === 'blank' ? print.printed : null, open: state.gateOpen ? 1 : gate.phase === 'opening' ? clamp(gate.p || 0, 0, 1) * 0.98 + 0.02 : 0,
-      grip: rule === 'blank' ? clamp((state.survey || 0) * 2, 0, 1) : clamp(awakeOf(state).length / (chain + 1), 0, 1), focus: !!pl.grip, lift: stoneLift(pl),
+      stanes: state.stanes, time: state.t, grip: rule === 'blank' ? clamp((state.survey || 0) * 2, 0, 1) : clamp(awakeOf(state).length / (chain + 1), 0, 1), focus: !!pl.grip, lift: stoneLift(pl),
       aim: dim ? null : R.ui && R.ui.aim, hidden: rule === 'blank' ? (q) => !print.printed(Math.round(q.x), Math.round(q.y)) : null, stone: (f, e) => drawStone(f, state, e),
     });
     land.paint(fb, landO);
@@ -698,7 +710,7 @@ export function createRenderer(canvas) {
     resize();
   }
 
-  const renderer = { get yaw() { return land.yaw; }, lean: (x, y) => land.lean(x, y), setWorld, prepareWorld, draw, part, flashContour, ripple, pulse, impact, gesture, hop, skim, resize, _R: R, get scale() { return R.scale; }, fx: R.fx, onLightning: (cb) => R.fx.onLightning(cb) };
+  const renderer = { get yaw() { return land.yaw; }, lean: (x, y) => land.lean(x, y), setWorld, prepareWorld, draw, part, shock, power, flashContour, ripple, pulse, impact, gesture, hop, skim, resize, _R: R, get scale() { return R.scale; }, fx: R.fx, onLightning: (cb) => R.fx.onLightning(cb) };
   R.stone = freshStone();
   return renderer;
 }

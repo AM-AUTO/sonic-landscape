@@ -1,0 +1,5 @@
+// the owls: tuned to the chord, one to a glen, and silent without their recordings
+import test from 'node:test'; import assert from 'node:assert/strict';
+import { CAST, tuneTo } from '../src/audio/owls.js'; import { LEVELS } from '../src/world/levels/index.js';
+test('every glen has its own bird, cut inside its recording', () => { assert.equal(new Set(LEVELS.map((l) => CAST[l.id].file)).size, 8); for (const c of Object.values(CAST)) { for (const [a, b] of c.cries) assert.ok(b > a && b - a < 4); const end = Math.max(...c.cries.map((q) => q[1])); assert.ok(c.steady[0] < c.steady[1] && c.steady[1] <= end); } });
+test('a cry is moved to the nearest note the chord has, and never far', () => { for (const c of Object.values(CAST)) for (const pcs of [[9], [9, 1, 4], [10, 2, 5, 9]]) { const r = tuneTo(c.hz, pcs); if (!c.hz) { assert.equal(r, 1); continue; } const m = 69 + 12 * Math.log2(c.hz * r / 440); assert.ok(pcs.some((p) => Math.abs(((m - p) % 12 + 18) % 12 - 6) < 1e-6)); assert.ok(r > 0.7 && r < 1.42); } assert.ok(Math.abs(tuneTo(470, [10], -1) / tuneTo(470, [10]) - 0.5) < 1e-9); });

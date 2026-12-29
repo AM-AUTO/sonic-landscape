@@ -2,7 +2,7 @@
  * The land, drawn. Greys and one signal colour, from the buffers of relief.js.
  *
  *   sharp where you attend   lines are whole near the stone; past that the picture streaks away from it, more with speed
- *   red is now               the line of all ground at the stone's own height, the place just struck, the figure over it
+ *   red is now               the line of all ground at the stone's own height, the place just struck
  *   marks stay               the stone scores the ground, and hard landings leave craters, for the rest of the level
  *   things stand             landmarks are the parts you strike, drawn where they are, as tall as they look
  *
@@ -10,8 +10,9 @@
  */
 import { SCREEN_W as SW, SCREEN_H as SH, COVER } from '../world/codes.js';
 import { PAL_U32 as U } from './palette.js';
-import { LIGHTS, u32 } from './lights.js';
+import { LIGHTS, DYES, ramp, u32 } from './lights.js';
 import { createRelief } from './relief.js';
+import { dykesOf } from '../game/loose.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), mix = (a, b, t) => a + (b - a) * t;
 const hash = (a, b) => { let v = Math.imul((a | 0) + 17, 374761393) ^ Math.imul((b | 0) + 41, 668265263); v = Math.imul(v ^ (v >>> 13), 1274126177); return ((v ^ (v >>> 16)) >>> 0) / 4294967296; };
@@ -23,12 +24,12 @@ const RED = U.ember, M = 4;                                                     
 /** sky: [at the horizon, overhead] in greys 0-6; air: how far haze lifts the distance; from: where it starts; view: see relief.js */
 export const GLENS = Object.freeze({
   corryvreckan: { mode: 'sonar', sky: [0, 0], air: 0, view: { up: 1.8 }, body: 0, top: 'round' },
-  cruachan: { mode: 'card', sky: [3.4, 1.4], air: 1.2, from: 110, view: { up: 2.3, camH: 21 }, body: 1, top: 'flat', tall: 1.5 },
+  cruachan: { mode: 'card', sky: [1.5, 0], air: 1, from: 130, view: { up: 2.3, camH: 21 }, body: 1, top: 'flat', tall: 1.5 },
   lyon: { mode: 'strata', sky: [4.6, 3.4], air: 3.4, from: 70, view: { up: 1.9 }, body: 0, top: 'split' },
   cuillin: { mode: 'ridge', sky: [4.2, 1.6], air: 0, view: { up: 2.9, camH: 16 }, body: 0, top: 'spike', tall: 1.4 },
   rannoch: { mode: 'void', sky: [3.7, 1.3], air: 3.4, from: 34, view: { up: 1.6, camH: 17, far: 150 }, body: 0, top: 'round', tall: 1.8 },
   cairngorm: { mode: 'white', sky: [0, 0.6], air: 0, view: { up: 1.8 }, body: 5, top: 'round', white: true },
-  coe: { mode: 'layers', sky: [4.2, 2.2], air: 3.6, from: 40, view: { up: 2.1, camH: 20 }, body: 0, top: 'lean', tall: 1.4 },
+  coe: { mode: 'layers', sky: [5.2, 3.2], air: 4.4, from: 34, view: { up: 2.1, camH: 20 }, body: 0, top: 'lean', tall: 1.4 },
   nevis: { mode: 'lamp', sky: [0.35, 0], air: 0, view: { up: 1.9, camH: 21 }, body: 0, top: 'spike' },
 });
 
@@ -45,13 +46,13 @@ const PW = SW * 2, PH = SH * 2, ANGLE = new Uint16Array(PW * PH), DIST = new Flo
 for (let y = 0; y < PH; y++) for (let x = 0; x < PW; x++) { const dx = x - SW, dy = (y - SH) * 1.25; ANGLE[y * PW + x] = (Math.atan2(dy, dx) * 130 + 408) | 0; DIST[y * PW + x] = Math.sqrt(dx * dx + dy * dy); }
 
 export function createLand() {
-  const R = createRelief(), { mx, my, mz, mh, cam } = R, n = SW * SH, back = new Uint32Array(n), pull = new Float32Array(820), p0 = {}, p1 = {}, bits = [], rings = [], watch = [];
-  let crane = 0, w = null, N = 0, id = '', g = GLENS.corryvreckan, G = NEUTRAL, scar = null, cover = null, yaw = 0, last = null, order = [], keep = null, whirl = null, hitT = new Map(), shock = -9, wakeT = -9, wakeAt = null;
+  const R = createRelief(), { mx, my, mz, mh, cam } = R, n = SW * SH, back = new Uint32Array(n), pull = new Float32Array(820), p0 = {}, p1 = {}, bits = [], rings = [];
+  let crane = 0, w = null, N = 0, id = '', g = GLENS.corryvreckan, G = NEUTRAL, D = NEUTRAL, scar = null, cover = null, yaw = 0, last = null, order = [], keep = null, whirl = null, hitT = new Map(), shock = -9, wakeT = -9, wakeAt = null;
 
   function reset(world, spawnYaw) {
-    w = world; N = w.size; cover = w.cover; id = w.level && GLENS[w.level.id] ? w.level.id : 'corryvreckan'; g = GLENS[id]; G = g.white ? LIGHT : LIGHTS[id] ? LIGHTS[id].map(u32) : NEUTRAL; scar = new Uint8Array((N * M) ** 2); last = null; bits.length = rings.length = watch.length = 0; hitT = new Map(); shock = wakeT = -9;
+    w = world; N = w.size; cover = w.cover; id = w.level && GLENS[w.level.id] ? w.level.id : 'corryvreckan'; g = GLENS[id]; G = g.white ? LIGHT : LIGHTS[id] ? LIGHTS[id].map(u32) : NEUTRAL; D = ramp(DYES[id], !!g.white).map(u32); scar = new Uint8Array((N * M) ** 2); last = null; bits.length = rings.length = 0; hitT = new Map(); shock = wakeT = -9;
     R.reset(w, g.view); const built = new Set((w.structures || []).map((q) => q.poiId));
-    order = (w.structures || []).concat((w.pois || []).filter((q) => !built.has(q.id)).map((q) => ({ poiId: q.id, plain: true, x: q.x + 0.5, y: q.y + 0.5, r: 2, parts: PLAIN[q.type] ? PLAIN[q.type](q.x + 0.5, q.y + 0.5) : [{ id: 0, kind: 'stone', x: q.x + 0.5, y: q.y + 0.5, z: 1.5, r: 0.5 }] }))).map((q) => ({ s: q })); whirl = (w.level && w.level.physics && w.level.physics.whirl) || null;
+    order = (w.structures || []).concat(dykesOf(w), (w.pois || []).filter((q) => !built.has(q.id)).map((q) => ({ poiId: q.id, plain: true, x: q.x + 0.5, y: q.y + 0.5, r: 2, parts: PLAIN[q.type] ? PLAIN[q.type](q.x + 0.5, q.y + 0.5) : [{ id: 0, kind: 'stone', x: q.x + 0.5, y: q.y + 0.5, z: 1.5, r: 0.5 }] }))).map((q) => ({ s: q })); whirl = (w.level && w.level.physics && w.level.physics.whirl) || null;
     if (spawnYaw !== undefined) yaw = spawnYaw;
   }
   /** the camera swings round behind the way the stone is going; rolling back towards it hardly turns it */
@@ -77,9 +78,9 @@ export function createLand() {
     R.cast(s.x, s.y, yaw, s.still ? 1 : 1 - Math.exp(-Math.max(s.dt, 0) * 2.2), 1 + 0.8 * crane);
     ground(fb, s, t);
     gate(fb, s);
+    stanes(fb, s);
     bodies(fb, s, t);
     streak(fb, s, speed);
-    watchers(fb, s, t);
     motes(fb, s, t);
     const e = R.project(s.x, s.y, 0, p0), age = clock - shock; if (age >= 0 && age < 0.22 && !s.still && !s.calm) shear(fb, clock, 1 - age / 0.22);
     if (e) s.stone(fb, e);                                                               // whatever tears or stands in front, never the stone
@@ -96,47 +97,62 @@ export function createLand() {
       const zr = x + 1 < SW ? mz[q + 1] : z, zd = y + 1 < SH ? mz[q + SW] : z, zu = y ? mz[q - SW] : z, solid = zr && zd && Math.abs(zr - z) < 3 + z * 0.05 && Math.abs(zd - z) < 3 + z * 0.05, hr = solid ? mh[q + 1] : h, hd = solid ? mh[q + SW] : h;
       let L = clamp(1.35 - d / reach, 0, 1); const wide = front > 0 ? clamp(1 - Math.abs(Math.hypot(X - wakeAt.x, Y - wakeAt.y) - front) / 46, 0, 1) * clamp((5 - wa) / 2, 0, 1) : 0; if (wide > L) L = wide;
       const haze = g.air * Math.pow(clamp((z - from) / (far * 0.62), 0, 1), 0.75), up = h > me;
-      let c = haze, lines = 1;
+      let c = haze, lines = 1, dye = false;
       if (off) { lines = 0.25; c = g.white ? 0 : haze; if (hash(X, Y) < 0.04) c += 1; } else switch (mode) {
         case 'sonar': {                                                                    // nothing but returns; a ping runs out over the real shape of the ground
           const r = Math.abs(d - ping), lit = r < 5 ? 1 - r / 5 : 0, tail = d < ping ? clamp(1 - (ping - d) / 70, 0, 1) : 0; lines = 0.8;
           if (wet) {
-            const wx = whirl ? X - whirl.x : X, wy = whirl ? Y - whirl.y : Y, e = Math.sqrt(wx * wx + wy * wy) + 1, arc = ((Math.atan2(wy, wx) * 40.74 + 256 + e * 1.4 + t * (6 + 160 / (e + 5))) % 256) | 0, v = hash(arc, (e * 1.6) | 0); const arm = whirl && e < 80 ? Math.abs((((Math.atan2(wy, wx) * 5 / 6.283 + Math.log(e) * 1.9 + t * 0.5) % 1) + 1) % 1 - 0.5) * 2 : 1; c = arm < 0.16 * (1 - e / 90) + 0.05 ? 6 : v < 0.03 + 0.2 * clamp(1 - e / 70, 0, 1) + tail * 0.1 ? (z < 90 ? 4 : 3) : 0; lines = 0; break;
+            const wx = whirl ? X - whirl.x : X, wy = whirl ? Y - whirl.y : Y, e = Math.sqrt(wx * wx + wy * wy) + 1, arc = ((Math.atan2(wy, wx) * 40.74 + 256 + e * 1.4 + t * (6 + 160 / (e + 5))) % 256) | 0, v = hash(arc, (e * 1.6) | 0); const arm = whirl && e < 80 ? Math.abs((((Math.atan2(wy, wx) * 5 / 6.283 + Math.log(e) * 1.9 + t * 0.5) % 1) + 1) % 1 - 0.5) * 2 : 1; c = arm < 0.16 * (1 - e / 90) + 0.05 ? 6 : v < 0.03 + 0.2 * clamp(1 - e / 70, 0, 1) + tail * 0.1 ? (z < 90 ? 4 : 3) : 0; lines = 0; dye = true; break;
           }
           const v = hash(X * 9, Y * 9), slope = Math.min(1, (Math.abs(hr - h) + Math.abs(hd - h)) * 0.12); c = v < 0.006 + (0.05 * tail + lit * 0.45) * (0.35 + slope) ? (lit > 0.3 ? 6 : 3) : 0; break;
         }
         case 'card': {                                                                     // the hill as punched card: rows of height, holes by its own binary
           const size = z < 80 ? 1 : z < 160 ? 2 : 4, row = Math.floor(h / (14 * size)), u = X * 0.55 / size, col = Math.floor(u), byte = Math.imul(row + 7, 2654435) >>> 5, on = (byte >> (((col % 8) + 8) % 8)) & 1, hole = h - row * 14 * size < 9 * size && u - col < 0.72; lines = 0.25;
           const lane = Math.abs(dx * hy - dy * hx) < 2.2 + d * 0.04 && dx * hx + dy * hy > 0;
-          c = wet ? ((y & 1) && hash(col, y >> 1) < 0.5 ? 1.6 : 0) : d < 46 && !lane && hole && on ? 1 + 3.6 * L : z < 120 ? 0 : 0.9 + haze * 0.7; if (((row % 7) + 7) % 7 === 0 && !wet && z < 120) c = 0; break;
+          // poured: lit by its slope, with the boards of the shuttering left on it and grit in it
+          const face = clamp(0.5 + ((hr - h) * 0.05 - (hd - h) * 0.035) * (z / 40), 0, 1), board = !((((h / 7) | 0) + col) % 5) ? 0.35 : 0, grit = z < 70 && z < 45 && hash(X * 7, Y * 7) < 0.05 ? -0.8 : 0;
+          if (wet) c = (y & 1) && hash(col, y >> 1) < 0.5 ? 1.6 : 0; else if (hole && on && !lane && z < 230) { dye = hash(row, col >> 3) < 0.2 || (d < 26 && hash(row, col) < 0.3); c = dye ? 2.2 + 2.2 * L : z < 110 ? 0 : 1; } else c = 1.5 + 1.7 * face + board + grit + haze * 0.5; break;
         }
-        case 'strata': { const thick = z + b * 40 < 95 ? 30 : z + b * 60 < 190 ? 60 : 120, k = Math.floor(h / thick) * (thick / 30) + (thick > 30 ? 1 : 0) * (Math.floor(h / thick) & 1); lines = 0.5; c = wet ? 0 : (k & 1 ? 1.7 : 0.15) + (hash(k, 3) < 0.3 ? 0.9 : 0) + haze * (1 - 0.1 * (k & 1)); if (wet) c = haze + ((y & 3) === 0 ? 0.6 : 0); break; }
-        case 'ridge': { lines = 1; c = 0; const gx = (X / 2.6) | 0, gy = (Y / 2.6) | 0; if (d < reach * 2.2 && !wet && hash(gx, gy) < 0.75) { const ux = (X / 2.6 - gx - 0.5), uy = (Y / 2.6 - gy - 0.5), ax = gx * 2.6 - px, ay = gy * 2.6 - py, aa = ax * ax + ay * ay + 1e-6, c2 = (ax * ax - ay * ay) / aa, s2 = 2 * ax * ay / aa, nx = c2 * hx + s2 * hy, ny = s2 * hx - c2 * hy; if (Math.abs(ux * ny - uy * nx) < 0.05 * Math.max(1, z / 40) && Math.abs(ux * nx + uy * ny) < 0.4) c = 1 + 2.4 * L; } break; }
-        case 'void': { lines = 0.8; c = haze + (wet ? 0 : hash(X * 5, Y * 5) < 0.02 + 0.06 * L ? 4 : 0); if (s.lamp && (s.lamp.x || s.lamp.y)) { const a = (dx * s.lamp.x + dy * s.lamp.y) / (d + 0.5); if (a > 0.93 && d < 60) c += 1.5 * (1 - d / 60); } break; }
-        case 'white': { lines = 1; const f = (hr - h) * 0.6 + (h - hd) * 0.2; c = wet ? ((y & 3) === 0 ? 2 : 0.3) : clamp(-f * 0.5, 0, 1.6) * (z < 90 ? 1 : 0.5); break; }
-        case 'layers': { lines = 0.4 + L; c = haze + (wet ? (hash(x >> 3, (y + t * 5) | 0) < 0.12 ? 1.5 : 0.3) : 0); break; }
+        case 'strata': { const thick = z + b * 40 < 95 ? 30 : z + b * 60 < 190 ? 60 : 120, k = Math.floor(h / thick) * (thick / 30) + (thick > 30 ? 1 : 0) * (Math.floor(h / thick) & 1); lines = 0.5; c = wet ? 0 : (k & 1 ? 1.7 : 0.15) + (hash(k, 3) < 0.3 ? 0.9 : 0) + haze * (1 - 0.1 * (k & 1)); dye = !wet && ((k % 11) + 11) % 11 === 8; if (dye) c = Math.max(c, 2) + 1.2 * L; if (wet) c = haze + ((y & 3) === 0 ? 0.6 : 0); break; }
+        case 'ridge': { lines = 1; c = 0; const gx = (X / 2.6) | 0, gy = (Y / 2.6) | 0; if (d < reach * 2.2 && !wet && hash(gx, gy) < 0.75) { const ux = (X / 2.6 - gx - 0.5), uy = (Y / 2.6 - gy - 0.5), ax = gx * 2.6 - px, ay = gy * 2.6 - py, aa = ax * ax + ay * ay + 1e-6, c2 = (ax * ax - ay * ay) / aa, s2 = 2 * ax * ay / aa, nx = c2 * hx + s2 * hy, ny = s2 * hx - c2 * hy; if (Math.abs(ux * ny - uy * nx) < 0.05 * Math.max(1, z / 40) && Math.abs(ux * nx + uy * ny) < 0.4) { c = 1.6 + 2.6 * L; dye = d < reach * 1.5; } } break; }
+        case 'void': { lines = 0.8; dye = wet; c = haze + (wet ? 1.3 + (hash((X * 2) | 0, ((Y * 3) | 0) + ((t * 1.5) | 0)) < 0.16 ? 2.4 : 0) : hash(X * 5, Y * 5) < 0.02 + 0.06 * L ? 4 : 0); if (s.lamp && (s.lamp.x || s.lamp.y)) { const a = (dx * s.lamp.x + dy * s.lamp.y) / (d + 0.5); if (a > 0.93 && d < 60) c += 1.5 * (1 - d / 60); } break; }
+        case 'white': { lines = 1; const f = (hr - h) * 0.6 + (h - hd) * 0.2; dye = true; c = wet ? ((y & 3) === 0 ? 3.4 : 1.4) : clamp(-f * 0.5, 0, 1.6) * (z < 90 ? 1.7 : 1.1); break; }
+        case 'layers': {                                                                   // every slope runs with it, down to the water
+          lines = 0.4 + L; const steep = Math.abs(hd - h) * 40 / z, vein = hash((X * 1.4) | 0, (Y * 0.12) | 0), run = ((h * 0.06 + t * 1.1 + vein * 19) % 3 + 3) % 3; dye = wet || (steep > 0.35 && z < 190 && vein < 0.11 && run < 2);
+          c = wet ? 2.6 + (hash(x >> 3, (y + t * 5) | 0) < 0.12 ? 1.6 : 0) : dye ? 3 + 1.4 * L : haze; break;
+        }
         default: {                                                                         // a lamp in snow, and beyond it nothing
           const a = (dx * hx + dy * hy) / (d + 0.6), cone = d < 5 ? 1 : clamp((a - 0.72) * 5, 0, 1), sl = clamp(0.62 + ((hr - h) * 0.05 - (hd - h) * 0.05) * (z / 40), 0.15, 1.3); lines = 0.35;
-          c = (5.6 * cone * clamp(1.15 - d / 46, 0, 1) + 1.3 * clamp(1 - d / 13, 0, 1)) * sl * (wet ? 0.35 : 1) + wide * 2 * sl; c = Math.min(c, 5.9); L = Math.max(L * 0.5, cone * clamp(1.2 - d / 46, 0, 1)); break;
+          c = (5.6 * cone * clamp(1.15 - d / 46, 0, 1) + 1.3 * clamp(1 - d / 13, 0, 1)) * sl * (wet ? 0.35 : 1) + wide * 2 * sl; c = Math.min(c, 5.9); L = Math.max(L * 0.5, cone * clamp(1.2 - d / 46, 0, 1)); if (wet) { dye = true; c = Math.max(c, hash((X * 1.5) | 0, ((Y * 2.5) | 0) + ((t * 3) | 0)) < 0.3 ? 3.6 : 1.7) * clamp(1.5 - z / 260, 0.4, 1); } break;
         }
       }
       if (s.lamp && mode !== 'void' && (s.lamp.x || s.lamp.y) && d < 90) { const a = (dx * s.lamp.x + dy * s.lamp.y) / (d + 0.5); if (a > 0.96) c = Math.max(c, 2.6 * (1 - d / 90)); }
       let v = Math.min(6, (c + b * 0.999) | 0);
-      const bare = s.printed && d > 9 && !s.printed(X | 0, Y | 0); if (bare) v = c > 1 && b > 0.9 ? 1 : 0;
+      const v0 = v, bare = s.printed && d > 9 && !s.printed(X | 0, Y | 0); if (bare) v = c > 1 && b > 0.9 ? 1 : 0;
       if (solid && !wet && !bare) {
-        const near = d < 15 && (Math.floor(h / 10) !== Math.floor(hr / 10) || Math.floor(h / 10) !== Math.floor(hd / 10)), h5 = Math.floor(h / 50), mid = h5 !== Math.floor(hr / 50) || h5 !== Math.floor(hd / 50); if (near && b < L * lines) v = mode === 'strata' || (mode === 'lamp' && v > 2) ? 0 : Math.max(v, 3); else if (mid && b < Math.max(L, clamp(1 - d / 90, 0, 0.45)) * (lines + 0.3)) v = (mode === 'strata' || mode === 'lamp') && v > 1 ? 0 : Math.max(v, L > 0.5 ? 5 : 3);
+        const near = d < 15 && (Math.floor(h / 10) !== Math.floor(hr / 10) || Math.floor(h / 10) !== Math.floor(hd / 10)), h5 = Math.floor(h / 50), mid = h5 !== Math.floor(hr / 50) || h5 !== Math.floor(hd / 50); if (near && b < L * lines) v = mode === 'strata' || mode === 'card' || (mode === 'lamp' && v > 2) ? 0 : Math.max(v, 3); else if (mid && b < Math.max(L, clamp(1 - d / 90, 0, 0.45)) * (lines + 0.3)) v = (mode === 'strata' || mode === 'lamp' || mode === 'card') && v > 1 ? 0 : Math.max(v, L > 0.5 ? 5 : 3);
         const sc = off ? 0 : scar[((Y * M) | 0) * S + ((X * M) | 0)]; if (sc) v = sc > 200 ? (g.white ? 5 : hash(X * 9, Y * 9) < 0.55 ? 0 : 4) : z < 120 ? 6 : 4;
       }
       if (y && (!zu || zu - z > 3 + z * 0.09)) { const lone = mode === 'sonar' || mode === 'ridge' || mode === 'lamp' || mode === 'card'; if (lone) v = z < 130 ? 5 : z < 210 ? 3 : 2; else if (g.white) v = z < 120 ? 6 : 3; else if (z < 60) v = Math.max(v, 4); }   // the crest
       if (solid && ((hr > me) !== up || (hd > me) !== up) && !wet && !bare && !off && b < (mode === 'void' ? clamp(1.5 - z / 60, 0, 1) : clamp(1.75 - d / 90, 0.3, 1))) { fb[q] = d < 24 + b * 22 ? RED : G[g.white ? 4 : 5]; continue; }
       if (front > 0 && Math.abs(Math.hypot(X - wakeAt.x, Y - wakeAt.y) - front) < 0.25 + z * 0.009 && solid && !off) { fb[q] = RED; continue; }
-      fb[q] = G[v];
+      fb[q] = (dye && v === v0 && !bare ? D : G)[v];
     }
     for (const r of rings) { const a = (s.clock - r.t) / r.dur; if (a < 0 || a >= 1) continue; const rr = 1 + r.r * Math.sqrt(a); for (let i = 0; i < 120; i++) { const an = i / 120 * 6.283, e = R.project(r.x + Math.cos(an) * rr, r.y + Math.sin(an) * rr, 0, p0); if (e && b2(i) > a) dot(fb, e.x, e.y, e.z, G[6]); } }
   }
   const b2 = (i) => B8[(i * 29) & 63];
   function dot(fb, x, y, z, c) { x |= 0; y |= 0; if (x < 0 || y < 0 || x >= SW || y >= SH) return; const q = y * SW + x; if (mz[q] && mz[q] < z - 2) return; fb[q] = c; }
 
+  /** the stones that change ours: each stands on a stalk, a flat sign in its own shape, black and white and never red */
+  const SIGN = { airn: (u, v) => Math.max(Math.abs(u), Math.abs(v)) <= 1, gless: (u, v) => Math.abs(u) + Math.abs(v) <= 1.25, howe: (u, v) => u * u + v * v <= 1.2, thunner: (u, v) => Math.abs(u - (v < 0 ? -0.35 - v * 0.7 : 0.45 - v * 0.7)) < 0.36 && Math.abs(v) <= 1.15 };
+  function stanes(fb, s) {
+    for (const q of s.stanes || []) {
+      if ((s.time || 0) < q.back || (s.hidden && s.hidden(q))) continue; const e = R.project(q.x, q.y, 0, p0); if (!e || e.z > cam.V.far * 0.75 || e.x < -20 || e.x > SW + 20) continue;
+      const hi = g.white ? U.ink : U.snow, lo = g.white ? U.snow : U.ink, r = clamp(1.5 * e.s, 3, 15), bob = s.still || s.calm ? 0 : Math.sin(s.clock * 2.4 + q.id) * r * 0.16, cy = e.y - r * 2.6 + bob, f = SIGN[q.kind], S = Math.ceil(r * 1.6);
+      for (let y = cy + r; y < e.y; y += 2) dot(fb, e.x, y, e.z, hi); if (!s.still) { const a = (s.clock * 0.7 + q.id * 0.3) % 1; for (let i = 0; i < 60; i++) { const an = i / 60 * 6.283, h = R.project(q.x + Math.cos(an) * a * 4, q.y + Math.sin(an) * a * 4, 0, p1); if (h && i / 60 > a * 0.6) dot(fb, h.x, h.y, h.z, hi); } }
+      for (let y = -S; y <= S; y++) for (let x = -S; x <= S; x++) { const u = x / r, v = y / r, k = 1 + 2.2 / r; if (!f(u / k, v / k)) continue; const inside = f(u, v), core = q.kind === 'airn' ? inside : q.kind === 'thunner' ? !inside : q.kind === 'howe' ? u * u + v * v < 0.42 : inside && (x + y) % 3 !== 0; dot(fb, e.x + x, cy + y, e.z, core ? lo : hi); }
+    }
+  }
   /** an upright thing between two rows of one screen column, hidden by nearer ground; it hides what is behind it */
   function column(fb, x, y0, y1, z, fill, edge, side) {
     if (x < 0 || x >= SW) return; const open = keep && z < keep.z && Math.abs(x - keep.x) < 15; const a = Math.max(0, Math.round(y0)), e = Math.min(SH - 1, Math.round(y1));
@@ -170,30 +186,6 @@ export function createLand() {
     for (let i = bits.length - 1; i >= 0; i--) { const p = bits[i], dt = Math.min(s.dt, 0.05); p.t -= dt; p.vu -= 22 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.u += p.vu * dt; if (p.t < 0 || p.u < 0) { bits.splice(i, 1); continue; } const e = R.project(p.x, p.y, p.u, p0); if (e) dot(fb, e.x, e.y, e.z, G[p.t > 0.4 ? 6 : 4]); }
   }
 
-  /**
-   * The hinds of Beinn a' Bhric: on no map, far too tall. They keep their distance, and are only ever moved when you are
-   * not looking. On the moor the first of them stands the way the call comes from.
-   */
-  function watchers(fb, s, t) {
-    const count = { rannoch: 4, cairngorm: 1 }[id]; if (!count) return;
-    while (watch.length < count) watch.push({ x: -999, y: 0, k: watch.length, tall: 15 + hash(watch.length, 5) * 13, t0: 0, away: 0 });
-    for (const o of watch) {
-      const d = Math.hypot(o.x - s.x, o.y - s.y), seen = R.project(o.x, o.y, 0, p0), inView = seen && seen.z > cam.V.z0 + 16 && seen.x > -30 && seen.x < SW + 30, l = o.k === 0 && s.lamp && Math.hypot(s.lamp.x, s.lamp.y) > 0.05 ? s.lamp : null;
-      o.away = inView ? 0 : o.away + s.dt;
-      if (!s.still && (o.x < -900 || d > 150 || (!inView && o.away > (o.k ? 5 : 1.5)))) {
-        const a = l ? Math.atan2(l.x, -l.y) : yaw + (o.x < -900 ? (o.k - count / 2 + 0.7) * 0.5 : (0.5 + hash(o.k, s.clock | 0) * 0.7) * (hash(o.k, s.clock | 0) < 0.5 ? -1 : 1)), r = 58 + hash(o.k, (s.clock | 0) + 3) * 30;
-        o.x = clamp(s.x + Math.sin(a) * r, 3, N - 4); o.y = clamp(s.y - Math.cos(a) * r, 3, N - 4); o.t0 = s.clock; o.away = 0; continue;
-      }
-      const fade = clamp((d - 22) / 16, 0, 1) * clamp((s.clock - o.t0) / 2.5, 0, 1); if (!inView || !fade) continue;
-      const e = seen, H1 = o.tall * e.s, x0 = e.x, side = o.k & 1 ? -1 : 1, c = G[g.white ? 4 : 0], W = H1 * 0.3, step = t * 0.5 + o.k;
-      const dab = (u, v, r) => { const X0 = x0 + u * side, Y0 = e.y - v; for (let y = Math.round(Y0 - r); y <= Y0 + r; y++) for (let x = Math.round(X0 - r); x <= X0 + r; x++) { if (x < 0 || x >= SW || y < 20 || y >= SH) continue; const q = y * SW + x; if ((mz[q] && mz[q] < Math.min(e.z - 6, 40)) || B8[(y & 7) * 8 + (x & 7)] >= fade) continue; fb[q] = c; } };
-      const limb = (u0, v0, u1, v1, r) => { const m = Math.ceil(Math.max(Math.abs(u1 - u0), Math.abs(v1 - v0))) + 1; for (let i = 0; i <= m; i++) dab(mix(u0, u1, i / m), mix(v0, v1, i / m), r); };
-      const thin = Math.max(0.3, H1 * 0.006), back = H1 * 0.66;
-      [-0.5, -0.36, 0.34, 0.5].forEach((f, i) => { const knee = f * W * 1.15 + Math.sin(step + i * 1.7) * W * 0.05; limb(f * W * 1.3, 0, knee, back * 0.5, thin); limb(knee, back * 0.5, f * W, back, thin * 1.4); });      // legs like stilts
-      limb(-W * 0.55, back * 1.02, W * 0.5, back * 1.04, H1 * 0.038); const nod = Math.sin(t * 0.3 + o.k * 2) * W * 0.06, hx = W * 0.86 + nod, hv = H1 * 0.86; limb(W * 0.48, back * 1.05, hx, hv, H1 * 0.016); limb(hx, hv, hx + W * 0.24, hv - H1 * 0.022, H1 * 0.012);
-      for (const j of [-1, 1]) { const ax = hx + j * W * 0.26 - W * 0.1; limb(hx, hv, ax, hv + H1 * 0.08, thin); limb(ax, hv + H1 * 0.08, ax + j * W * 0.02, H1, thin); limb(ax, hv + H1 * 0.08, ax + j * W * 0.2, hv + H1 * 0.12, thin); }
-    }
-  }
   /** the way out: two posts at the edge of the sheet, and when it opens a line of light over them that no hill hides */
   function gate(fb, s) {
     const G0 = w.gate; if (!G0) return; const along = G0.side === 'E' || G0.side === 'W', open = s.open || 0;
@@ -220,5 +212,5 @@ export function createLand() {
 
   /** screen lean (x right, y down) as a lean on the map */
   function lean(x, y) { return { x: cam.rx * x - cam.fx * y, y: cam.ry * x - cam.fy * y }; }
-  return { reset, paint, lean, burst, ring, impact, struck, wake, project: R.project, at: R.at, cam, face(a) { yaw = a; }, get yaw() { return yaw; }, get id() { return id; }, get white() { return !!g.white; }, mz };
+  return { reset, paint, lean, mark, burst, ring, impact, struck, wake, project: R.project, at: R.at, cam, face(a) { yaw = a; }, get yaw() { return yaw; }, get id() { return id; }, get white() { return !!g.white; }, mz };
 }

@@ -26,7 +26,7 @@ export const SIGNATURES = Object.freeze([
 ]);
 /** Atmosphere effects drawn live by fx.js (also selectable per level id in fx WEATHER[id].effects). */
 export const ATMOSPHERES = Object.freeze([
-  'seaFret', 'whirlpool', 'cloudCap', 'inversion', 'frostGlint', 'squalls', 'deer', 'whiteout', 'aurora', 'spindrift',
+  'seaFret', 'whirlpool', 'cloudCap', 'inversion', 'frostGlint', 'squalls', 'whiteout', 'aurora', 'spindrift',
   'storm', 'clearing', 'thawMist', 'firstSnow',
 ]);
 

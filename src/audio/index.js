@@ -25,6 +25,7 @@ import { createEngineV3 } from './v3/engine.js';
 import * as voices from './v3/voices/index.js';
 import { Score } from './v3/score.js';
 import { createRack } from './rack/index.js';
+import { createOwls } from './owls.js';
 
 /** shallow copy of a GameState with a replaced `events` array */
 export function withEvents(state, events) {
@@ -46,15 +47,18 @@ async function bakeTables(ctx, engine) {
 export async function createAudio(ctx, { seed = 1, music = 'rack' } = {}) {
   const old = await createScore(ctx, { seed });
   const rack = await createRack(ctx, { seed }).catch((e) => { console.error('[audio] the rack is not available:', e); return null; });
+  const owls = createOwls(ctx, old.power, { seed });
   let level = null, vol = 1, last = null;
+  /** pitch classes an owl may land on now */
+  const pcs = () => { if (patched()) return [9, 4, 7, 11]; try { const c = old.score.places.chord(), l = (c.pad || c.v || []).filter(Number.isFinite).map((m) => ((m % 12) + 12) % 12); return l.length ? l : [9, 4]; } catch (e) { return [9, 4]; } };
   const patched = (id = level && level.id) => music === 'rack' && !!rack && rack.has(id);
-  const volumes = () => { const p = patched(); old.setMasterVolume(p ? 0 : vol); if (rack) rack.volume(p ? vol : 0); };
+  const volumes = () => { const p = patched(); old.setMasterVolume(p ? 0 : vol); if (rack) rack.volume(p ? vol : 0); owls.volume(vol); };
   const put = async (state) => { const def = level; if (patched()) await rack.load(def, state); else { if (rack) rack.stop(); await old.setLevel(def); } if (level === def) volumes(); };
   const both = {
-    rack,
-    setLevel(def) { level = def; last = null; return put(null); },
+    rack, owls,
+    setLevel(def) { level = def; last = null; owls.load(def).catch(() => {}); return put(null); },
     get ready() { return patched() ? Promise.resolve() : old.ready; },
-    update(state) { if (state.level && (!level || state.level.id !== level.id)) this.setLevel(state.level); last = state; if (patched()) rack.update(state); else old.update(state); },
+    update(state) { if (state.level && (!level || state.level.id !== level.id)) this.setLevel(state.level); last = state; if (patched()) rack.update(state); else old.update(state); owls.update(state, both.clock(), pcs(), patched()); },
     recordSeconds(state) { return patched() ? 27 : old.recordSeconds(state); },
     clock() { return patched() ? rack.clock() : old.clock(); },
     finaleCue() { return patched() ? null : old.finaleCue(); },
@@ -63,7 +67,7 @@ export async function createAudio(ctx, { seed = 1, music = 'rack' } = {}) {
     get music() { return music; },
     canSwitch: (id) => !!rack && rack.has(id),
     setMusic(m) { if (m === music) return Promise.resolve(); music = m; return level ? put(last) : Promise.resolve(); },
-    dispose() { if (rack) rack.dispose(); old.dispose(); },
+    dispose() { owls.dispose(); if (rack) rack.dispose(); old.dispose(); },
   };
   return Object.create(old, Object.getOwnPropertyDescriptors(both));
 }
@@ -72,6 +76,12 @@ async function createScore(ctx, { seed = 1 } = {}) {
   const engine = await createEngineV3(ctx, { seed });
   await voices.loadV3Worklets(ctx);
   await bakeTables(ctx, engine);
+  // a changed stone changes the whole mix (power.js): the last thing in the chain
+  await ctx.audioWorklet.addModule(new URL('./power-worklet.js', import.meta.url)); const out = engine.masterNodes.finalGain, power = new AudioWorkletNode(ctx, 'stone-power', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] }); out.disconnect(); out.connect(power); power.connect(ctx.destination); let now = null, bpm = 0;
+  const change = (state) => {
+    const kind = state.power && !state.levelComplete ? state.power.kind : null; if (kind !== now) { now = kind; const b = score.clock().bpm; if (b && b !== bpm) { bpm = b; power.port.postMessage({ tune: [bpm, 55] }); } power.port.postMessage({ set: kind }); }
+    for (const e of state.events || []) if (e.type === 'shock') power.port.postMessage({ shock: [e.power, e.kind, e.n] });
+  };
   const score = new Score(engine, { voices, seed });
   const seen = new Set();
   /** the context time of the sample leaving the speakers now (scheduled time runs ahead of it by the output latency) */
@@ -87,7 +97,7 @@ async function createScore(ctx, { seed = 1 } = {}) {
     return now - (ctx.outputLatency || ctx.baseLatency || 0);
   }
   const audio = {
-    ctx, engine, score,
+    ctx, engine, score, power,
     /** exceptions caught inside update() or a voice (the music must never take the game down) */
     errors: score.rig.errors,
     log: score.logList,
@@ -95,7 +105,7 @@ async function createScore(ctx, { seed = 1 } = {}) {
     setLevel(levelDef) { let p = null; guard(() => { p = score.setLevel(levelDef); }); return p || Promise.resolve(); },
     /** resolves when nothing is left to bake before the current level can sound */
     get ready() { return score.pending ? score.pending.promise : Promise.resolve(); },
-    update(state) { guard(() => score.update(state)); },
+    update(state) { guard(() => { score.update(state); change(state); }); },
     /** how long the record should play over the peak, asked by the game as it starts (seconds; 14 if in doubt) */
     recordSeconds(state) { let n = 14; guard(() => { n = score.recordSeconds(state); }); return Number.isFinite(n) ? n : 14; },
     clock() { return score.clock(); },
@@ -114,7 +124,7 @@ async function createScore(ctx, { seed = 1 } = {}) {
     },
     dispose() {
       try { score.dispose(); } catch (e) { /* already gone */ }
-      engine.dispose();
+      engine.dispose(); power.disconnect();
     },
   };
   function guard(fn) {

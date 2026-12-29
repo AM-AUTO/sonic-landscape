@@ -53,7 +53,7 @@ Enforced by a design test, `tests/level-design.test.js`:
 | **Light** | Hillshade sun azimuth and elevation follow the season: a low raking winter sun gives long, hard shadows; the high May sun gives soft relief |
 | **Landform archetype** | Every sheet is a different kind of country: island coast, massif and loch, trench glen, basin moor, plateau, U-glen, horseshoe, massif ring |
 | **Signature cartography** | One or two drawing features that only this sheet has: tidal race, dam, railway, frozen lochans, rock drawing, field walls |
-| **Atmosphere signature** | One or two weather or light effects that only this sheet has: sea fret, cloud cap, glen inversion, snow squalls with deer, white-out and aurora, storm, clearing showers, thaw mist |
+| **Atmosphere signature** | One or two weather or light effects that only this sheet has: sea fret, cloud cap, glen inversion, snow squalls, white-out and aurora, storm, clearing showers, thaw mist |
 
 Data shape on the level: `look: { paper, light: { az, el, strength }, signature: [...] }` plus `season: { night, dawn, dusk, startTime, snowline }`. Fx keep `WEATHER[id]`.
 
@@ -157,7 +157,7 @@ Coordinates below are rough fractions of the sheet (0–1, x east, y south). Bui
   - railway symbol
   - ice-filled lochans
   - boulder stipple
-- **Atmosphere:** snow squalls sweep across the moor; deer silhouettes move on the skyline, far from the walker.
+- **Atmosphere:** snow squalls sweep across the moor.
 - **Season and print:** frost paper; sun S at 7°; night 0.66; snow line ~450 m (the moor white).
 
 ### V. The Cairngorm Plateau · the solstice

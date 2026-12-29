@@ -211,7 +211,7 @@ export default {
   gate: { x: 346, y: 0, chain: ['lochan', 'stone', 'cairn'], name: 'Bealach Dubh' },
 
   fieldNotes: [
-    "The auld wife o Beinn a' Bhric milks her hinds on the hill. Ye see them on the skyline at the gloamin.",
+    "The auld wife o Beinn a' Bhric milks her hinds on the hill.",
     "The lochans are iron-hard. Come wi speed an ye'll cross them.",
     'The ice set thae stanes doun on the muir. Chap yin three times an it minds.',
     'A cairn waukens for the stane that dunts it hard.',
@@ -221,7 +221,7 @@ export default {
   look: {
     paper: 'frost',
     light: { az: 180, el: 7, strength: 1.1 },
-    signature: ['railway', 'iceLochans', 'boulders', 'squalls', 'deer', 'frostGlint'],
+    signature: ['railway', 'iceLochans', 'boulders', 'squalls', 'frostGlint'],
     railway: { points: railway, halts: [{ x: 242, y: 80, name: 'Corrour' }] },
     boulders: { x: 294, y: 172, r: 44 },
   },

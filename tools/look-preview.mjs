@@ -179,7 +179,7 @@ const DEMOS = {
     look(w) {
       const N = w.size;
       const rail = route(w, [Math.round(N * 0.3), 2], [Math.round(N * 0.62), N - 3]);
-      return { paper: 'frost', light: { az: 180, el: 7, strength: 1 }, signature: ['railway', 'iceLochans', 'boulders', 'squalls', 'deer'], railway: { points: rail, halts: [{ x: rail[Math.floor(rail.length * 0.45)][0], y: rail[Math.floor(rail.length * 0.45)][1], name: 'Halt' }] }, boulders: { x: Math.round(N * 0.72), y: Math.round(N * 0.45), r: 26 } };
+      return { paper: 'frost', light: { az: 180, el: 7, strength: 1 }, signature: ['railway', 'iceLochans', 'boulders', 'squalls'], railway: { points: rail, halts: [{ x: rail[Math.floor(rail.length * 0.45)][0], y: rail[Math.floor(rail.length * 0.45)][1], name: 'Halt' }] }, boulders: { x: Math.round(N * 0.72), y: Math.round(N * 0.45), r: 26 } };
     },
   },
   cairngorm: {
@@ -345,8 +345,7 @@ function defaultShots(key, w, pc, pb) {
   if (L.railway) { const pts = L.railway.points || L.railway; const m = pts[Math.floor(pts.length * 0.45)]; shots.push({ name: 'railway', tod: pc.day, cell: [m[0] + 3, m[1] + 2] }); }
   if (L.dam) shots.push({ name: 'dam', tod: pc.day, cell: [Math.round((L.dam.x0 + L.dam.x1) / 2) + 4, Math.round((L.dam.y0 + L.dam.y1) / 2) + 6] });
   if (L.castle) shots.push({ name: 'castle', tod: pc.day, cell: [L.castle.x + 6, L.castle.y + 6] });
-  if (L.signature.includes('deer') || L.signature.includes('squalls')) {
-    // near the high ground so the herd is in view
+  if (L.signature.includes('squalls')) {
     let hi = 0; for (let i = 1; i < w.height.length; i++) if (w.height[i] > w.height[hi]) hi = i;
     const hx = hi % w.size, hy = (hi / w.size) | 0;
     shots.push({ name: 'squall', tod: pc.day, clock: 47, frames: 30, walk: [1.5, 0], cell: [Math.min(w.size - 30, hx + 34), Math.min(w.size - 20, hy + 14)] });

@@ -330,18 +330,3 @@ test('first snow falls only after the gate opens', () => {
   assert.equal(offPalette(fb), 0);
 });
 
-test('deer: a herd appears on the high ground well away from the walker and moves off when approached', () => {
-  const w = synthAtmos('rannoch', undefined);
-  const fx = createFx(); fx.setWorld(w);
-  const p = { x: 40, y: 50, elevation: 100 };
-  for (let t = 0; t < 3; t += 1 / 30) fx.update({ player: p }, t, 1 / 30);
-  const H = fx.atmos.herd;
-  assert.ok(H, 'a herd');
-  const d0 = Math.hypot(H.x - p.x, H.y - p.y);
-  assert.ok(d0 >= 20, 'far from the walker: ' + d0);
-  // walk right up to them: they flee and the gap opens again
-  const q = { x: H.x - 10, y: H.y, elevation: 500 };
-  for (let t = 3; t < 6; t += 1 / 30) fx.update({ player: q }, t, 1 / 30);
-  assert.ok(fx.atmos.herd === null || fx.atmos.herd.fleeing, 'they bolt');
-  if (fx.atmos.herd) assert.ok(Math.hypot(fx.atmos.herd.x - q.x, fx.atmos.herd.y - q.y) > 10);
-});

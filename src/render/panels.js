@@ -3,7 +3,7 @@
  *
  * The ridge art is impressionistic: big fields of colour, ordered-dither gradients, few objects. The sky
  * bleeds blood / rust / ember into heather and peat-black; hills are stacked dithered bands traced by
- * fine contour lines; lochans mirror the red sky; one small motif (a stag, a lone figure, ravens, a cairn)
+ * fine contour lines; lochans mirror the red sky; one small motif (a lone figure, ravens, a cairn)
  * gives each scene its scale.
  *
  * Every painter writes palette colours (never blended: ordered dither only) into a Uint32Array
@@ -208,31 +208,6 @@ function pines(r, id, tops, W, density, seed, sc, col) {
 }
 
 // ----------------------------------------------------------------------------- creatures and figures
-/** A red-deer stag in silhouette, facing right, hooves at (fx, fy). s = 1 is about 36 px tall with antlers. */
-function drawStag(r, fx, fy, s, col, id) {
-  const L = (x0, y0, x1, y1, th = 1) => {
-    const n = Math.max(1, Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) * s));
-    const T = Math.max(1, Math.round(th * s));
-    for (let i = 0; i <= n; i++) {
-      const x = x0 + ((x1 - x0) * i) / n, y = y0 + ((y1 - y0) * i) / n;
-      for (let a = 0; a < T; a++) for (let b = 0; b < T; b++) r.px(Math.round(fx + x * s) + a - (T >> 1), Math.round(fy + y * s) + b - (T >> 1), col, id);
-    }
-  };
-  const T1 = Math.max(1, Math.round(s));
-  const fill = (cx, cy, rx, ry) => {
-    for (let y = -ry; y <= ry; y++) for (let x = -rx; x <= rx; x++) if ((x / rx) ** 2 + (y / ry) ** 2 <= 1) for (let a = 0; a < T1; a++) for (let b = 0; b < T1; b++) r.px(Math.round(fx + (cx + x) * s) + a, Math.round(fy + (cy + y) * s) + b, col, id);
-  };
-  fill(0, -15, 11, 5.5);                                 // body
-  L(-8, -12, -9, 0); L(-5, -11, -5, 0); L(6, -11, 7, 0); L(9, -11, 10, 0);   // legs
-  L(7, -16, 12, -26, 3);                                 // neck
-  fill(14, -27, 4, 2.4);                                 // head
-  L(16, -26, 20, -23, 2); L(12, -29, 11, -32);           // muzzle, ear
-  for (const dx of [0, 5]) {                             // antlers: a heavy beam sweeping back and up, three tines, and its far twin
-    L(13 + dx, -30, 10 + dx, -38, 2); L(10 + dx, -38, 9 + dx, -47, 2);
-    L(10 + dx, -38, 16 + dx, -41); L(9 + dx, -44, 15 + dx, -47); L(9 + dx, -47, 5 + dx, -51); L(9 + dx, -47, 12 + dx, -53);
-  }
-}
-
 function walkerPixels(frame) {
   if (typeof SP.walkerArt !== 'function') return null;
   const art = SP.walkerArt('S', 'idle', frame);
@@ -290,7 +265,7 @@ const MOODS = {
       { band: 0, base: 0.60, amp: 0.15, upper: C.heather, lower: C.blood, fade: 0.1, rim: C.rust, contours: 3, cstep: 4, span: 0.8, off: 6 },
       { band: 1, base: 0.655, amp: 0.075, upper: C.blood, lower: C.ink, fade: 0.09, rim: C.heather, contours: 0, span: 0.8, off: 30 },
     ],
-    ground: { kind: 'moor', top: 0.668, lochans: 15 }, motif: 'stag', mist: [{ y: 0.585, hh: 0.1, layerMax: 1, speed: 4, dens: 0.8 }, { y: 0.66, hh: 0.07, layerMax: 3, speed: 7, dens: 0.6 }],
+    ground: { kind: 'moor', top: 0.668, lochans: 15 }, motif: 'none', mist: [{ y: 0.585, hh: 0.1, layerMax: 1, speed: 4, dens: 0.8 }, { y: 0.66, hh: 0.07, layerMax: 3, speed: 7, dens: 0.6 }],
   },
   cruachan: {   // placeholder mood (old Glen Affric) until the level is rebuilt
     stops: SKY_RED, bias: 1.0, horizon: 0.62, sun: { x: 0.3, y: 0.52, r: 15, glow: 4.4 },
@@ -431,10 +406,7 @@ function paintScene(r, spec, S, cfg) {
   if (cfg.ground.kind === 'moor') S.glints = paintMoor(r, W, H, Math.round(cfg.ground.top * H), cfg.ground.lochans, seed, cfg.stops, sunX);
   S.sc = sc;
   const motif = spec.motif || cfg.motif;
-  if (motif === 'stag') {
-    const x = Math.round(W * 0.23);
-    drawStag(r, x, tops[0][x] + 2, 0.78 * sc * 1.3, C.ink, 1);
-  } else if (motif === 'figure') {
+  if (motif === 'figure') {
     S.lantern = drawWanderer(r, Math.round(W * 0.5), Math.round(H * 0.9), Math.max(1, Math.round(2 * sc)), 4, C.heather);
   } else if (motif === 'ravens') {
     S.ravens = [0, 1, 2, 3].map((i) => ({ x: hash2f(i, 1, seed) * W, y: H * (0.18 + 0.22 * hash2f(i, 2, seed)), sp: 7 + i * 2, ph: i * 1.3 }));

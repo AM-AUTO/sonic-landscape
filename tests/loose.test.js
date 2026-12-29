@@ -1,0 +1,31 @@
+// what can be broken, and the stones that change ours
+import test from 'node:test'; import assert from 'node:assert/strict';
+import { LEVELS } from '../src/world/levels/index.js'; import { buildWorld } from '../src/world/terrain.js'; import { Game } from '../src/game/sim.js';
+import { dykesOf, stanesOf, POWERS, KINDS } from '../src/game/loose.js'; import { serialize, deserialize } from '../src/game/progression.js'; import { Power } from '../src/audio/power.js';
+const ids = LEVELS.map((l) => l.id), worlds = LEVELS.map((l) => buildWorld(l)), fresh = (i = 0, progress = { unlocked: ids, completed: [], fragments: [], notes: [] }) => { const g = new Game({ levels: LEVELS, buildWorld: (l) => worlds[LEVELS.indexOf(l)], progress }); g.loadLevel(i); return g; };
+/** throw the stone at one solid part from a few cells off, along its face's normal */
+function hurl(g, o, speed) { const x = o.x2 === undefined ? o.x : (o.x + o.x2) / 2, y = o.y2 === undefined ? o.y : (o.y + o.y2) / 2, p = g.player; let nx = 0, ny = 1; if (o.x2 !== undefined) { const d = Math.hypot(o.x2 - o.x, o.y2 - o.y); nx = -(o.y2 - o.y) / d; ny = (o.x2 - o.x) / d; } const r = (o.r || 0.3) + 1; p.x = x + nx * r; p.y = y + ny * r; p.z = 0; p._za = null; p.airborne = false; p.vx = p._sx = -nx * speed; p.vy = p._sy = -ny * speed; p.speed = speed; p._asleep = false; p._contact.clear(); const ev = []; for (let i = 0; i < 14; i++) { g.step(null, 1 / 60); ev.push(...g.state.events); } return ev; }
+const wall = (g, kind, i = 0) => g.structures.solids.filter((o) => o.poiId && g.structures._by.get(o.poiId).s.type === kind && !g.structures._by.get(o.poiId).s.oneOff)[i];
+
+test('every glen has dykes and all four stones, the same each time, clear of the places', () => {
+  worlds.forEach((w, i) => { const d = dykesOf(w), s = stanesOf(w); assert.ok(d.length >= 12 && s.length >= 7, `${ids[i]} ${d.length} ${s.length}`); assert.equal(new Set(s.map((q) => q.kind)).size, 4); assert.deepEqual(dykesOf(buildWorld(LEVELS[i])).map((q) => q.parts), d.map((q) => q.parts)); for (const q of d) for (const p of q.parts) for (const h of w.pois) assert.ok(Math.hypot(h.x - p.x, h.y - p.y) > 12); });
+});
+test('a dyke knocked goes down along its length, in time, and stays down', () => {
+  const g = fresh(), o = g.structures.solids.find((q) => q.poiId === 'dyke-2' && q.part === 3), ev = hurl(g, o, 14); assert.ok(ev.some((e) => e.type === 'part' && e.structure === 'dyke' && e.broke)); for (let i = 0; i < 120; i++) { g.player.x = o.x + 40; g.step(null, 1 / 60); }
+  const n = g.state.structures['dyke-2'].broken.length; assert.ok(n >= 5, `${n} down`); const again = fresh(0, deserialize(serialize(g.progress), LEVELS)); assert.equal(again.structures.solids.filter((q) => q.poiId === 'dyke-2' && q.down).length, n);
+});
+test('a house wall goes at one hard blow or several soft ones; a standing stone only once its place has been played', () => {
+  let g = fresh(); assert.ok(hurl(g, wall(g, 'bothy'), 16).some((e) => e.broke)); g = fresh(); const o = wall(g, 'bothy'); let n = 0; while (!o.down && n < 12) { hurl(g, o, 6); n++; } assert.ok(o.down && n > 1, `${n} blows`);
+  g = fresh(); const s = wall(g, 'stone'); for (let i = 0; i < 5; i++) hurl(g, s, 20); assert.ok(!s.down); s.st.done = true; for (let i = 0; i < 3; i++) hurl(g, s, 20); assert.ok(s.down);
+});
+test('iron goes through a wall that stops the plain stone, hardly slowed', () => { const v = (k) => { const g = fresh(); if (k) g.state.power = { kind: k, left: 9, secs: 20 }; const o = wall(g, 'bothy'); hurl(g, o, 7); return [o.down, g.player.speed]; }; const [a] = v(null), [b, s] = v('airn'); assert.ok(!a && b && s > 4, `${a} ${b} ${s}`); });
+test('a changed stone behaves differently: glass runs on, hollow stays up, and it wears off', () => {
+  const run = (k) => { let far = 0, air = 0; for (let a = 0; a < 6.2; a += 0.785) { const g = fresh(4), p = g.player; if (k) g.state.power = { kind: k, left: 99, secs: 99 }; g.state.stanes = []; g.step({ x: 0, y: 0, fire: { hx: Math.cos(a), hy: Math.sin(a), power: 0.5 } }, 1 / 60); for (let i = 0; i < 420; i++) { const x = p.x, y = p.y; g.step(null, 1 / 60); far += Math.hypot(p.x - x, p.y - y); if (p.z > 0.05) air++; } } return { air, far }; };
+  const a = run(null), b = run('gless'), c = run('howe'); assert.ok(b.far > a.far * 1.1, `${a.far} ${b.far}`); assert.ok(c.air > a.air * 1.5, `${a.air} ${c.air}`);
+  const g = fresh(), q = g.state.stanes[0]; g.player.x = q.x; g.player.y = q.y; g.player._za = null; g.step(null, 1 / 60); assert.equal(g.state.power.kind, q.kind); let off = 0; for (let i = 0; i < 60 * (POWERS[q.kind].secs + 1); i++) { g.player.x = 200; g.step(null, 1 / 60); if (g.state.events.some((e) => e.type === 'power' && !e.kind)) off++; } assert.ok(off >= 1);
+});
+test('thunder: a push brings down what is near', () => { const g = fresh(), d = dykesOf(g.world)[4]; g.player.x = d.parts[2].x + 2.5; g.player.y = d.parts[2].y + 2.5; g.player._za = null; g.state.stanes = []; g.step(null, 1 / 60); g.state.power = { kind: 'thunner', left: 9, secs: 18 }; g.step({ x: 0, y: 0, fire: { hx: 1, hy: 1, power: 1 } }, 1 / 60); assert.ok(g.state.events.some((e) => e.type === 'shock' && e.n > 2)); for (let i = 0; i < 90; i++) g.step(null, 1 / 60); assert.ok(g.state.structures[d.poiId].broken.length > 2); });
+test('each stone changes the sound its own way, stays in bounds and lets go', () => {
+  const sr = 48000, shape = (k) => { const p = new Power(sr), L = new Float32Array(128), R = new Float32Array(128); p.set(k); let lo = 0, hi = 0, a = 0, n = 0; for (let q = 0; q < 1500; q++) { if (q === 700) p.shock(1, k, 3); for (let i = 0; i < 128; i++) L[i] = R[i] = 0.3 * Math.sin((q * 128 + i) * 0.0144) + 0.15 * Math.sin((q * 128 + i) * 0.11); p.process(L, R, 128); for (const x of L) { assert.ok(Math.abs(x) <= 1); a += (x - a) * 0.04; lo += a * a; hi += (x - a) ** 2; n++; } } p.set(null); for (let q = 0; q < 3000; q++) { L.fill(0); R.fill(0); p.process(L, R, 128); } assert.ok(p.idle, k); return [10 * Math.log10(lo / n), 10 * Math.log10(hi / n)]; };
+  const all = KINDS.map(shape); for (let i = 0; i < 4; i++) for (let j = 0; j < i; j++) assert.ok(Math.hypot(all[i][0] - all[j][0], all[i][1] - all[j][1]) > 1, `${KINDS[i]} ${KINDS[j]} ${all[i]} ${all[j]}`);
+});

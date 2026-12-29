@@ -376,7 +376,7 @@ export class PoiSystem {
     this._drain(dt * rate, events);
 
     const physical = events.slice();
-    const iced = !!(this.physics && this.physics.ice);
+    const iced = !!(this.physics && this.physics.ice) || player.power === 'howe';
     const easy = !!(this.world.level && this.world.level.index === 0);
     for (let i = 0; i < this.pois.length; i++) {
       const st = this.ps[i];

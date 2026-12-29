@@ -9,7 +9,6 @@
  *   thawMist    dawn mist lifting off the burns and lochs
  *   frostGlint  sparse twinkles on snow, ice and frosted ground at night
  *   squalls     snow showers sweeping across in bands (the snow only falls inside a band)
- *   deer        a small herd on the high ground, away from the walker; they drift off if approached
  *   whiteout    by day the visibility closes in round the walker, in gusts; the rest whites out
  *   aurora      at night slow curtains of green and pale blue over the top of the view
  *   spindrift   snow blown low across the snowfields in gusts
@@ -87,14 +86,6 @@ function boxBlur(src, n, r) {
   return out;
 }
 
-// ------------------------------------------------------------------------------------------ deer
-// a hind side-on, facing east: walk frames A / B, and grazing (head down)
-export const DEER_ART = Object.freeze([
-  ['......#..', '......##.', '.......##', '.#####.#.', '########.', '.######..', '.#....#..', '.#....#..'],
-  ['......#..', '......##.', '.......##', '.#####.#.', '########.', '.######..', '..#..#...', '.#....#..'],
-  ['.........', '.........', '.........', '.#####...', '########.', '.#######.', '.#....#.#', '.#....#..'],
-]);
-
 // ------------------------------------------------------------------------------------------ setup
 /**
  * Build the atmosphere state for a world. effects: Set of names; params: { [name]: {...} }.
@@ -103,9 +94,9 @@ export const DEER_ART = Object.freeze([
 export function createAtmos(world, effects, params, seed, look) { return drain(createAtmosSteps(world, effects, params, seed, look)); }
 export function* createAtmosSteps(world, effects, params, seed, look) {
   const A = {
-    world, effects, params, seed, look, N: 0, alt: null, fret: null, thaw: null, high: null,
+    world, effects, params, seed, look, N: 0, alt: null, fret: null, thaw: null, 
     texA: makeTex(seed * 7 + 11, 90, 30), texB: makeTex(seed * 13 + 29, 40, 22), texC: makeTex(seed * 5 + 3, 140, 60),
-    herd: null, gateAt: null, bank: new Uint8Array(GW * GH), bankOn: false, sheet: null, sheetW: 0,
+    gateAt: null, bank: new Uint8Array(GW * GH), bankOn: false, sheet: null, sheetW: 0,
     cold: !!(look && look.present && (look.print.base === 'snow' || look.print.base === 'frost')),
     parts: null, dark: DARK,
   };
@@ -133,17 +124,6 @@ export function* createAtmosSteps(world, effects, params, seed, look) {
     for (let i = 0; i < NN; i++) b[i] = Math.min(1, b[i] * 5.5) * (1 - smooth(0.55, 0.85, A.alt[i]));
     A.thaw = b;
   }
-  yield;
-  if (effects.has('deer')) {
-    // grazing ground: high and open (A.high), with the lower slopes as a fallback (A.mid)
-    const hi = [], mid = [];
-    for (let y = 6; y < N - 6; y += 3) for (let x = 6; x < N - 6; x += 3) {
-      const i = y * N + x, c = world.cover[i];
-      if (isW(c) || c === COVER.CRAG || c === COVER.WOOD) continue;
-      if (A.alt[i] >= 0.45) hi.push(x, y); else if (A.alt[i] >= 0.22) mid.push(x, y);
-    }
-    A.high = Int16Array.from(hi); A.mid = Int16Array.from(mid);
-  }
   return A;
 }
 
@@ -157,7 +137,6 @@ export function atmosUpdate(A, state, clock, dt) {
     if (state && state.gateOpen) { if (A.gateAt == null || clock < A.gateAt) A.gateAt = clock; }
     else A.gateAt = null;
   }
-  if (A.effects.has('deer') && A.high && state && state.player) updateHerd(A, state.player, clock, dt);
 }
 /** snow amount (0..0.55) the first snow has reached by `clock` */
 export function firstSnowAmount(A, clock) {
@@ -165,45 +144,6 @@ export function firstSnowAmount(A, clock) {
   return smooth(0, 22, clock - A.gateAt) * 0.55;
 }
 
-function updateHerd(A, p, clock, dt) {
-  const H = A.herd;
-  const far = H ? Math.hypot(H.x - p.x, H.y - p.y) : Infinity;
-  if (!H || far > 64 || (H.fleeing && far > 52)) {
-    if (A.nextTry != null && clock < A.nextTry && clock > A.nextTry - 5) { A.herd = null; return; }   // look again in a moment
-    A.nextTry = clock + 1.5;
-    // a new herd on high ground within view but well away from the walker (lower slopes if the tops are out of sight)
-    let pick = -1, L = null;
-    for (const list of [A.high, A.mid]) {
-      const n = list.length >> 1;
-      if (!n) continue;
-      const start = hash2(Math.floor(clock / 7), 3, A.seed) % n;
-      for (let k = 0; k < n; k++) {
-        const j = (start + k * 7919) % n, x = list[j * 2], y = list[j * 2 + 1];
-        const dx = x - p.x, dy = y - p.y, d = Math.hypot(dx, dy);
-        if (d >= 22 && d <= 42 && Math.abs(dx) < 44 && Math.abs(dy) < 22) { pick = j; break; }
-      }
-      if (pick >= 0) { L = list; break; }
-    }
-    if (pick < 0) { A.herd = null; return; }
-    const rnd = mulberry32(hash2(pick, Math.floor(clock), A.seed));
-    const m = [];
-    for (let i = 0; i < 6; i++) m.push({ dx: (rnd() - 0.5) * 7, dy: (rnd() - 0.5) * 3.5, ph: rnd() * TAU, sp: 0.8 + rnd() * 0.5 });
-    A.herd = { x: L[pick * 2] + 0.5, y: L[pick * 2 + 1] + 0.5, dir: rnd() < 0.5 ? -1 : 1, members: m, fleeing: false, t0: clock };
-    return;
-  }
-  const d = Math.hypot(H.x - p.x, H.y - p.y);
-  if (d < 17) H.fleeing = true;
-  let vx, vy;
-  if (H.fleeing) { vx = (H.x - p.x) / (d || 1) * 3.2; vy = (H.y - p.y) / (d || 1) * 3.2; H.dir = vx >= 0 ? 1 : -1; }
-  else { vx = H.dir * 0.35 * (0.5 + 0.5 * Math.sin(clock * 0.3)); vy = Math.sin(clock * 0.21 + H.t0) * 0.12; }
-  const step = Math.min(0.1, Math.max(0, dt || 0));
-  H.x += vx * step; H.y += vy * step;
-  // turn back at the edge of the grazing (keeps them on the high ground)
-  if (!H.fleeing && A.alt) {
-    const N = A.N, cx = clamp(Math.round(H.x), 0, N - 1), cy = clamp(Math.round(H.y), 0, N - 1);
-    if (A.alt[cy * N + cx] < 0.3) H.dir = -H.dir;
-  }
-}
 
 // ------------------------------------------------------------------------------------------ banks
 function phaseInfo(tod, season) {
@@ -499,35 +439,6 @@ export function paintWhirlpool(A, fb, camX, camY, clock, night) {
   for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
     const x = ex + dx, y = ey + dy;
     if (x >= 0 && y >= 14 && x < SW && y < SH && WATERY[sheetIdx(A, x + camX, y + camY)]) fb[y * SW + x] = night > 0.6 ? U.deepblue : U.waterInk;
-  }
-}
-
-// ------------------------------------------------------------------------------------------ deer
-export function paintDeer(A, fb, camX, camY, clock, night) {
-  const H = A.herd;
-  if (!H || night > 0.75) return;
-  const col = night > 0.35 ? U.char : U.ink;
-  const halo = U[(A.look && A.look.present && A.look.print.base) || 'paper'];
-  for (let k = 0; k < H.members.length; k++) {
-    const m = H.members[k];
-    const bob = Math.sin(clock * 0.5 + m.ph);
-    const x0 = Math.round((H.x + m.dx + bob * 0.4) * CELL_PX - camX), y0 = Math.round((H.y + m.dy) * CELL_PX - camY);
-    if (x0 < -10 || y0 < 10 || x0 > SW + 10 || y0 > SH + 8) continue;
-    const moving = H.fleeing || Math.abs(Math.sin(clock * 0.3 + m.ph * 0.2)) > 0.25;
-    const grazing = !H.fleeing && !moving && Math.sin(clock * 0.7 + m.ph * 3) > 0;
-    const art = grazing ? DEER_ART[2] : DEER_ART[moving ? Math.floor(clock * (H.fleeing ? 8 : 3) * m.sp + m.ph) & 1 : 0];
-    const flip = H.dir < 0, w = art[0].length, h = art.length;
-    const at = (xx, yy) => yy >= 0 && yy < h && xx >= 0 && xx < w && art[yy][flip ? w - 1 - xx : xx] === '#';
-    const ox = x0 - 4, oy = y0 - 7;
-    for (let yy = -1; yy <= h; yy++) {
-      for (let xx = -1; xx <= w; xx++) {
-        const X = ox + xx, Y = oy + yy;
-        if (X < 0 || Y < 14 || X >= SW || Y >= SH) continue;
-        if (at(xx, yy)) { fb[Y * SW + X] = col; continue; }
-        if (night > 0.35) continue;                                // by day a thin light halo keeps them clear of the map
-        if (at(xx - 1, yy) || at(xx + 1, yy) || at(xx, yy - 1) || at(xx, yy + 1)) fb[Y * SW + X] = halo;
-      }
-    }
   }
 }
 

@@ -191,6 +191,11 @@ export const BANNER = Object.freeze({
   gateOpening: Object.freeze({ title: 'THE BEALACH IS WAUKENIN', sub: 'Mak for {name}. She opens on the beat.' }),
   gateWait: 'SHE\'S NO OPEN YET. CIRCLE HER AN HEAR THE HUM.',
   survey: Object.freeze({ title: '{pct}% SURVEYED', sub: 'MARK {n}/{N}' }),
+  // the four stones that change ours: its name, and what it does
+  power: Object.freeze({
+    airn: Object.freeze({ title: 'AIRN', sub: 'Heavy. It gangs through waas.' }), gless: Object.freeze({ title: 'GLESS', sub: 'It glides. Ae hard dunt an it bursts.' }),
+    howe: Object.freeze({ title: 'HOWE', sub: 'Toom an licht. It loups an floats.' }), thunner: Object.freeze({ title: 'THUNNER', sub: 'Ilka dunt cairries.' }),
+  }),
   earHint: 'A ROUGH RING\'S ON YER SHEET. LOOK AT THE MAP.',
   gateSurvey: 'THE PASS BIDES TILL NEAR HAUF THE SHEET IS PRENTED.',
 });

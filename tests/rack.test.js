@@ -39,9 +39,9 @@ for (const [id, G] of Object.entries(GLENS)) {
     const p = new Performer(SR, { ...G, sample: hoot(), seed: 9 }); play(p, 24); assert.equal(p.log.filter((l) => l[1] === 'odd').length, 0); p.event('wake', { id: 'x', key: 'water' }); let quiet = 0; for (let i = 0; i < 70; i++) { quiet = play(p, 1) < -45 ? quiet + 1 : 0; assert.ok(quiet < 4, 'stuck in silence'); }
     const odd = p.log.filter((l) => l[1] === 'odd').map((l) => l[2]); assert.ok(odd.length >= 4, odd.join()); odd.forEach((k, i) => assert.ok(k !== odd[i - 1], odd.join())); assert.ok(p.shift === 0 || p.after);
   });
-  test(`${id}: drawing back winds the sound up and letting go lets it off`, () => {
+  test(`${id}: drawing back and holding winds the sound up slowly, and letting go lets it off`, () => {
     const p = new Performer(SR, { ...G, sample: hoot(), seed: 2 }), land = { height: 0.2, slope: 0.1, speed: 0, ground: 1, gulf: 0, air: 0 }, L = new Float32Array(735), R = new Float32Array(735), run = (secs, pull) => { for (let i = 0; i < secs * 60; i++) { p.feed({ ...land, pull }); p.process(L, R, 735); assert.ok(L.every(Number.isFinite)); } };
-    run(3, 0); run(0.8, 0.4); assert.ok(p.wound); const loose = p.wound.h; run(0.8, 1); assert.ok(p.wound.h < loose && p.wound.h === 1); p.event('sling', { v: 1 }); assert.equal(p.wound, null); run(1, 0); assert.equal(p.wound, null);
+    run(3, 0); run(0.3, 1); assert.equal(p.wound, null, 'a quick pull leaves the music alone'); run(0.4, 1); assert.ok(p.wound); const loose = p.wound.h; assert.ok(loose > 2 && p.wound.deep < 0.4); run(1.5, 1); assert.ok(p.wound.h < loose && p.wound.h === 1); p.event('sling', { v: 1 }); assert.equal(p.wound, null); run(1, 0); assert.equal(p.wound, null);
   });
   test(`${id}: every kind of place has a sound of its own, heard over the music, and what is played there goes round after`, () => {
     const what = ['lochan', 'cairn', 'stone', 'bothy', 'waterfall', 'crag', 'summit'], sum = {}, land = { height: 0.3, slope: 0.1, speed: 0.4, ground: 1, gulf: 0, air: 0, pull: 0 };

@@ -7,12 +7,16 @@
  *   s.state                                      state.structures: { [poiId]: {hits, broken, visit, done, inside} }
  *   s.update(t, dt, p, x0, y0, events, input) -> wakes   after the stone has moved; adds 'part' / 'structure' events
  *
+ * Everything built can be broken. Cairns and dykes go at a touch; house walls and rock faces take a hard blow or a few; standing
+ * stones, pillars and the one-offs stand until their place has been played, then they can come down as well (TOUGH).
+ * Broken parts still sound when they are rolled over. blast() is the shock of a landing or a power.
  * Cairns are skittles: a struck one topples the way it was hit and throws stones that fell the ones behind it a
  * beat later. Every 'part' event says who did it (`by`: 'stone' | 'cairn'; a felled cairn also has `from`, and
  * `dx`,`dy` = the way it goes over). The stone circle is a pinball table: it aims each rebound at another stone.
  *   s.timeScale(p)                               < 1 inside a room: the stone's time runs slow
  */
 import { popStone } from './player.js';
+import { dykesOf } from './loose.js';
 import { COVER, LEVEL_BPM } from '../world/codes.js';
 
 export const SLOW_TIME = 0.6;        // inside a room
@@ -30,6 +34,14 @@ const RING = 7.3;                    // cells: the ring's radius at full size (w
 const GAP_OFF = Math.PI / 9;         // from a stone to the middle of the gap beside it
 const PIN_PACE = 8;                  // cells/s: the least it sends the stone back at
 
+/** cells/s that fells a part at one blow; guard = only once its place is done */
+export function toughOf(s, q) {
+  if (!q.solid || q.breakable || s.form === 'yew') return null;
+  if (s.oneOff) return { tough: 17, guard: true };
+  if (s.type === 'bothy') return { tough: 9, guard: false };
+  if (s.type === 'crag') return { tough: 14, guard: false };
+  return { tough: s.type === 'trig' ? 17 : 13, guard: true };
+}
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 /** Do the segments p0-p1 and q0-q1 cross? */
@@ -43,12 +55,13 @@ function crosses(ax, ay, bx, by, cx, cy, dx, dy) {
 
 export class Structures {
   constructor(world, saved = {}) {
-    this.list = world.structures || [];
+    this.list = (world.structures || []).concat(dykesOf(world));
     this.saved = saved;
     this.state = {};
     this.solids = [];
     this._by = new Map();
     this._beat = 60 / ((world.level && LEVEL_BPM[world.level.id]) || 90);
+    this._later = [];                  // parts about to go down: {due, run, id, dir, left, speed, by}
     this._falls = [];                  // cairns about to throw: {due, run, from, dx, dy, speed, left}
     this._rails = [];
     this._skims = [];
@@ -60,7 +73,7 @@ export class Structures {
       const old = saved[s.poiId] || {};
       const st = {
         hits: Array.isArray(old.hits) ? old.hits.filter((i) => s.parts[i]) : [],
-        broken: Array.isArray(old.broken) ? old.broken.filter((i) => s.parts[i] && s.parts[i].breakable) : [],
+        broken: Array.isArray(old.broken) ? old.broken.filter((i) => s.parts[i] && s.parts[i].solid) : [],
         visit: [], done: old.done === true, inside: false,
       };
       this.state[s.poiId] = st;
@@ -71,7 +84,7 @@ export class Structures {
         const o = {
           x: q.x, y: q.y, r: q.r, e: q.e ?? 0.6, kick: q.kick || 0, h: q.z || 1.2,
           kind: q.face || q.standing || (q.kind === 'wall' ? 'wall' : s.type), poiId: s.poiId, part: q.id,
-          breakable: !!q.breakable, down: st.broken.includes(q.id),
+          breakable: !!q.breakable, down: st.broken.includes(q.id), st, ...toughOf(s, q),
         };
         if (q.x2 !== undefined) { o.x2 = q.x2; o.y2 = q.y2; }
         this.solids.push(o);
@@ -152,13 +165,40 @@ export class Structures {
     const { s, st } = run;
     if (t < run.cool[q.id]) return;
     run.cool[q.id] = t + AGAIN;
-    if ((st.inside || more) && !st.visit.includes(q.id)) st.visit.push(q.id);
+    if ((st.inside || (more && more.by !== 'blast' && more.by !== 'dyke')) && !st.visit.includes(q.id)) st.visit.push(q.id);
     if (!st.hits.includes(q.id)) { st.hits.push(q.id); this._save(run); }
     if (broke && !st.broken.includes(q.id)) { st.broken.push(q.id); this._save(run); }
     events.push({
       type: 'part', poiId: s.poiId, structure: s.type, form: s.form, part: q.id, kind: q.kind, note: q.note,
       power: clamp01(speed / 16), n: st.visit.length, x: q.x, y: q.y, broke: !!broke, by: 'stone', ...more,
     });
+  }
+
+  _down(run, id) { for (const o of this.solids) if (o.st === run.st && o.part === id) { if (o.down) return false; o.down = true; return true; } return false; }
+
+  /** A dyke with a stone out of it goes down both ways from there, a stone to a sixteenth. */
+  _unravel(run, id, speed, t) { for (const dir of [-1, 1]) this._later.push({ due: t + this._beat / 4, run, id: id + dir, dir, left: Math.floor(speed / 1.4), speed, by: 'dyke' }); }
+
+  _settle(t, events) {
+    for (let i = 0; i < this._later.length; i++) {
+      const f = this._later[i]; if (t < f.due) continue; this._later.splice(i--, 1);
+      const q = f.run.s.parts[f.id]; if (!q || f.left <= 0 || !this._down(f.run, f.id)) continue;
+      this._part(f.run, q, f.speed, t, events, true, { by: f.by });
+      if (f.dir) this._later.push({ ...f, due: f.due + this._beat / 4, id: f.id + f.dir, left: f.left - 1, speed: Math.max(4, f.speed * 0.96) });
+      else if (f.run.s.form === 'dyke') this._unravel(f.run, f.id, f.speed, t);
+    }
+  }
+
+  /** A shock: everything breakable within r comes down, nearest first, in time with the track. */
+  blast(x, y, r, force, t, events) {
+    const near = [];
+    for (const o of this.solids) {
+      if (o.down || !(o.breakable || (o.tough && (!o.guard || o.st.done)))) continue;
+      const d = Math.hypot((o.x2 === undefined ? o.x : (o.x + o.x2) / 2) - x, (o.y2 === undefined ? o.y : (o.y + o.y2) / 2) - y); if (d < r) near.push({ o, d });
+    }
+    near.sort((a, b) => a.d - b.d);
+    near.forEach(({ o }, i) => { const run = this._by.get(o.poiId); if (run && !this._later.some((f) => f.run === run && f.id === o.part)) this._later.push({ due: t + (i * this._beat) / 4, run, id: o.part, dir: 0, left: 1, speed: 6 + 10 * force, by: 'blast' }); });
+    this._settle(t, events); return near.length;
   }
 
   /** A cairn has been knocked over towards (dx, dy): it will throw its stones a beat from now. */
@@ -243,7 +283,7 @@ export class Structures {
 
   update(t, dt, p, x0, y0, events, input) {
     const wakes = [];
-    this._throw(t, events);
+    this._throw(t, events); this._settle(t, events);
     // what was struck this step
     for (let i = 0; i < events.length; i++) {
       const e = events[i];
@@ -252,6 +292,7 @@ export class Structures {
       if (!run) continue;
       const q = run.s.parts[e.part];
       this._part(run, q, e.speed, t, events, e.broke, run.st.inside ? undefined : { by: 'stone' });
+      if (e.broke && run.s.form === 'dyke') this._unravel(run, q.id, Math.max(e.speed, 4), t);
       if (e.broke && run.s.form === 'skittles') {
         // it goes over the way it was struck: away from where the stone came at it
         this._topple(run, q, q.x - x0, q.y - y0, e.speed, e.speed >= 12 ? 4 : e.speed >= 7 ? 3 : e.speed >= 4 ? 2 : 0, t);
@@ -284,7 +325,7 @@ export class Structures {
       const speed = p.speed;
       if (speed > 1.2) {
         for (const q of s.parts) {
-          if (q.solid && !(q.breakable && st.broken.includes(q.id))) continue;
+          if (q.solid && !st.broken.includes(q.id)) continue;
           if (q.x2 !== undefined) {
             if (crosses(x0, y0, p.x, p.y, q.x, q.y, q.x2, q.y2)) this._part(run, q, speed, t, events, false);
           } else {

@@ -9,9 +9,12 @@
  *   rouse   it begins almost out of hearing, through the ground, and comes up in half a minute, sooner if the stone is worked
  *   odd     every few bars, and sooner after a hard landing, something goes wrong: the tape stops, runs backwards, drags at half
  *           speed; the key falls; the bits fall out; the drums run up into a tone; or it all goes, but for one owl
- *   sling   drawn back, the last moment is held and wound tighter until it is a note; let go, it breaks
+ *   sling   drawn back and kept there, the last moment is taken hold of and slowly wound tighter until it is a note; let go, it breaks.
+ *           A quick pull leaves the music alone (WIND)
+ *   power   the stone has changed, so the whole mix goes through ../power.js
  *   stone   speed opens and thins the playing, the air takes the floor away, landing gives it back, the gulf bends everything
  */
+import { Power } from '../power.js';
 import { Rack } from '../../../desk/rack.js';
 import { Plucks, Kit, Choir, Cry, Strings, Line, Hall, Tape, Beast, dice, clamp, tanh, hz } from './voices.js';
 
@@ -19,6 +22,8 @@ const LAYERS = ['bed', 'choir', 'str', 'tune', 'bass', 'rope', 'kit', 'pluck', '
 const GAIN = { bed: 0.5, choir: 0.62, str: 0.2, tune: 0.25, bass: 0.46, rope: 0.24, kit: 0.42, pluck: 0.17, hall: 0.5, tape: 0.55, beast: 1.7, iron: 0.27 };
 /** what waking a place does to the machine, by what the place is */
 const DOES = { bothy: 'void', waterfall: 'drag', crag: 'back', stone: 'fall', trig: 'stop', summit: 'swarm', lochan: 'bits', cairn: 'run' };
+/** drawing back: s before the music is touched, and s from there to fully wound */
+export const WIND = { after: 0.8, over: 2.4 };
 const ODD = ['stop', 'back', 'drag', 'void', 'fall', 'bits', 'run', 'swarm'];
 const LOUD = { bare: 0.74, water: 0.95, stone: 0.95, rise: 0.8, peak: 1.25, record: 1.25, after: 0.9 };
 const N = 128;
@@ -36,12 +41,12 @@ export class Performer {
     this.six = 60 / track.bpm / 4 * sr; this.left = 0; this.n = -1; this.barAt = 0; this.t = 0; this.origin = 0;
     this.woken = new Set(); this.extra = new Set(); this.stage = 'bare'; this.queued = null; this.cycle = 0; this.sceneName = ''; this.scene = {}; this.chord = track.chords.plain[0];
     this.land = { height: 0, slope: 0, speed: 0, ground: 0, gulf: 0, air: 0 }; this.drive = 0; this.still = 0; this.air = 0; this.gulf = 0; this.slope = 0; this.open = -1; this.duck = 0; this.gain = 1; this.hp = [0, 0, 0, 0]; this.dc = [0, 0]; this.cut = 1; this.cutTo = 1; this.log = []; this.fade = 1;
-    this.rouse = 0; this.lp = [0, 0, 0, 0]; this.visit = null; this.loops = []; this.spot = 0; this.odd = null; this.oddAt = 3; this.oddLast = []; this.shift = 0; this.shiftTo = 0; this.mute = 1; this.muted = 0; this.chop = 0; this.aloft = 0; this.wound = null; this.pullv = 0;
+    this.rouse = 0; this.lp = [0, 0, 0, 0]; this.visit = null; this.loops = []; this.spot = 0; this.odd = null; this.oddAt = 3; this.oddLast = []; this.shift = 0; this.shiftTo = 0; this.mute = 1; this.muted = 0; this.chop = 0; this.aloft = 0; this.wound = null; this.pullv = 0; this.held = 0; this.power = new Power(sr, { bpm: track.bpm, hz: hz(this.chord.bass), seed });
     this.pickScene(0); this.w.bed = 1; this.w.maul = this.to.maul; this.until = this.scene.bars || 4;
   }
 
   // ---- what the game says
-  feed(land) { this.land = land; this.rack.land = { height: land.height, slope: land.slope, speed: land.speed, ground: land.ground, gulf: land.gulf, air: land.air }; }
+  feed(land) { this.land = land; this.power.set(land.power || null); this.rack.land = { height: land.height, slope: land.slope, speed: land.speed, ground: land.ground, gulf: land.gulf, air: land.air }; }
   /** awake: chain types and other places already woken; used when the glen is joined part way through */
   join({ keys = [], others = [], open = false, done = false }) { for (const k of keys) this.woken.add(k); for (const o of others) this.extra.add(o); this.rouse = 1; this.enter(done ? 'after' : open ? 'peak' : this.formStage()); }
   event(name, d = {}) {
@@ -49,6 +54,7 @@ export class Performer {
     else if (name === 'knock') { this.rack.gate('knock', d.v ?? 0.5); this.knock(d.v ?? 0.5); }
     else if (name === 'land') { this.rack.gate('knock', d.v ?? 0.5); if ((d.v ?? 0) > 0.42) { if (d.v > 0.62 && this.stage !== 'bare') this.oddAt = Math.min(this.oddAt, this.n + 8); this.kit.hit('kick', { amp: (this.stage === 'bare' ? 0.62 : 0.6) * (0.5 + 0.5 * d.v), tone: 0.72, dec: 2.6, hall: 0.35 }); this.air = 0; } }
     else if (name === 'sling') this.loose(d);
+    else if (name === 'shock') { this.power.shock(d.v, d.kind, d.n); this.chop = 1; if (d.v > 0.6) this.oddAt = Math.min(this.oddAt, this.n + 8); }
     else if (name === 'skim') this.plucks.play({ f: hz(this.chord.pad[(d.n || 0) % 4] + 12), amp: 0.4, dec: 0.25, index: 0.35, ratio: 3.01, fold: 0.1, pan: this.rnd() - 0.5, hall: 0.5, tape: 0.9 });
     else if (name === 'gesture') this.plucks.play({ f: hz(this.chord.pad[Math.min(3, d.n || 0)] + 12), amp: 0.3 + 0.1 * (d.n || 0), dec: 0.9, index: 0.12, ratio: 2.76, fold: 0.05, hall: 0.9, tape: 0.3 });
     else if (name === 'part') this.part(d);
@@ -62,7 +68,7 @@ export class Performer {
   }
   /** let go */
   loose({ v = 0.5 }) {
-    this.wound = null; this.snap(); this.rouse = Math.min(0.8, this.rouse + 0.05 * v) > this.rouse ? this.rouse + 0.05 * v : this.rouse; if (v < 0.16) { this.kit.hit('tick', { amp: 0.25, tone: 0.5, dec: 4, hall: 0.4 }); return; } const bare = this.stage === 'bare';
+    const wound = this.wound ? this.wound.deep : 0; this.wound = null; this.held = 0; if (wound > 0.5) this.slam(0.75 * wound * v); this.snap(); this.rouse = Math.min(0.8, this.rouse + 0.05 * v) > this.rouse ? this.rouse + 0.05 * v : this.rouse; if (v < 0.16) { this.kit.hit('tick', { amp: 0.25, tone: 0.5, dec: 4, hall: 0.4 }); return; } const bare = this.stage === 'bare';
     this.kit.hit('kick', { amp: 0.35 + 0.6 * v, tone: 0.62 + 0.2 * v, dec: 2 + 2.5 * v, hall: 0.45 }); this.kit.hit('snare', { amp: 0.12 + 0.34 * v, tone: 0.32, dec: 4 + 5 * v, hall: 0.7, tape: 0.3 });
     if (v > 0.45 && this.t > (this.noRoar || 0)) { this.noRoar = this.t + this.sr * (bare ? 5 : 11); this.beast.roar(hz(this.chord.bass), (bare ? 0.75 : 0.45) * v, 0.5 + v, hz(this.chord.bass + 14)); }
     this.chop = 1;
@@ -73,9 +79,10 @@ export class Performer {
   /** one part of a place, struck. The same call plays it again in the loop it leaves behind, further off */
   part(d, again = 0) {
     const { form, what } = d, v = clamp(d.v ?? 0.4, 0.15, 1), a = again || 0.55 + 0.6 * v, k = d.note || 0, pan = again ? (k % 5) / 2.5 - 0.8 : this.rnd() * 0.8 - 0.4, far = again ? 0.9 : 0.35, K = (kind, o) => this.kit.hit(kind, { pan, hall: far, ...o, amp: (o.amp ?? 0.5) * a }), P = (o) => this.plucks.play({ pan, hall: far, ...o, amp: (o.amp ?? 0.5) * a });
-    if (!again) { this.snap(); this.spot = 1; if (!this.visit || this.visit.id !== d.id) this.visit = { id: d.id, form, notes: [] }; if (this.visit.notes.length < 12) this.visit.notes.push({ t: this.t, d: { ...d } }); }
+    if (!again && what !== 'dyke') { if (!d.chain) this.snap(); this.spot = 1; if (!this.visit || this.visit.id !== d.id) this.visit = { id: d.id, form, notes: [] }; if (this.visit.notes.length < 12) this.visit.notes.push({ t: this.t, d: { ...d } }); }
     const m = this.note(k), f = hz(m), own = (this.track.places || {})[d.id];
     if (own === 'whirl') { P({ f: f * 0.5, to: f, amp: 0.5, dec: 1.4, hold: 0.1, index: 0.55, ratio: 1.002, fold: 0.7, tape: 0.9 }); if (!again) this.cry.play(this.track.owl.cries.chatter, { rate: 0.35 + 0.08 * k, amp: 0.4 * a, tape: 0.9 }); }
+    else if (what === 'dyke') { this.spot = Math.max(this.spot, 0.5); K('snare', { amp: 0.42, tone: 0.34 + 0.03 * k, dec: 0.8, hall: 0.12 }); K('tick', { amp: 0.4, tone: 0.3, dec: 2 }); P({ f: hz(this.note(k % 8)) * 0.5, amp: 0.5, dec: 0.2, index: 0.6, ratio: 1.71, fold: 0.4, hall: 0.2, tape: 0.35 }); if (!d.chain) K('kick', { amp: 0.7, tone: 0.9, dec: 1.4 }); }
     else if (what === 'lochan') { P({ f: f * 1.5, to: f, amp: 0.8, dec: 0.5, index: 0.1, ratio: 2, fold: 0, tape: 0.95, hall: 0.6 }); P({ f: f * 3.02, to: f * 2, amp: 0.16, dec: 0.16, index: 0.5, ratio: 3.7, fold: 0, tape: 0.6, at: this.six * 0.5 }); }
     else if (what === 'cairn') { K('metal', { amp: 0.6, tone: 0.5 * f / 220, dec: d.thrown ? 1.5 : 3.2 }); K('snare', { amp: 0.55, tone: 0.42, dec: 1.2 }); P({ f: f * 0.5, amp: 0.5, dec: 0.28, index: 0.75, ratio: 2.76, fold: 0.5 }); if (d.broke && !again) this.roll(6, 0.07, 0.3 * a, 1.16, 0.4); }
     else if (what === 'stone') { P({ f, amp: 0.66, dec: 2.2, index: 0.34, ratio: 2.756, fold: 0.12, hall: 0.8 }); P({ f: f * 2.74, amp: 0.2, dec: 0.9, index: 0.12, ratio: 1.97, fold: 0, hall: 0.8 }); K('tick', { amp: 0.6, tone: 0.35, dec: 2 }); }
@@ -84,6 +91,7 @@ export class Performer {
     else if (what === 'crag') { K('metal', { amp: 0.5, tone: f / 330, dec: 5, hall: 0.6, tape: 0.5 }); K('tick', { amp: 0.9, tone: 0.6, dec: 3 }); for (let i = 1; i < 5; i++) K('metal', { amp: 0.4 / i, tone: f / 330 * (1 + i * 0.12), dec: 1.4, at: i * this.six * 0.75, tape: 0.3 }); }
     else if (what === 'summit') { P({ f: f * 0.5, to: f * 0.75, amp: 0.6, dec: 1.2, hold: 0.15, index: 0.25, ratio: 0.5, fold: 0.45, tape: 0.4, hall: 0.7 }); this.cry.play(this.track.owl.cries.call, { rate: 0.5 * Math.pow(2, k / 12), amp: 0.3 * a, pan, tape: 0.5 }); }
     else P({ f, amp: 0.5, dec: 0.7, index: 0.3, ratio: 1.41, fold: 0.35, hall: 0.6, tape: 0.5 });
+    if (d.broke && !again && what !== 'cairn' && what !== 'dyke') { K('kick', { amp: 0.95, tone: 0.55, dec: 4 }); K('metal', { amp: 0.6, tone: 0.21, dec: 6, hall: 0.8 }); this.roll(11, 0.035, 0.42 * a, 1.13, 0.36); }
   }
   /** what was played there, laid on the sixteenths of two bars, goes round from now on. Two places at most: the older gives way */
   leave({ id }) {
@@ -192,7 +200,7 @@ export class Performer {
     if (this.queued && this.t >= this.queued.at) { this.edit = null; this.enter(this.queued.stage); this.n = -1; this.left = 0; this.rephased = true; this.slam(0.8); }
     this.left -= n; if (this.left <= 0) { this.left += this.six; this.n++; this.step(); }
     const ease = (v, x, up, down) => v + (x - v) * (1 - Math.exp(-dt / (x > v ? up : down)));
-    this.drive = ease(this.drive, clamp((land.speed - 0.06) / 0.55, 0, 1), 0.5, 1.4); this.still = land.speed < 0.02 ? this.still + dt : 0; this.aloft = land.air ? this.aloft + dt : 0; this.air = ease(this.air, land.air * (this.aloft > 0.9 ? 0.4 : 1), 0.12, this.aloft > 0.9 ? 0.6 : 0.05); this.chop *= Math.exp(-dt / 0.42); this.wind(land.pull || 0); this.slope = ease(this.slope, land.slope, 0.2, 0.3); this.gulf = ease(this.gulf, Math.pow(clamp((land.gulf - 0.45) / 0.5, 0, 1), 1.4), 0.4, 0.8);
+    this.drive = ease(this.drive, clamp((land.speed - 0.06) / 0.55, 0, 1), 0.5, 1.4); this.still = land.speed < 0.02 ? this.still + dt : 0; this.aloft = land.air ? this.aloft + dt : 0; this.air = ease(this.air, land.air * (this.aloft > 0.9 ? 0.4 : 1), 0.12, this.aloft > 0.9 ? 0.6 : 0.05); this.chop *= Math.exp(-dt / 0.42); this.wind(land.pull || 0, dt); this.slope = ease(this.slope, land.slope, 0.2, 0.3); this.gulf = ease(this.gulf, Math.pow(clamp((land.gulf - 0.45) / 0.5, 0, 1), 1.4), 0.4, 0.8);
     if (this.open >= 0) { this.open = Math.min(1, this.open + dt / this.openFor); this.cutTo = this.open > 0.975 ? 0 : 1; }
     if (this.rouse < 1) this.rouse = Math.min(this.stage === 'bare' ? 0.82 : 1, Math.max(this.rouse, this.rouse + dt * (0.017 + 0.012 * this.drive))); this.spot *= Math.exp(-dt / 0.28);
     for (const k of LAYERS) w[k] = ease(w[k], to[k], k === 'bed' ? 1.2 : 1.6, k === 'bed' ? 2.5 : 1.1);
@@ -216,17 +224,19 @@ export class Performer {
     const O = this.ol, P = this.or; this.tape.render(B.tl, B.tr, O, P, B.hl, B.hr, n, 60 / this.track.bpm * (this.variation & 1 ? 0.75 : 1.5), 0.42 + 0.22 * w.choir * (1 - w.dry), 0.4 + 0.4 * this.gulf, this.air > 0.6);
     for (let i = 0; i < n; i++) { O[i] = O[i] * GAIN.tape + bl[i] * bg * duck + B.l[i]; P[i] = P[i] * GAIN.tape + br[i] * bg * duck + B.r[i]; }
     const hg = GAIN.hall * (1 - 0.7 * w.dry) * (1 + 0.5 * w.hush); for (let i = 0; i < n; i++) { B.hl[i] *= hg; B.hr[i] *= hg; } if (on('hall')) this.hall.render(B.hl, B.hr, O, P, n, 4.5 + 6 * w.hush + 2 * w.choir, 3200 + 2600 * w.hush);
-    this.whirl(O, P, n); this.master(O, P, D, L, R, n); this.t += n;
+    this.whirl(O, P, n); this.master(O, P, D, L, R, n); this.power.hz = hz(this.chord.bass); this.power.process(L, R, n); this.t += n;
   }
   /** near the whirlpool the whole of the music goes round: a delay line swung faster and further */
   whirl(l, r, n) {
     const { warp, sr } = this, g = Math.max(this.gulf, 0.32 * (1 - this.rouse)), M = 8191; const depth = sr * (0.0004 + 0.0075 * g), rate = 0.25 + 4.2 * g * g;
     for (let i = 0; i < n; i++) { warp[0][this.ww] = l[i]; warp[1][this.ww] = r[i]; this.wp += rate / sr; if (this.wp > 1) this.wp -= 1; const tap = (b, ph) => { const x = this.ww - depth * (1.1 + Math.sin((this.wp + ph) * 6.2832)) - 2 + 16384, k = Math.floor(x), f = x - k; return b[k & M] * (1 - f) + b[(k + 1) & M] * f; }; const a = tap(warp[0], 0), c = tap(warp[1], 0.25), m = 1 - g * 0.35 * (0.5 + 0.5 * Math.sin(this.wp * 12.566)); l[i] = a * m; r[i] = c * m; this.ww = (this.ww + 1) & M; }
   }
-  /** drawn back: take hold of the last moment, and wind it in halves until it is one turn of the chord's lowest note */
-  wind(x) {
-    this.pullv += ((x > 0.16 ? x : 0) - this.pullv) * 0.06; if (x <= 0.16) { if (x === 0) this.wound = null; return; }
-    if (!this.wound && !this.edit && !this.odd) this.wound = { end: this.rw - 1 + this.ring[0].length * 2, p: 0, g: 0, h: 16 }; const W = this.wound; if (W) { W.want = 2 ** Math.round(4 * (1 - Math.min(1, (x - 0.16) / 0.8))); W.one = this.sr / hz(this.chord.bass); }
+  /** drawn back: nothing for a while, then take hold of the last moment and wind it in halves, over WIND.over seconds, until it is one turn
+   *  of the chord's lowest note. How far it goes is the time held and the strength of the pull together */
+  wind(x, dt) {
+    this.held = x > 0.16 ? this.held + dt : x === 0 ? 0 : this.held; const deep = clamp((this.held - WIND.after) / WIND.over, 0, 1) * (0.4 + 0.6 * clamp((x - 0.16) / 0.7, 0, 1));
+    this.pullv += ((x > 0.16 ? x * deep : 0) - this.pullv) * 0.06; if (x <= 0.16 || this.held < WIND.after) { if (x === 0) this.wound = null; return; }
+    if (!this.wound && !this.edit && !this.odd) this.wound = { end: this.rw - 1 + this.ring[0].length * 2, p: 0, g: 0, h: 16, deep: 0 }; const W = this.wound; if (W) { W.deep = deep; W.want = 2 ** Math.round(4 * (1 - deep)); W.one = this.sr / hz(this.chord.bass); }
   }
   master(l, r, D, L, R, n) {
     const lv = this.loud = (this.loud ?? 0.9) + ((LOUD[this.stage] ?? 1) * (this.scene.lv ?? 1) - (this.loud ?? 0.9)) * (this.hardCut ? 0.2 : 0.01); const { sr, ring, lp } = this, Z = ring[0].length, up = this.rouse, near = up >= 1 ? 1 : 0.42 + 0.58 * up * up, lc = up >= 1 ? 1 : 1 - Math.exp(-6.2832 * 380 * 2 ** (up * 5.4) / sr), hc = 1 - Math.exp(-6.2832 * (25 + 420 * this.air * this.air + 260 * Math.max(0, this.open) ** 2) / sr), cc = 1 - Math.exp(-1 / (sr * 0.004));
@@ -234,7 +244,7 @@ export class Performer {
       let a = (l[i] + tanh(D.l[i] * 1.25) * 0.9) * lv, b = (r[i] + tanh(D.r[i] * 1.25) * 0.9) * lv; this.hp[0] += (a - this.hp[0]) * hc; this.hp[1] += (b - this.hp[1]) * hc; a -= this.hp[0]; b -= this.hp[1];
       if (lc < 1) { lp[0] += (a - lp[0]) * lc; lp[1] += (lp[0] - lp[1]) * lc; lp[2] += (b - lp[2]) * lc; lp[3] += (lp[2] - lp[3]) * lc; a = lp[1] * near; b = lp[3] * near; }
       const Q = this.wound, O = this.odd; if (Q) {                       // the wound loop reads only what is already on the ring
-        const len = Q.one * Q.h, k = Math.floor(Q.end - len + Q.p) % Z, w0 = Math.min(1, Math.min(Q.p, len - Q.p) / Math.min(120, len * 0.15)); Q.g += (1 - Q.g) * 0.0004; const m = Q.g * (0.35 + 0.55 * this.pullv); if (++Q.p >= len) { Q.p = 0; if (Q.want) Q.h = Q.want; }
+        const len = Q.one * Q.h, k = Math.floor(Q.end - len + Q.p) % Z, w0 = Math.min(1, Math.min(Q.p, len - Q.p) / Math.min(120, len * 0.15)); Q.g += (1 - Q.g) * 0.0004; const m = Q.g * Q.deep ** 0.7 * 0.92; if (++Q.p >= len) { Q.p = 0; if (Q.want) Q.h = Q.want; }
         const x = tanh(ring[0][k] * w0 * (1.1 + 1.6 * this.pullv)), y = tanh(ring[1][k] * w0 * (1.1 + 1.6 * this.pullv)); a = a * (1 - 0.8 * m) + x * m; b = b * (1 - 0.8 * m) + y * m;
       } else if (O && !this.edit) {
         const u = O.t / O.n; if (O.mode === 'bits') { const hold = 1 + Math.floor(u * u * 46); if (O.t % hold === 0) { const q = 1 << Math.max(2, Math.round(9 - 7 * u)); O.a = Math.round(a * q) / q; O.b = Math.round(b * q) / q; } a = O.a * (1 - 0.25 * u); b = O.b * (1 - 0.25 * u); } else {

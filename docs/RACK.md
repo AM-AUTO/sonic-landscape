@@ -28,3 +28,15 @@ a **bed**, patched on the desk, with a **track** over it. So far: Corryvreckan. 
 - **Slingshot**: `land.pull` (0..1) holds the last moment and winds it in halves down to one turn of the chord's lowest note. The `sling` event lets it off.
 - `node tools/rack/run.mjs out.json 0 sling` records a run played with shots only.
 - **Places** (`part`): water, struck stone, cairn, bothy, waterfall, crag and summit each have a sound; `track.places` names a glen's one-off. Leave a place with three or more parts struck and that phrase loops on the beat (`leave`, two at most). Waking a place that is no key sets off its own odd event (`DOES`).
+
+## What the stone does to the sound
+- **Drawing back** leaves the music alone for `WIND.after` seconds, then winds it up over `WIND.over` (`performer.js`). A quick push is clean.
+- **Powers** (`src/game/loose.js`, `src/audio/power.js`): iron, glass, hollow and thunder stones lie about every glen. Each changes how the
+  stone rolls and puts the whole mix through its own treatment; the same class serves the rack and the first score.
+- **Breaking**: cairns and dykes go at a touch, house walls and crags take a hard blow or several, standing stones, pillars and the
+  one-offs only once their place has been played. What is broken stays broken.
+- **Owls** (`src/audio/owls.js`): one bird to a glen over either music, tuned to the chord. The recordings are not in the repository
+  (`assets/sounds/` is ignored); without them the layer is silent.
+
+## The colour of each glen
+`src/render/lights.js` DYES: one colour of its own per glen, worn by one thing there. Red belongs to what is happening now, in all of them.

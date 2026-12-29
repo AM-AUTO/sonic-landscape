@@ -27,7 +27,7 @@ import { mulberry32, hash2 } from '../core/rng.js';
 import { COVER, CELL_PX, SCREEN_W, SCREEN_H, seasonOf } from '../world/codes.js';
 import { lookOf, ATMOSPHERES } from './look.js';
 import {
-  createAtmosSteps, atmosSetSheet, atmosUpdate, firstSnowAmount, bankDensity, buildProtect, protGroupText, paintBanks, paintGlint, paintWhirlpool, paintDeer,
+  createAtmosSteps, atmosSetSheet, atmosUpdate, firstSnowAmount, bankDensity, buildProtect, protGroupText, paintBanks, paintGlint, paintWhirlpool,
   squallMask, clearingMask, paintSquallVeil, paintSpindrift, paintWhiteout, paintAurora, paintRainbow,
 } from './atmos.js';
 
@@ -54,7 +54,7 @@ function fract(x) { return x - Math.floor(x); }
  *   dark       extra darkness (storm light) added to the time-of-day darkness
  *   stars      twinkling stars in the dark
  *   effects    atmosphere signatures (atmos.js): seaFret, whirlpool, cloudCap, inversion, thawMist, frostGlint, squalls,
- *              deer, whiteout, aurora, spindrift, clearing, firstSnow, storm. A level's look.signature may add more.
+ *              whiteout, aurora, spindrift, clearing, firstSnow, storm. A level's look.signature may add more.
  *   params     per-effect parameters, e.g. { seaFret: { from: 'W' }, cloudCap: { above: 0.62, lift: true } };
  *              look[name] overrides them.
  * The eight sheets of docs/LEVELS.md, by id; affric / torridon / assynt stay until those levels are retired.
@@ -69,9 +69,9 @@ export const WEATHER = Object.freeze({
   // III December: hard frost, still air and stars, the glen inversion at dawn
   lyon: { mist: 0.18, cloudline: 0.45, woods: 0.1, shadow: 0, rain: 0, rainStyle: 'drizzle', snow: 0, wind: [0.2, 0.05], lightning: null, dark: 0, stars: true,
     effects: ['frostGlint', 'inversion'], params: { inversion: { top: 0.3 } } },
-  // IV midwinter: snow squalls sweep the moor; deer on the skyline
+  // IV midwinter: snow squalls sweep the moor
   rannoch: { mist: 0.3, cloudline: 0.82, woods: 0, shadow: 0.12, rain: 0, rainStyle: 'drizzle', snow: 0.5, wind: [1, 0.22], lightning: null, dark: 0.02, stars: false,
-    effects: ['squalls', 'deer'] },
+    effects: ['squalls'] },
   affric: { mist: 0.62, cloudline: 0.72, woods: 0.35, shadow: 0.06, rain: 0, rainStyle: 'drizzle', snow: 0, wind: [0.5, 0.1], lightning: null, dark: 0, stars: false },
   // VI the wolf-month: the storm, rain bands, lightning, a low cloud cap that does not lift
   coe: { mist: 0.38, cloudline: 0.78, woods: 0.1, shadow: 0.34, rain: 0.82, rainStyle: 'heavy', snow: 0, wind: [1, 0.15], lightning: { min: 8, max: 25 }, dark: 0.08, stars: false,
@@ -972,7 +972,6 @@ export function createFx() {
     void lvl; void MW;
     const night = fx.night;
     const A = fx.atmos, E = fx.effects;
-    if (A && E.has('deer')) paintDeer(A, fb, camX, camY, clock, night);
     if (A && E.has('spindrift')) paintSpindrift(A, fb, camX, camY, clock, fx.weather.wind, night);
     if (!fx.noVeil && A && E.has('squalls')) paintSquallVeil(A, fb, camX, camY, clock, fx.weather.wind, night);
     // ---- chimney smoke

@@ -19,6 +19,7 @@
  *
  * World axes: x east, y south (screen down), z toward the viewer. `rot` is row-major body -> world.
  */
+import { POWERS } from './loose.js';
 import { COVER, CELL_METERS } from '../world/codes.js';
 
 export const BALL_RADIUS = 0.55;      // visual / rolling radius, cells
@@ -114,6 +115,13 @@ export function slingPath(p, world, hx, hy, power, { pass, env = {}, seconds = 2
 const ZERO = Object.freeze({ x: 0, y: 0, hop: false, grip: false });
 
 const FALLBACK = COVER_PHYS[COVER.MOOR];
+
+/** The same ground under a stone that has changed (loose.js POWERS). */
+const changed = new Map();
+function under(cover, physics, power) {
+  const s = physFor(cover, physics), P = power && POWERS[power]; if (!P) return s;
+  const k = power + s.name + s.mu; let v = changed.get(k); if (!v) changed.set(k, (v = surf(s.mu * P.mu, s.crr * P.crr, s.visc * P.visc, Math.min(0.72, s.e * P.e), s.name))); return v;
+}
 
 const isWater = (c) => c === COVER.DEEP || c === COVER.SHALLOW;
 
@@ -213,7 +221,8 @@ function bounce(p, nx, ny, e, kick = 0) {
   return -vn;
 }
 
-function collide(p, world, solid, solids, events) {
+function collide(p, world, solid, solids, events, power = null) {
+  const P = power ? POWERS[power] : null;
   const R = WALL_RADIUS;
   // rock (and the shut gate): circle against cells
   for (let it = 0; it < 2; it++) {
@@ -257,16 +266,19 @@ function collide(p, world, solid, solids, events) {
       if (d >= min) continue;
       const nx = d > 1e-6 ? dx / d : 1, ny = d > 1e-6 ? dy / d : 0;
       const speed = Math.hypot(p.vx, p.vy);
-      if (o.breakable && speed >= BREAK_SPEED && p.vx * nx + p.vy * ny < 0) {
+      // cairns and dykes go at a touch. Walls and standing stones take a real blow, or several: each leaves them weaker
+      const frail = !!o.breakable, dyke = o.kind === 'dyke', tough = (dyke ? 0.8 : frail ? BREAK_SPEED : o.tough || Infinity) * (P ? P.tough : 1), open = frail || (o.tough && (!o.guard || (o.st && o.st.done)));
+      if (open && speed >= (dyke ? 0.8 : 2) && p.vx * nx + p.vy * ny < 0 && (speed >= tough || (!frail && (o.dmg || 0) + (0.45 * speed) / tough >= 1))) {
         // it goes over; the stone ploughs on, knocked a little off its line
         o.down = true;
-        const k = 0.86;
+        const k = Math.max(P ? P.keep : 0, dyke ? 0.98 : frail ? 0.86 : 0.74);
         p.vx = p.vx * k + nx * speed * 0.12; p.vy = p.vy * k + ny * speed * 0.12; p._sx = p.vx; p._sy = p.vy;
         const ev = emitHit(p, events, o.poiId + ':' + o.part, o.kind, Math.max(1, -(p.vx * nx + p.vy * ny)), speed, o.poiId);
         if (ev) { ev.part = o.part; ev.broke = true; }
         continue;
       }
       p.x = ox + nx * (min + 1e-4); p.y = oy + ny * (min + 1e-4);
+      if (open && !frail && speed > 3 && !(p._contact.get(o.poiId + ':' + o.part) > 0)) o.dmg = (o.dmg || 0) + (0.45 * speed) / tough;
       const vn = bounce(p, nx, ny, o.e, o.kick);
       // a part of a place is an instrument: it answers a lighter touch
       if (vn > (o.part === undefined ? 0.8 : speed > 2 ? 0.3 : 0.8)) {
@@ -471,12 +483,12 @@ function turnBy(p, a) {
 
 function substep(p, world, input, h, env, events) {
   const physics = env.physics;
-  const G = GRAVITY * ((physics && physics.gravity) || 1);
+  const G = GRAVITY * ((physics && physics.gravity) || 1) * (env.power ? (p.airborne && POWERS[env.power].air) || POWERS[env.power].gravity : 1);
   if (p.sunk) { stepSink(p, world, h, events); return; }
 
   const cover = world.coverAt(p.x, p.y);
   p.cover = cover;
-  let surface = physFor(cover, physics);
+  const power = env.power || null; let surface = under(cover, physics, power);
   const ix = input.ix, iy = input.iy, mag = input.mag;
   const speed = Math.hypot(p.vx, p.vy);
   const x0 = p.x, y0 = p.y;
@@ -620,9 +632,9 @@ function substep(p, world, input, h, env, events) {
   if (sp2 > MAX_SPEED) { const k = MAX_SPEED / sp2; p.vx *= k; p.vy *= k; p._sx *= k; p._sy *= k; }
 
   p.x += p.vx * h; p.y += p.vy * h;
-  collide(p, world, env.solid, env.solids, events);
+  collide(p, world, env.solid, env.solids, events, power);
   p.cover = world.coverAt(p.x, p.y);
-  surface = physFor(p.cover, physics);
+  surface = under(p.cover, physics, power);
   const H = groundAt(world, p.x, p.y);
   const iced = !!(physics && physics.ice);
 
@@ -789,7 +801,7 @@ export function stepPlayer(p, world, input, dt, pass, events, env = {}) {
     return !pass(cx, cy);
   };
   const stepEnv = {
-    physics: env.physics || null, solids: env.solids || null, solid: solidFn, t: env.t || 0,
+    physics: env.power && POWERS[env.power].floats ? { ...env.physics, ice: true } : env.physics || null, power: env.power || null, solids: env.solids || null, solid: solidFn, t: env.t || 0,
     tethers: env.tethers || null, skimHelp: env.skimHelp || null, rails: env.rails || null,
   };
 

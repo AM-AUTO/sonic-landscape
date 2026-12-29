@@ -19,8 +19,9 @@ export class Listener {
       case 'hit': out.push(e.part === undefined ? ['knock', { v: 0.3 + 0.7 * num(e.impact, 0.4) }] : ['knock', { v: 0.45 }]); break;
       case 'sling': out.push(['sling', { v: num(e.power, 0.5) }]); break;
       case 'land': out.push(['land', { v: 0.3 + 0.7 * num(e.impact, 0.4) }]); break;
-      case 'part': out.push(['part', { id: e.poiId, what: e.structure, form: e.form, kind: e.kind, note: e.note, v: num(e.power, 0.4), broke: !!e.broke, thrown: e.by === 'cairn' }]); break;
-      case 'structure': if (e.phase === 'leave' || e.phase === 'enter') out.push([e.phase, { id: e.poiId, what: e.structure, form: e.form }]); break;
+      case 'part': out.push(['part', { id: e.poiId, what: e.structure, form: e.form, kind: e.kind, note: e.note, v: num(e.power, 0.4), broke: !!e.broke, thrown: e.by === 'cairn', chain: e.by === 'dyke' || e.by === 'blast' }]); break;
+      case 'shock': out.push(['shock', { v: num(e.power, 0.5), kind: e.kind, n: num(e.n) }]); break;
+      case 'structure': if (e.structure === 'dyke') break; if (e.phase === 'leave' || e.phase === 'enter') out.push([e.phase, { id: e.poiId, what: e.structure, form: e.form }]); break;
       case 'skim': out.push(['skim', { n: e.n }]); break;
       case 'gesture': out.push(['gesture', { n: Math.round(num(e.progress) * 3) }]); break;
       case 'poi': if (e.full && !this.woken.has(e.poi.id)) { this.woken.add(e.poi.id); out.push(['wake', { id: e.poi.id, type: e.poi.type, key: this.chain.includes(e.poi.type) ? this.keys[e.poi.type] : null }]); } break;
@@ -30,6 +31,7 @@ export class Listener {
     if (!this.open && state.gateOpen) { this.open = true; out.push(['open', {}]); }
     if (!this.done && state.levelComplete) { this.done = true; out.push(['complete', {}]); }
     land.pull = !show && state.sling ? num(state.sling.power) : 0;
+    land.power = !show && state.power && !state.levelComplete ? state.power.kind : null;
     return { land, events: out };
   }
 }

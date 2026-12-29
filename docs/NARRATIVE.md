@@ -80,7 +80,7 @@ Time conditions on POIs mean more as a result. A dawn rite at midwinter needs a 
 | I | Samhain | 0.55 | ~600, the Paps of Jura only. Snow arrives when the gate opens | sea fret, wind, the whirlpool's roar |
 | II | late November | 0.60 | ~850 | rain turning to sleet, cloud down on Cruachan |
 | III | December | 0.63 | ~650 | hard frost, still air, stars |
-| IV | midwinter | 0.66 | ~450, the moor white | snow showers, deer on the skyline |
+| IV | midwinter | 0.66 | ~450, the moor white | snow showers |
 | V | the solstice | 0.70 | everything on the plateau | white-out by day, the merry dancers by night |
 | VI | the wolf-month (January) | 0.62 | ~800 | storm, lightning in the glen |
 | VII | Imbolc (1 February) | 0.50 | ~750 | clearing, long low light on the sea, last showers |
@@ -125,7 +125,7 @@ Each **rite** below is the level's gate chain, written in the existing condition
   - a lochan, slowly
   - an erratic at **night**
   - a cairn, from above
-- **Field-note seeds:** deer on the skyline at dusk; the milking song; the stone the ice set down.
+- **Field-note seeds:** the milking song; the stone the ice set down.
 
 ### V. The Cairngorm Plateau: the solstice
 - **The legend.** The high ground is hers more than anywhere. On the longest night the merry dancers play over the plateau.
@@ -172,7 +172,6 @@ Each **rite** below is the level's gate chain, written in the existing condition
 - **Daylight as a resource.** The long nights midwinter and the short nights at Bealltainn change how a level plays, with no new rules.
 - **Her presence as sound.** One recurring voice that the album slowly takes away.
 - **The thaw.** Snow retreats around each opened bealach, and across the album.
-- **Deer.** A herd that moves off if you run. Silent at first; later a moving sound source. Only if it earns its keep.
 - **Coming back to the parked between-track beats.** If any return, they would be her: one still image of the stone and one line per track, never a filmstrip. See `docs/PARKED.md`.
 
 ## Copy rules

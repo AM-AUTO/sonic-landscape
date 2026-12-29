@@ -403,6 +403,14 @@ function handleEvents(events) {
         renderer.part?.(ev);
         saveSoon();                                       // what is broken stays broken
         break;
+      case 'power':
+        renderer.power?.(ev);
+        if (ev.kind) say(BANNER.power[ev.kind].title, { kind: 'artefact', sub: BANNER.power[ev.kind].sub, dur: 3.5, now: !ui.messageT || ui.messageKind !== 'artefact' });
+        break;
+      case 'shock':
+        renderer.shock?.(ev);
+        saveSoon();
+        break;
       case 'bothy-near':
         say(BANNER.bothyNear, { dur: 5 });
         break;

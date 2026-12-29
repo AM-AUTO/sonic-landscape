@@ -37,8 +37,9 @@ for (let i = 0; i < LEVELS.length; i++) {
     game.loadLevel(i);
     const a = fuzz(game, 1000 + i, 60);
     if (i % 4 === 0) {                                  // determinism on real ground
-      game.loadLevel(i);
-      assert.equal(fuzz(game, 1000 + i, 60), a);
+      const again = new Game({ levels: LEVELS, buildWorld: () => world });   // a new one: what was broken in the first stays broken there
+      again.loadLevel(i);
+      assert.equal(fuzz(again, 1000 + i, 60), a);
     }
     // and from the foot of every crag and lochan, where a stone could wedge
     for (const q of world.pois.filter((c) => c.type === 'crag' || c.type === 'lochan')) {

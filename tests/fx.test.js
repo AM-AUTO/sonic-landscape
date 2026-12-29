@@ -45,7 +45,7 @@ test('there is a weather entry for every level id, with sane numbers', () => {
   for (const id of ['corryvreckan', 'cruachan', 'lyon', 'rannoch', 'cairngorm', 'cuillin', 'nevis']) assert.equal(WEATHER[id].lightning, null, id);
   assert.ok(WEATHER.torridon.lightning && WEATHER.torridon.shadow >= WEATHER.coe.shadow);
   assert.ok(WEATHER.cairngorm.snow > 0.4 && ['whiteout', 'aurora', 'spindrift'].every((e) => WEATHER.cairngorm.effects.includes(e)));
-  assert.ok(WEATHER.rannoch.snow > 0 && WEATHER.rannoch.effects.includes('squalls') && WEATHER.rannoch.effects.includes('deer'));
+  assert.ok(WEATHER.rannoch.snow > 0 && WEATHER.rannoch.effects.includes('squalls'));
   assert.ok(WEATHER.corryvreckan.effects.includes('seaFret') && WEATHER.corryvreckan.effects.includes('whirlpool') && WEATHER.corryvreckan.effects.includes('firstSnow') && WEATHER.corryvreckan.snow === 0);
   assert.ok(WEATHER.cruachan.rainStyle === 'sleet' && WEATHER.cruachan.effects.includes('cloudCap'));
   assert.ok(WEATHER.lyon.stars && WEATHER.lyon.effects.includes('frostGlint') && WEATHER.lyon.effects.includes('inversion'));
