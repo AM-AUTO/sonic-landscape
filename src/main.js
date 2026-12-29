@@ -562,7 +562,7 @@ function beatAt(clock, ago) {
  * look along the shot, so the pull never has to be corrected for the turning. Straight back throws straight ahead.
  */
 const DRAW_TIME = 0.22;        // how fast the world runs while a moving stone is held
-let aim = null, shot = null, slow = 1;
+let aimT = -1, aimPath = []; let aim = null, shot = null, slow = 1;
 function readSling() {
   const s = input.sling();
   if (ui.screen !== 'play' || !game.state) { aim = null; shot = null; return; }
@@ -583,12 +583,13 @@ function frame(now) {
 
   handleActions(input.consume());
   readSling();
-  ui.aim = aim;
+  if (aim && !(ui.time - aimT < 0.03)) { aimT = ui.time; aimPath = game.foresee(aim.hx, aim.hy, aim.power, 2.4); }
+  if (aim) aim.path = aimPath; ui.aim = aim;
   ui.clock = audio && typeof audio.clock === 'function' ? audio.clock() : null;   // beat phase for the sim and the renderer
 
   const playing = ui.screen === 'play' || ui.screen === 'complete';
   if (playing && game.state) {
-    slow += ((aim && (game.player.speed > 0.6 || game.player.airborne) ? DRAW_TIME : 1) - slow) * Math.min(1, dtReal * 14);
+    slow += ((aim && game.player.speed > 0.6 && !game.player.airborne ? DRAW_TIME : 1) - slow) * Math.min(1, dtReal * 14);
     accumulator += dtReal * SPEED * slow;
     let steps = 0;
     const maxSteps = 8 * SPEED;

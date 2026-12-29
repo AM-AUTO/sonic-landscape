@@ -4,6 +4,9 @@
  *
  *   form    which places are awake decides the stage; a stage is a list of four-bar scenes with real holes in it
  *   edits   waking a place catches the last beat and chops it finer and finer until it is a tone; the new stage lands on the bar
+ *   places  each is made of something: water, struck stone, a wooden house, a cliff, falling water, a hill. Leave one with three or
+ *           more of its parts struck and what you played goes on sounding, on the beat, for the rest of the track
+ *   rouse   it begins almost out of hearing, through the ground, and comes up in half a minute, sooner if the stone is worked
  *   odd     every few bars, and sooner after a hard landing, something goes wrong: the tape stops, runs backwards, drags at half
  *           speed; the key falls; the bits fall out; the drums run up into a tone; or it all goes, but for one owl
  *   sling   drawn back, the last moment is held and wound tighter until it is a note; let go, it breaks
@@ -14,6 +17,8 @@ import { Plucks, Kit, Choir, Cry, Strings, Line, Hall, Tape, Beast, dice, clamp,
 
 const LAYERS = ['bed', 'choir', 'str', 'tune', 'bass', 'rope', 'kit', 'pluck', 'grit', 'hush', 'dry', 'maul', 'iron', 'beast'];
 const GAIN = { bed: 0.5, choir: 0.62, str: 0.2, tune: 0.25, bass: 0.46, rope: 0.24, kit: 0.42, pluck: 0.17, hall: 0.5, tape: 0.55, beast: 1.7, iron: 0.27 };
+/** what waking a place does to the machine, by what the place is */
+const DOES = { bothy: 'void', waterfall: 'drag', crag: 'back', stone: 'fall', trig: 'stop', summit: 'swarm', lochan: 'bits', cairn: 'run' };
 const ODD = ['stop', 'back', 'drag', 'void', 'fall', 'bits', 'run', 'swarm'];
 const LOUD = { bare: 0.74, water: 0.95, stone: 0.95, rise: 0.8, peak: 1.25, record: 1.25, after: 0.9 };
 const N = 128;
@@ -31,14 +36,14 @@ export class Performer {
     this.six = 60 / track.bpm / 4 * sr; this.left = 0; this.n = -1; this.barAt = 0; this.t = 0; this.origin = 0;
     this.woken = new Set(); this.extra = new Set(); this.stage = 'bare'; this.queued = null; this.cycle = 0; this.sceneName = ''; this.scene = {}; this.chord = track.chords.plain[0];
     this.land = { height: 0, slope: 0, speed: 0, ground: 0, gulf: 0, air: 0 }; this.drive = 0; this.still = 0; this.air = 0; this.gulf = 0; this.slope = 0; this.open = -1; this.duck = 0; this.gain = 1; this.hp = [0, 0, 0, 0]; this.dc = [0, 0]; this.cut = 1; this.cutTo = 1; this.log = []; this.fade = 1;
-    this.odd = null; this.oddAt = 3; this.oddLast = []; this.shift = 0; this.shiftTo = 0; this.mute = 1; this.muted = 0; this.chop = 0; this.aloft = 0; this.wound = null; this.pullv = 0;
+    this.rouse = 0; this.lp = [0, 0, 0, 0]; this.visit = null; this.loops = []; this.spot = 0; this.odd = null; this.oddAt = 3; this.oddLast = []; this.shift = 0; this.shiftTo = 0; this.mute = 1; this.muted = 0; this.chop = 0; this.aloft = 0; this.wound = null; this.pullv = 0;
     this.pickScene(0); this.w.bed = 1; this.w.maul = this.to.maul; this.until = this.scene.bars || 4;
   }
 
   // ---- what the game says
   feed(land) { this.land = land; this.rack.land = { height: land.height, slope: land.slope, speed: land.speed, ground: land.ground, gulf: land.gulf, air: land.air }; }
   /** awake: chain types and other places already woken; used when the glen is joined part way through */
-  join({ keys = [], others = [], open = false, done = false }) { for (const k of keys) this.woken.add(k); for (const o of others) this.extra.add(o); this.enter(done ? 'after' : open ? 'peak' : this.formStage()); }
+  join({ keys = [], others = [], open = false, done = false }) { for (const k of keys) this.woken.add(k); for (const o of others) this.extra.add(o); this.rouse = 1; this.enter(done ? 'after' : open ? 'peak' : this.formStage()); }
   event(name, d = {}) {
     if (name === 'contour') { this.rack.gate('contour', d.v ?? 0.6); if (d.major) this.toll(); }
     else if (name === 'knock') { this.rack.gate('knock', d.v ?? 0.5); this.knock(d.v ?? 0.5); }
@@ -46,7 +51,9 @@ export class Performer {
     else if (name === 'sling') this.loose(d);
     else if (name === 'skim') this.plucks.play({ f: hz(this.chord.pad[(d.n || 0) % 4] + 12), amp: 0.4, dec: 0.25, index: 0.35, ratio: 3.01, fold: 0.1, pan: this.rnd() - 0.5, hall: 0.5, tape: 0.9 });
     else if (name === 'gesture') this.plucks.play({ f: hz(this.chord.pad[Math.min(3, d.n || 0)] + 12), amp: 0.3 + 0.1 * (d.n || 0), dec: 0.9, index: 0.12, ratio: 2.76, fold: 0.05, hall: 0.9, tape: 0.3 });
-    else if (name === 'part') this.plucks.play({ f: hz(this.chord.pad[(d.note || 0) % 4] + 12 * (1 + ((d.note || 0) >> 2) % 2)), amp: 0.42, dec: 0.7, index: 0.3, ratio: 1.41, fold: 0.35, pan: this.rnd() * 1.2 - 0.6, hall: 0.6, tape: 0.5 });
+    else if (name === 'part') this.part(d);
+    else if (name === 'enter') this.visit = { id: d.id, form: d.form, notes: [] };
+    else if (name === 'leave') this.leave(d);
     else if (name === 'wake') this.wake(d);
     else if (name === 'opening') { this.open = 0; this.openFor = d.seconds || 18; this.enterAtBar('rise'); }
     else if (name === 'open') { this.open = -1; this.n = -1; this.left = 0; this.barAt = this.t; this.edit = null; this.cutTo = 1; this.cut = 1; this.enter('peak'); this.origin = this.t; this.slam(1); this.rephased = true; }
@@ -54,18 +61,42 @@ export class Performer {
     else if (name === 'end') this.runOut();
   }
   /** let go */
-  loose({ v = 0.5, air }) {
-    this.wound = null; if (v < 0.16) { this.kit.hit('tick', { amp: 0.25, tone: 0.5, dec: 4, hall: 0.4 }); return; } const bare = this.stage === 'bare';
+  loose({ v = 0.5 }) {
+    this.wound = null; this.snap(); this.rouse = Math.min(0.8, this.rouse + 0.05 * v) > this.rouse ? this.rouse + 0.05 * v : this.rouse; if (v < 0.16) { this.kit.hit('tick', { amp: 0.25, tone: 0.5, dec: 4, hall: 0.4 }); return; } const bare = this.stage === 'bare';
     this.kit.hit('kick', { amp: 0.35 + 0.6 * v, tone: 0.62 + 0.2 * v, dec: 2 + 2.5 * v, hall: 0.45 }); this.kit.hit('snare', { amp: 0.12 + 0.34 * v, tone: 0.32, dec: 4 + 5 * v, hall: 0.7, tape: 0.3 });
     if (v > 0.45 && this.t > (this.noRoar || 0)) { this.noRoar = this.t + this.sr * (bare ? 5 : 11); this.beast.roar(hz(this.chord.bass), (bare ? 0.75 : 0.45) * v, 0.5 + v, hz(this.chord.bass + 14)); }
-    if (air) this.cry.play(this.track.owl.cries.call, { rate: 2, amp: 0.25, tape: 0.9, hall: 0.6 }); this.chop = 1;
+    this.chop = 1;
+  }
+  /** what the player does is always heard: a strike pulls the machine out of whatever it had fallen into */
+  snap() { if (this.odd && this.odd.mode !== 'bits') this.odd.n = Math.min(this.odd.n, this.odd.t + 180); if (this.edit && !this.queued) this.edit = null; if (this.muted && this.stage !== 'bare') { this.muted = 0; this.mute = 1; this.after = null; } }
+  note(k, up = 1) { const p = this.chord.pad; return p[((k % 4) + 4) % 4] + 12 * (up + ((k >> 2) % 2)); }
+  /** one part of a place, struck. The same call plays it again in the loop it leaves behind, further off */
+  part(d, again = 0) {
+    const { form, what } = d, v = clamp(d.v ?? 0.4, 0.15, 1), a = again || 0.55 + 0.6 * v, k = d.note || 0, pan = again ? (k % 5) / 2.5 - 0.8 : this.rnd() * 0.8 - 0.4, far = again ? 0.9 : 0.35, K = (kind, o) => this.kit.hit(kind, { pan, hall: far, ...o, amp: (o.amp ?? 0.5) * a }), P = (o) => this.plucks.play({ pan, hall: far, ...o, amp: (o.amp ?? 0.5) * a });
+    if (!again) { this.snap(); this.spot = 1; if (!this.visit || this.visit.id !== d.id) this.visit = { id: d.id, form, notes: [] }; if (this.visit.notes.length < 12) this.visit.notes.push({ t: this.t, d: { ...d } }); }
+    const m = this.note(k), f = hz(m), own = (this.track.places || {})[d.id];
+    if (own === 'whirl') { P({ f: f * 0.5, to: f, amp: 0.5, dec: 1.4, hold: 0.1, index: 0.55, ratio: 1.002, fold: 0.7, tape: 0.9 }); if (!again) this.cry.play(this.track.owl.cries.chatter, { rate: 0.35 + 0.08 * k, amp: 0.4 * a, tape: 0.9 }); }
+    else if (what === 'lochan') { P({ f: f * 1.5, to: f, amp: 0.8, dec: 0.5, index: 0.1, ratio: 2, fold: 0, tape: 0.95, hall: 0.6 }); P({ f: f * 3.02, to: f * 2, amp: 0.16, dec: 0.16, index: 0.5, ratio: 3.7, fold: 0, tape: 0.6, at: this.six * 0.5 }); }
+    else if (what === 'cairn') { K('metal', { amp: 0.6, tone: 0.5 * f / 220, dec: d.thrown ? 1.5 : 3.2 }); K('snare', { amp: 0.55, tone: 0.42, dec: 1.2 }); P({ f: f * 0.5, amp: 0.5, dec: 0.28, index: 0.75, ratio: 2.76, fold: 0.5 }); if (d.broke && !again) this.roll(6, 0.07, 0.3 * a, 1.16, 0.4); }
+    else if (what === 'stone') { P({ f, amp: 0.66, dec: 2.2, index: 0.34, ratio: 2.756, fold: 0.12, hall: 0.8 }); P({ f: f * 2.74, amp: 0.2, dec: 0.9, index: 0.12, ratio: 1.97, fold: 0, hall: 0.8 }); K('tick', { amp: 0.6, tone: 0.35, dec: 2 }); }
+    else if (what === 'bothy') { if (d.kind === 'door') { this.beast.roar(hz(this.chord.bass), 0.7 * a, 0.5, hz(this.chord.bass + 9)); K('kick', { amp: 0.8, tone: 1.4, dec: 1, hall: 0.02 }); } else { K('snare', { amp: 1, tone: 0.28, dec: 1.4, hall: 0.03 }); P({ f: f * 0.5, amp: 1.15, dec: 0.13, index: 0.9, ratio: 1.41, fold: 0.6, hall: 0.03 }); } }
+    else if (what === 'waterfall') { for (let i = 0; i < 4; i++) P({ f: hz(this.note(k + 6 - i)), to: hz(this.note(k + 5 - i)), amp: 0.42 - 0.06 * i, dec: 0.3, index: 0.2, ratio: 3.01, fold: 0.1, tape: 0.5, at: i * this.six * 0.5 }); K('snare', { amp: 0.2, tone: 2.2, dec: 7, hall: 0.8 }); }
+    else if (what === 'crag') { K('metal', { amp: 0.5, tone: f / 330, dec: 5, hall: 0.6, tape: 0.5 }); K('tick', { amp: 0.9, tone: 0.6, dec: 3 }); for (let i = 1; i < 5; i++) K('metal', { amp: 0.4 / i, tone: f / 330 * (1 + i * 0.12), dec: 1.4, at: i * this.six * 0.75, tape: 0.3 }); }
+    else if (what === 'summit') { P({ f: f * 0.5, to: f * 0.75, amp: 0.6, dec: 1.2, hold: 0.15, index: 0.25, ratio: 0.5, fold: 0.45, tape: 0.4, hall: 0.7 }); this.cry.play(this.track.owl.cries.call, { rate: 0.5 * Math.pow(2, k / 12), amp: 0.3 * a, pan, tape: 0.5 }); }
+    else P({ f, amp: 0.5, dec: 0.7, index: 0.3, ratio: 1.41, fold: 0.35, hall: 0.6, tape: 0.5 });
+  }
+  /** what was played there, laid on the sixteenths of two bars, goes round from now on. Two places at most: the older gives way */
+  leave({ id }) {
+    const v = this.visit; this.visit = null; if (!v || v.id !== id || v.notes.length < 3) return; const t0 = v.notes[0].t, span = 32, at = new Map();
+    for (const q of v.notes) { let s = Math.round((q.t - t0) / this.six); if (s >= span) s = (s * 3) % span; while (at.has(s)) s = (s + 1) % span; at.set(s, q.d); }
+    this.loops = [...this.loops.filter((l) => l.id !== id), { id, at, turn: 0 }].slice(-2); this.log.push([+(this.t / this.sr).toFixed(2), 'loop', id]);
   }
   formStage() { const a = this.woken.has('water'), b = this.woken.has('stone'); return b ? 'stone' : a ? 'water' : 'bare'; }
-  wake({ key, id }) {
+  wake({ key, id, type }) {
     if (key) this.woken.add(key); else this.extra.add(id);
     if (this.done || this.open >= 0 || this.stage === 'peak') { this.stutter(0.5, 3); return; }
     this.owl(key ? 'long' : 'fall', key ? 0.5 : 0.75, 0.55);
-    if (key) this.enterAtBar(this.formStage()); else { this.stutter(0.75, 4); }
+    this.rouse = Math.max(this.rouse, 0.75); if (key) this.enterAtBar(this.formStage()); else if (this.stage !== 'bare' && this.stage !== 'after' && !this.after && !this.queued) { this.snap(); this.goWrong(DOES[type]); } else this.stutter(0.75, 4);
   }
   /** the gate has shut behind the record: everything is pulled out at once, and the bed is left standing in the room */
   runOut() { if (this.stage === 'after') return; this.stutter(this.six * 4 / this.sr, 5); this.enter('after'); this.owl('fall', 0.5, 0.6); this.ended = this.t; }
@@ -87,7 +118,7 @@ export class Performer {
     else for (let i = 0; i < 5; i++) this.cry.play(T.chatter, { rate: 0.5 * Math.pow(2, i * 0.55 + (this.rnd() - 0.5) * 0.1), amp: 0.3, pan: i / 2 - 1, tape: 0.9, hall: 0.5, at: i * this.six * 1.5 });
     this.oddAt = this.n + (this.stage === 'peak' || this.stage === 'record' ? 64 : 40) + 8 * (this.rnd() * 6 | 0);
   }
-  enter(stage) { this.oddAt = Math.min(1e9, stage === 'bare' || stage === 'after' ? 1e9 : 56); this.shiftTo = 0; this.mute = 1; this.muted = 0; this.after = null; this.odd = null; this.stage = stage; this.cycle = 0; this.queued = null; this.pickScene(0, true); this.until = this.scene.bars || 4; }
+  enter(stage) { if (stage !== 'bare') this.rouse = 1; this.oddAt = Math.min(1e9, stage === 'bare' || stage === 'after' ? 1e9 : 56); this.shiftTo = 0; this.mute = 1; this.muted = 0; this.after = null; this.odd = null; this.stage = stage; this.cycle = 0; this.queued = null; this.pickScene(0, true); this.until = this.scene.bars || 4; }
   pickScene(i, now) {
     const list = this.track.stages[this.stage]; let name = list[i % list.length];
     const was = this.scene; this.scene = this.track.scenes[name]; this.sceneName = name; for (const k of LAYERS) this.to[k] = this.scene[k] ?? 0;
@@ -112,8 +143,13 @@ export class Performer {
   // ---- every sixteenth
   step() {
     const T = this.track, n = this.n, s = n & 15, bar = n >> 4, rnd = this.rnd, w = this.w, six = this.six;
-    if (this.after && n >= this.after.at) { const d = this.after.do; this.after = null; if (d === 'slam') this.slam(0.85); else if (d === 'home') this.shiftTo = 0; else { this.muted = 0; this.mute = 1; this.slam(1); } }
-    if (this.stage === 'bare' && n === 0) { this.slam(1); this.beast.roar(hz(33), 1, 1.8, hz(40)); this.cry.play(T.owl.cries.long, { rate: 0.25, amp: 0.85, hall: 0.9, tape: 0.9, at: six * 7 }); }
+    if (this.after && n >= this.after.at) { const d = this.after.do; this.after = null; if (d === 'slam') this.slam(0.85); else if (d === 'home') this.shiftTo = 0; else if (d === 'blow') { this.muted = 0; this.mute = 1; this.rouse = 1; this.slam(1); this.beast.roar(hz(33), 1, 1.8, hz(40)); } else { this.muted = 0; this.mute = 1; this.slam(1); } }
+    // the approach: nothing at first but the ground, a voice a long way down, and something with a limp coming nearer. It stops. Then it is here
+    if (this.stage === 'bare' && this.rouse < 1) {
+      if (n === 28 || n === 100) this.cry.play(T.owl.cries.long, { rate: n === 28 ? 0.25 : 0.375, amp: 0.9, hall: 1, tape: 0.9 });
+      if (this.sceneName === 'creep' && bar === this.until - 1 && s === 8) { this.muted = 1; this.mute = 0; this.after = { at: n + 8, do: 'blow' }; }
+    }
+    for (const l of this.loops) { const d = l.at.get(n & 31); if ((n & 31) === 0) l.turn++; if (d && !this.muted && this.stage !== 'after' && !(l.turn % 4 === 3 && rnd() < 0.5)) this.part(l.turn % 3 === 2 && rnd() < 0.3 ? { ...d, note: (d.note || 0) + 2 } : d, 0.34); }
     if (n >= this.oddAt && s % 4 === 0 && !this.edit && !this.odd && !this.queued && this.open < 0 && !this.after && !this.wound && this.stage !== 'bare' && this.stage !== 'after' && this.stage !== 'rise') this.goWrong();
     // iron: a machine with a limp, five against the bar, hauling the drone up and dropping it
     if (w.iron > 0.05 && !this.muted) { const hit = T.iron[n % T.iron.length]; if (hit !== '.' && (hit !== 'x' || rnd() < 0.75)) { const v = (hit === 'X' ? 1 : hit === 'x' ? 0.5 : 0.3) * w.iron * GAIN.iron * (0.8 + 0.4 * rnd()); this.chop = Math.max(this.chop, hit === 'X' ? 1 : 0.6); if (hit === 'X') this.kit.hit('kick', { amp: v * 1.9, tone: 0.6 + 0.12 * rnd(), dec: 3.2, hall: 0.3 }); this.kit.hit(hit === 'o' ? 'tick' : 'metal', { amp: v * 1.2, tone: hit === 'X' ? 0.24 : 0.3 + 0.5 * rnd(), dec: hit === 'o' ? 5 : 3 + 6 * rnd(), pan: rnd() * 1.4 - 0.7, hall: 0.55, tape: rnd() < 0.3 ? 0.9 : 0.1 }); if (rnd() < 0.16) this.roll(5 + rnd() * 9 | 0, 0.04 + 0.05 * rnd(), v * 0.9, 0.8 + 0.3 * rnd(), 0.4); } }
@@ -158,12 +194,13 @@ export class Performer {
     const ease = (v, x, up, down) => v + (x - v) * (1 - Math.exp(-dt / (x > v ? up : down)));
     this.drive = ease(this.drive, clamp((land.speed - 0.06) / 0.55, 0, 1), 0.5, 1.4); this.still = land.speed < 0.02 ? this.still + dt : 0; this.aloft = land.air ? this.aloft + dt : 0; this.air = ease(this.air, land.air * (this.aloft > 0.9 ? 0.4 : 1), 0.12, this.aloft > 0.9 ? 0.6 : 0.05); this.chop *= Math.exp(-dt / 0.42); this.wind(land.pull || 0); this.slope = ease(this.slope, land.slope, 0.2, 0.3); this.gulf = ease(this.gulf, Math.pow(clamp((land.gulf - 0.45) / 0.5, 0, 1), 1.4), 0.4, 0.8);
     if (this.open >= 0) { this.open = Math.min(1, this.open + dt / this.openFor); this.cutTo = this.open > 0.975 ? 0 : 1; }
+    if (this.rouse < 1) this.rouse = Math.min(this.stage === 'bare' ? 0.82 : 1, Math.max(this.rouse, this.rouse + dt * (0.017 + 0.012 * this.drive))); this.spot *= Math.exp(-dt / 0.28);
     for (const k of LAYERS) w[k] = ease(w[k], to[k], k === 'bed' ? 1.2 : 1.6, k === 'bed' ? 2.5 : 1.1);
     for (const k of ['l', 'r', 'hl', 'hr', 'tl', 'tr']) B[k].fill(0); D.l.fill(0); D.r.fill(0); this.ol.fill(0); this.or.fill(0);
     const on = (k) => !this.solo || this.solo.includes(k), quiet = this.done && this.stage === 'after' ? Math.max(0.45, 1 - (this.t - this.ended) / sr / 40) : 1;
     // the bed, always underneath; it swells when the stone is still and gives way to the kick
-    const bl = this.bl.subarray(0, n), br = this.br.subarray(0, n); this.rack.process(bl, br, n); if (w.maul > 0.01) { const m = w.maul, k = 5 + 13 * this.slope + 9 * this.chop + 8 * this.pullv, g = m * 0.52 * (0.24 + 0.78 * this.chop); for (let i = 0; i < n; i++) { const a = bl[i] * k, b = br[i] * k; bl[i] = bl[i] * (1 - 0.55 * m) + tanh(Math.sin(a) * 1.6 + a * 0.3) * g; br[i] = br[i] * (1 - 0.55 * m) + tanh(Math.sin(b * 1.04) * 1.6 + b * 0.3) * g; } }
-    const duck = 1 - 0.55 * this.duck, bg = on('bed') ? GAIN.bed * w.bed * quiet * (1 + 0.15 * Math.min(1, this.still)) : 0;
+    const bl = this.bl.subarray(0, n), br = this.br.subarray(0, n); this.rack.process(bl, br, n); if (w.maul > 0.01) { const m = w.maul, k = 5 + 13 * this.slope + 9 * this.chop + 8 * this.pullv, g = m * 0.52 * Math.min(1, 0.25 + this.rouse) * (0.24 + 0.78 * this.chop); for (let i = 0; i < n; i++) { const a = bl[i] * k, b = br[i] * k; bl[i] = bl[i] * (1 - 0.55 * m) + tanh(Math.sin(a) * 1.6 + a * 0.3) * g; br[i] = br[i] * (1 - 0.55 * m) + tanh(Math.sin(b * 1.04) * 1.6 + b * 0.3) * g; } }
+    const duck = (1 - 0.55 * this.duck) * (1 - 0.4 * this.spot), bg = on('bed') ? GAIN.bed * w.bed * quiet * (1 + 0.15 * Math.min(1, this.still)) : 0;
     this.duck *= Math.exp(-dt / 0.11); this.kit.duck *= 0.5; if (this.kit.duck > this.duck) this.duck = Math.min(1, this.kit.duck);
     for (let i = 0; i < n; i++) { B.hl[i] += bl[i] * bg * 0.12; B.hr[i] += br[i] * bg * 0.12; }
     const rise = this.open >= 0 ? this.open : 0, breath = 0.75 + 0.25 * Math.sin(this.t / sr * 0.36), grit = clamp(w.grit * 0.7 + this.gulf * 0.8, 0, 1);
@@ -183,7 +220,7 @@ export class Performer {
   }
   /** near the whirlpool the whole of the music goes round: a delay line swung faster and further */
   whirl(l, r, n) {
-    const { warp, sr } = this, g = this.gulf, M = 8191; const depth = sr * (0.0004 + 0.0075 * g), rate = 0.25 + 4.2 * g * g;
+    const { warp, sr } = this, g = Math.max(this.gulf, 0.32 * (1 - this.rouse)), M = 8191; const depth = sr * (0.0004 + 0.0075 * g), rate = 0.25 + 4.2 * g * g;
     for (let i = 0; i < n; i++) { warp[0][this.ww] = l[i]; warp[1][this.ww] = r[i]; this.wp += rate / sr; if (this.wp > 1) this.wp -= 1; const tap = (b, ph) => { const x = this.ww - depth * (1.1 + Math.sin((this.wp + ph) * 6.2832)) - 2 + 16384, k = Math.floor(x), f = x - k; return b[k & M] * (1 - f) + b[(k + 1) & M] * f; }; const a = tap(warp[0], 0), c = tap(warp[1], 0.25), m = 1 - g * 0.35 * (0.5 + 0.5 * Math.sin(this.wp * 12.566)); l[i] = a * m; r[i] = c * m; this.ww = (this.ww + 1) & M; }
   }
   /** drawn back: take hold of the last moment, and wind it in halves until it is one turn of the chord's lowest note */
@@ -192,9 +229,10 @@ export class Performer {
     if (!this.wound && !this.edit && !this.odd) this.wound = { end: this.rw - 1 + this.ring[0].length * 2, p: 0, g: 0, h: 16 }; const W = this.wound; if (W) { W.want = 2 ** Math.round(4 * (1 - Math.min(1, (x - 0.16) / 0.8))); W.one = this.sr / hz(this.chord.bass); }
   }
   master(l, r, D, L, R, n) {
-    const lv = this.loud = (this.loud ?? 0.9) + ((LOUD[this.stage] ?? 1) * (this.scene.lv ?? 1) - (this.loud ?? 0.9)) * (this.hardCut ? 0.2 : 0.01); const { sr, ring } = this, Z = ring[0].length, hc = 1 - Math.exp(-6.2832 * (25 + 420 * this.air * this.air + 260 * Math.max(0, this.open) ** 2) / sr), cc = 1 - Math.exp(-1 / (sr * 0.004));
+    const lv = this.loud = (this.loud ?? 0.9) + ((LOUD[this.stage] ?? 1) * (this.scene.lv ?? 1) - (this.loud ?? 0.9)) * (this.hardCut ? 0.2 : 0.01); const { sr, ring, lp } = this, Z = ring[0].length, up = this.rouse, near = up >= 1 ? 1 : 0.42 + 0.58 * up * up, lc = up >= 1 ? 1 : 1 - Math.exp(-6.2832 * 380 * 2 ** (up * 5.4) / sr), hc = 1 - Math.exp(-6.2832 * (25 + 420 * this.air * this.air + 260 * Math.max(0, this.open) ** 2) / sr), cc = 1 - Math.exp(-1 / (sr * 0.004));
     for (let i = 0; i < n; i++) {
       let a = (l[i] + tanh(D.l[i] * 1.25) * 0.9) * lv, b = (r[i] + tanh(D.r[i] * 1.25) * 0.9) * lv; this.hp[0] += (a - this.hp[0]) * hc; this.hp[1] += (b - this.hp[1]) * hc; a -= this.hp[0]; b -= this.hp[1];
+      if (lc < 1) { lp[0] += (a - lp[0]) * lc; lp[1] += (lp[0] - lp[1]) * lc; lp[2] += (b - lp[2]) * lc; lp[3] += (lp[2] - lp[3]) * lc; a = lp[1] * near; b = lp[3] * near; }
       const Q = this.wound, O = this.odd; if (Q) {                       // the wound loop reads only what is already on the ring
         const len = Q.one * Q.h, k = Math.floor(Q.end - len + Q.p) % Z, w0 = Math.min(1, Math.min(Q.p, len - Q.p) / Math.min(120, len * 0.15)); Q.g += (1 - Q.g) * 0.0004; const m = Q.g * (0.35 + 0.55 * this.pullv); if (++Q.p >= len) { Q.p = 0; if (Q.want) Q.h = Q.want; }
         const x = tanh(ring[0][k] * w0 * (1.1 + 1.6 * this.pullv)), y = tanh(ring[1][k] * w0 * (1.1 + 1.6 * this.pullv)); a = a * (1 - 0.8 * m) + x * m; b = b * (1 - 0.8 * m) + y * m;

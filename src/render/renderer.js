@@ -37,7 +37,6 @@ import { drawText } from './font.js';
 import { createWakes } from './wake.js';
 import { fieldLut, finish } from './field.js';
 import { createLand } from './land.js';
-import { slingPath } from '../game/player.js';
 import { LIGHTS, u32 } from './lights.js';
 import { dress, wear } from './skin.js';
 import { createPrint, ruleOf } from './glens.js';
@@ -620,16 +619,17 @@ export function createRenderer(canvas) {
     R.cam.drawX = camX; R.cam.drawY = camY;
     return true;
   }
-  /** where the throw would go: its arc in dots, and the ground it would come down on */
+  /** the way the push would go: a line over the ground that thins as it slows, lifted where the land throws the stone up */
   function drawAim(state, a) {
-    const p = state.player, path = slingPath(p, state.world, a.hx, a.hy, a.power, (state.world.level && state.world.level.physics && state.world.level.physics.gravity) || 1), end = path[path.length - 1], e = {}, up = land.cam.V.up;
-    const every = path.length > 10 ? 4 : 1, run = Math.floor(R.clock * 14) % every; ctx.fillStyle = land.white ? PAL.ink : PAL.snow;
-    for (let i = run; i < path.length - 1; i += every) { const q = path[i]; if (!land.project(q.x, q.y, q.z * up, e)) continue; const r = e.z < 90 ? 2 : 1; ctx.fillRect(Math.round(e.x), Math.round(e.y) - (i < 6 ? 5 : 0), r, r); }
-    // the strain on it, behind the stone, and where it would come down
+    const path = a.path || [], e = {}, up = land.cam.V.up, n = path.length, run = Math.floor(R.clock * 14) % 3, hi = land.white ? PAL.ink : PAL.snow;
+    for (let i = 0; i < n; i++) {
+      const q = path[i]; if (!land.project(q.x, q.y, q.z * up, e)) continue; const air = q.z > 0.4; if (!air && i % 3 !== run && i > 2) continue;
+      ctx.fillStyle = air ? PAL.ember : hi; const r = (e.z < 110 ? 2 : 1) + (air ? 1 : 0); ctx.fillRect(Math.round(e.x), Math.round(e.y), r, r);
+      if (air && land.project(q.x, q.y, 0, e)) ctx.fillRect(Math.round(e.x), Math.round(e.y), 1, 1);
+    }
+    // the strain on it, behind the stone
     const sx = R.stoneScreen.x, sy = R.stoneScreen.y + 10, len = Math.round(6 + 62 * a.power); ctx.fillStyle = PAL.ember; for (let i = 0; i < len; i++) if (a.power >= 1 || i % 6 < 4) ctx.fillRect(sx, sy + i, 1, 1); ctx.fillRect(sx - 4, sy + len, 9, 1);
-    if (path.length < 10) return;
-    if (land.project(end.x, end.y, 0.1, e)) for (let i = 4; i < 9; i++) { ctx.fillRect(Math.round(e.x) - i, Math.round(e.y), 1, 1); ctx.fillRect(Math.round(e.x) + i, Math.round(e.y), 1, 1); ctx.fillRect(Math.round(e.x), Math.round(e.y) - i, 1, 1); }
-    for (const rad of [3.4, 7]) for (let i = 0; i < 44; i++) { ctx.fillStyle = rad > 4 ? (land.white ? PAL.ink : PAL.snow) : PAL.ember; const t = i / 44 * 6.283; if (land.project(end.x + Math.cos(t) * rad, end.y + Math.sin(t) * rad, 0.1, e)) ctx.fillRect(Math.round(e.x), Math.round(e.y), 1, 1); }
+    const end = path[n - 1]; if (!end || !land.project(end.x, end.y, 0, e)) return; ctx.fillStyle = hi; for (let i = 3; i < 7; i++) { ctx.fillRect(Math.round(e.x) - i, Math.round(e.y), 1, 1); ctx.fillRect(Math.round(e.x) + i, Math.round(e.y), 1, 1); }
   }
   const ZERO = { x: 0, y: 0 }, lampNow = { x: 0, y: 0 };
 

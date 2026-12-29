@@ -24,6 +24,8 @@ export default {
   answer: [[3, 69, 2], [6, 71, 1], [9, 67, 4], [18, 64, 2], [21, 67, 1], [23, 62, 6]],
   bass: ['x.....x...o.....', 'x..o......x..o..', 'x.....o.x.......', 'x..x..o...x...o.'],
   rope: [0, 12, 7, 0, 10, 0, 14, 7, 0, 12, 0, 19, 10, 7, 0, 5],
+  // the one place found nowhere else on the record: the Cailleach's tub, played by the whirlpool
+  places: { 'sgriob-caillich': 'whirl' },
   // the opening's machine: X a blow that hauls the drone up, x iron, o a tick. Twenty-one steps, so it never sits on the bar
   iron: 'X....x..X...o....x.o.',
   // k kick, s snare, h tick; capitals are loud
@@ -35,6 +37,10 @@ export default {
   },
   // Four bars each unless `bars` says otherwise; `lv` trims the whole scene. Levels: bed, choir, str(ings), tune, bass, rope, kit. A stage plays its list round, from the top each time it begins.
   scenes: {
+    // the approach, heard through the ground: thirty seconds from nothing to the blow
+    murk: { bars: 3, bed: 1, maul: 0.1, choir: 0.15, grit: 1, hush: 1, chords: 'dark' },
+    stir: { bars: 4, bed: 1, maul: 0.35, iron: 0.45, choir: 0.3, grit: 0.8, hush: 0.6, chords: 'dark' },
+    creep: { bars: 4, bed: 1, maul: 0.75, iron: 0.8, beast: 0.7, str: 0.3, choir: 0.35, grit: 1, chords: 'dark' },
     // the opening: the drone torn and hauled about by something broken, with a voice in it, and holes
     blow: { bars: 2, lv: 1.2, bed: 1, maul: 1, iron: 0.8, beast: 0.5 },
     maw: { bars: 3, lv: 1.05, bed: 1, maul: 0.9, iron: 1, beast: 1, choir: 0.2, grit: 1, chords: 'dark' },
@@ -59,7 +65,7 @@ export default {
     after: { bed: 0.8, choir: 0.3, hush: 1 },
   },
   stages: {
-    bare: ['blow', 'maw', 'hole', 'haul', 'far', 'maw', 'call', 'hole', 'haul', 'floor'],
+    bare: ['murk', 'stir', 'creep', 'blow', 'maw', 'hole', 'haul', 'far', 'maw', 'call', 'hole', 'haul', 'floor'],
     water: ['smear', 'drift', 'smear', 'both', 'hollow', 'both', 'drift', 'floor'],
     stone: ['limp', 'limpTune', 'bone', 'limpTune', 'tear', 'hollow', 'both', 'tear'],
     rise: ['rise'],

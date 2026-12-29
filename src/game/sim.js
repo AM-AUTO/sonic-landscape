@@ -3,7 +3,7 @@
  * See docs/CONTRACTS.md section 2 and docs/CONTRACTS-V3.md for GameState / Event shapes; deviations are noted inline.
  */
 import { COVER, GRID_CELLS, DAY_SECONDS, resonanceSeconds, LEVEL_BPM, CELL_METERS, dayPhase, seasonOf, startTimeOf } from '../world/codes.js';
-import { createPlayer, stepPlayer, settlePlayer, popStone, fireSling, MAX_SPEED } from './player.js';
+import { createPlayer, stepPlayer, settlePlayer, popStone, fireSling, slingPath, MAX_SPEED } from './player.js';
 import { Ground } from './features.js';
 import { PoiSystem, centre, gestureOf, solidsOf, ORBIT_FLING } from './pois.js';
 import {
@@ -375,6 +375,9 @@ export class Game {
     p.vx *= k; p.vy *= k; p._sx *= k; p._sy *= k; p.speed = sp * k;
   }
 
+  /** the way a push would go from where the stone is now */
+  foresee(hx, hy, power, seconds, dt) { return slingPath(this.state.player, this.world, hx, hy, power, { pass: this._pass, env: this._env, seconds, dt }); }
+
   step(input, dt = 1 / 60) {
     const s = this.state;
     if (!s) throw new Error('loadLevel() first');
@@ -395,10 +398,11 @@ export class Game {
     if (this.structures.skims().length) this._env.skimHelp = this.structures.skims().concat(this._env.skimHelp);
     s.beat = typeof input.beat === 'number' ? input.beat : null;
     const x0 = p.x, y0 = p.y;
-    // the slingshot: held, the stone digs in; let go, it flies
-    s.sling = input.draw && !p.sunk && !(p.airborne && p._airShot) ? input.draw : null;
+    // the slingshot: held, the stone digs in; let go, it is pushed off. Let go in the air, it goes as it lands
+    s.sling = input.draw && !p.sunk ? input.draw : null;
     if (s.sling) input = { ...input, grip: true };
-    if (input.fire) fireSling(p, world, input.fire.hx, input.fire.hy, input.fire.power, events);
+    if (input.draw) this._late = null; if (input.fire) this._late = { ...input.fire, until: s.t + 1.5 };
+    if (this._late && !p.airborne && !p.sunk) { const f = this._late; this._late = null; if (s.t < f.until) fireSling(p, world, f.hx, f.hy, f.power, events); }
     s.timeScale = this.structures.timeScale(p);
     stepPlayer(p, world, input, dt * s.timeScale, this._pass, events, this._env);
     // the ground's own instruments

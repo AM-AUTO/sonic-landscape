@@ -23,7 +23,8 @@ a **bed**, patched on the desk, with a **track** over it. So far: Corryvreckan. 
 
 ## The opening, the odd events and the slingshot
 
-- **Opening (`bare`)**: scenes `blow`, `maw`, `hole`, `haul`, `far`. Three layers belong to it: `maul` (the bed folded and hauled up by each blow), `iron` (a 21-step pattern of struck metal) and `beast` (two low tones a semitone apart).
+- **Opening (`bare`)**: `murk`, `stir`, `creep` come up from almost nothing in half a minute (`rouse`, 0..1: level, low-pass and drift; pushes and speed bring it on), stop dead, and land on `blow`. Then `maw`, `hole`, `haul`, `far`. Three layers belong to it: `maul` (the bed folded and hauled up by each blow), `iron` (a 21-step pattern of struck metal) and `beast` (two low tones a semitone apart).
 - **Odd events** (`goWrong`): after the first key place wakes, every few bars one of `stop back drag void fall bits run swarm` happens. The last four are not repeated. A hard landing brings the next one forward.
 - **Slingshot**: `land.pull` (0..1) holds the last moment and winds it in halves down to one turn of the chord's lowest note. The `sling` event lets it off.
 - `node tools/rack/run.mjs out.json 0 sling` records a run played with shots only.
+- **Places** (`part`): water, struck stone, cairn, bothy, waterfall, crag and summit each have a sound; `track.places` names a glen's one-off. Leave a place with three or more parts struck and that phrase loops on the beat (`leave`, two at most). Waking a place that is no key sets off its own odd event (`DOES`).

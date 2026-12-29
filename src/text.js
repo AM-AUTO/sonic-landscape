@@ -83,8 +83,8 @@ export const TITLE = Object.freeze({
   masthead: 'TAE BE WALKIT',
   prompt: 'PRESS ENTER',
   promptTouch: 'TAP TO START',
-  controlsKeys: 'HEIDPHONES · MOUSE: HARL BACK, LET FLEE · ARROWS NUDGE · M MAP · L NOTES',
-  controlsTouch: 'HEIDPHONES · TOUCH: RICHT SIDE: HARL BACK, LET FLEE · LEFT: LEAN',
+  controlsKeys: 'HEIDPHONES · MOUSE: HARL BACK, LET GO · ARROWS NUDGE · M MAP · L NOTES',
+  controlsTouch: 'HEIDPHONES · TOUCH: RICHT SIDE: HARL BACK, LET GO · LEFT: LEAN',
 });
 
 export const SELECT = Object.freeze({
@@ -166,9 +166,9 @@ export const MAP = Object.freeze({
 
 // ------------------------------------------------------------------ track I introduction
 export const INTRO = Object.freeze([
-  'HAUD THE MOUSE, HARL BACK, LET FLEE.',
-  'A WEE PULL ROWS IT. A LANG PULL FLEES IT.',
-  'HARL AGAIN IN THE AIR: YAE MAIR SHOT.',
+  'HAUD THE MOUSE, HARL BACK, LET GO.',
+  'THE HARDER YE HARL, THE FASTER IT ROWS.',
+  'IT FLEES WHAUR THE LAND FLINGS IT.',
   'ARROWS NUDGE. SPACE HAPS. SHIFT BRAKES.',
   'WAUKEN THE THREE SIGNS, SYNE ROW THROUGH.',
   'M: THE SHEET.   L: NOTES.',

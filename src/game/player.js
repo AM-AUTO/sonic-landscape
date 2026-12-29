@@ -65,11 +65,8 @@ export const SKIM_HOP_DECAY = 0.75;
 export const SINK_SECONDS = 1.6;      // sink -> spat out ashore
 export const SPIT_SPEED = 5;          // cells/s it comes out with, the way it was going
 
-// the slingshot: drawn back, let go, thrown over the land
-export const SLING_SPEED = 32;        // cells/s over the ground at full draw
-export const SLING_LOFT = 24;         // cells/s upward at full draw
-export const SLING_PUTT = 0.15;       // a shorter draw than this only rolls the stone along the ground
-export const SLING_GRAVITY = 0.6;    // share of gravity a thrown stone feels until it first comes down
+// the slingshot: drawn back and let go, a push along the ground
+export const SLING_SPEED = 30;        // cells/s at full draw
 
 const LAUNCH_LOOKAHEAD = 0.12;        // s
 const LAUNCH_MARGIN = 0.09;           // cells the ground must fall below the ballistic path
@@ -93,31 +90,28 @@ export const COVER_PHYS = Object.freeze({
 export const ICE_PHYS = surf(0.055, 0.1, 0.004, 0.2, 'ice');
 const FROZEN_BOG = surf(0.45, 0.7, 0.02, 0.15, 'frozen bog');
 
-/** What a draw of `power` (0..1) towards the unit map direction (hx,hy) gives the stone where it lies. */
-export function slingShot(p, world, hx, hy, power) {
-  const k = clamp(power, 0, 1), v = 4 + (SLING_SPEED - 4) * k ** 1.15, up = Math.max(0, (k - SLING_PUTT) / (1 - SLING_PUTT)) ** 0.8 * SLING_LOFT;
-  const g = normalGradient(world, p.x, p.y), rise = clamp((g.gx * hx + g.gy * hy) * v, 0, 12);
-  return { vx: hx * v, vy: hy * v, vz: up > 0 ? up + (p.airborne ? 0 : rise) : 0 };
-}
+/** The speed over the ground that a draw of `power` (0..1) gives. */
+export const slingSpeed = (power) => 3 + (SLING_SPEED - 3) * clamp(power, 0, 1) ** 1.25;
 
-/** The way it would fly: [{ x, y, z (cells above the ground) }], the last one where it comes down. A putt gives a short line. */
-export function slingPath(p, world, hx, hy, power, gravity = 1) {
-  const s = slingShot(p, world, hx, hy, power), h = 1 / 60, G = GRAVITY * gravity * SLING_GRAVITY, out = []; let x = p.x, y = p.y, z = p._za ?? groundAt(world, x, y), vz = s.vz;
-  if (!s.vz && !p.airborne) { let v = Math.hypot(s.vx, s.vy); for (let i = 0; i < 8 && v > 0.8; i++) { x += hx * v * 0.09; y += hy * v * 0.09; const g = normalGradient(world, x, y); v -= (g.gx * hx + g.gy * hy) * GRAVITY * gravity * 0.064 + 0.1; out.push({ x, y, z: 0 }); } if (!out.length) out.push({ x, y, z: 0 }); return out; }   // 0.064: 5/7 of 0.09 s, a ball that rolls
-  for (let t = 0; t < 5; t += h) { x = clamp(x + s.vx * h, 0.5, world.size - 0.5); y = clamp(y + s.vy * h, 0.5, world.size - 0.5); vz -= G * h; z += vz * h; const up = z - groundAt(world, x, y); if (up <= 0 && t > 0.08) { out.push({ x, y, z: 0 }); break; } out.push({ x, y, z: Math.max(0, up) }); }
-  return out;
-}
-
-/** Let go. In the air it can be thrown once more before it lands. */
+/** Let go: a push along the ground, whichever way it was aimed. Any air it gets, it gets from the land. */
 export function fireSling(p, world, hx, hy, power, events) {
-  const m = Math.hypot(hx, hy); if (!(m > 0.5) || !(power > 0.03) || p.sunk || (p.airborne && p._airShot)) return false;
-  hx /= m; hy /= m; if (p._za == null) settlePlayer(p, world);
-  const air = p.airborne, s = slingShot(p, world, hx, hy, power);
-  p.vx = s.vx; p.vy = s.vy; p._sx = s.vx; p._sy = s.vy; p._asleep = false; p.grip = false; p.speed = Math.hypot(p.vx, p.vy); p._skims = 0;
-  if (s.vz) { p.airborne = true; p.airTime = 0; p.vzAir = s.vz; p._grace = 0; p._hopped = false; p._hopT = -1; p._airSaid = true; p._slung = true; events.push({ type: 'air' }); } else p.vzAir = 0;
-  p._airShot = air; events.push({ type: 'sling', power, air });
+  const m = Math.hypot(hx, hy); if (!(m > 0.5) || !(power > 0.03) || p.sunk || p.airborne) return false;
+  if (p._za == null) settlePlayer(p, world); const v = slingSpeed(power);
+  p.vx = p._sx = hx / m * v; p.vy = p._sy = hy / m * v; p._asleep = false; p.grip = false; p.speed = v; p._skims = 0; p.vzAir = 0;
+  events.push({ type: 'sling', power });
   return true;
 }
+
+/** Where that push would take it: a copy of the stone is sent over the same ground by the same rules. [{ x, y, z, v }] */
+export function slingPath(p, world, hx, hy, power, { pass, env = {}, seconds = 2.4, dt = 1 / 60, every = 3 } = {}) {
+  const q = { ...p, rot: [...p.rot], spin: { ...p.spin }, _contact: new Map(p._contact) }, out = [], ev = [];
+  const e = { ...env, solids: (env.solids || []).filter((o) => !o.down && Math.abs(o.x - p.x) + Math.abs(o.y - p.y) < 220).map((o) => ({ ...o })) };
+  q.airborne = false; q.z = 0; if (!fireSling(q, world, hx, hy, power, ev)) return out;
+  for (let i = 1; i <= seconds / dt; i++) { stepPlayer(q, world, ZERO, dt, pass, ev, e); ev.length = 0; if (i % every === 0) out.push({ x: q.x, y: q.y, z: q.z, v: q.speed }); if (q.sunk || (!q.airborne && q.speed < 0.6)) break; }
+  if (!out.length || out[out.length - 1].x !== q.x) out.push({ x: q.x, y: q.y, z: q.z, v: q.speed });
+  return out;
+}
+const ZERO = Object.freeze({ x: 0, y: 0, hop: false, grip: false });
 
 const FALLBACK = COVER_PHYS[COVER.MOOR];
 
@@ -147,7 +141,7 @@ export function createPlayer(x, y) {
     // internals
     _sx: 0, _sy: 0, _wz: 0, _za: null, _asleep: true, _prevElev: null,
     _roll: 0, _deg: 0, _hopPrev: false, _hopBuf: 0, _hopT: -1, _hopped: false, _airSaid: false,
-    _skims: 0, _slung: false, _airShot: false, _grace: 0, _sink: null, _push: 0, _surgeT: 0, _magPrev: 0, _gripPrev: false, _coyote: 0, _stuckT: 0, _stuckX: x, _stuckY: y, _contact: new Map(), _wallCool: 0,
+    _skims: 0, _grace: 0, _sink: null, _push: 0, _surgeT: 0, _magPrev: 0, _gripPrev: false, _coyote: 0, _stuckT: 0, _stuckX: x, _stuckY: y, _contact: new Map(), _wallCool: 0,
   };
 }
 
@@ -220,9 +214,9 @@ function bounce(p, nx, ny, e, kick = 0) {
 }
 
 function collide(p, world, solid, solids, events) {
-  const R = WALL_RADIUS, over = p._slung && p.airborne;    // a thrown stone clears the rock it is above
+  const R = WALL_RADIUS;
   // rock (and the shut gate): circle against cells
-  for (let it = 0; it < 2 && !over; it++) {
+  for (let it = 0; it < 2; it++) {
     const x0 = Math.floor(p.x - R), x1 = Math.floor(p.x + R), y0 = Math.floor(p.y - R), y1 = Math.floor(p.y + R);
     let best = null, depth = 0;
     for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
@@ -623,8 +617,7 @@ function substep(p, world, input, h, env, events) {
   }
 
   const sp2 = Math.hypot(p.vx, p.vy);
-  const cap = p._slung ? SLING_SPEED : MAX_SPEED;
-  if (sp2 > cap) { const k = cap / sp2; p.vx *= k; p.vy *= k; p._sx *= k; p._sy *= k; }
+  if (sp2 > MAX_SPEED) { const k = MAX_SPEED / sp2; p.vx *= k; p.vy *= k; p._sx *= k; p._sy *= k; }
 
   p.x += p.vx * h; p.y += p.vy * h;
   collide(p, world, env.solid, env.solids, events);
@@ -647,7 +640,7 @@ function substep(p, world, input, h, env, events) {
     }
   } else {
     p.airTime += h;
-    let lift = p._slung ? G * SLING_GRAVITY : G;
+    let lift = G;
     if (p._hopT >= 0) {
       p._hopT += h;
       if (input.hop && p._hopT <= HOP_HOLD) lift = G * (1 - HOP_LIFT); else if (!input.hop) p._hopT = -1;
@@ -703,15 +696,10 @@ function substep(p, world, input, h, env, events) {
     }
   } else if (p.airborne && p._grace <= 0 && p._za <= H) {
     p._za = H;
-    if (p._slung && p.cover === COVER.CRAG) {             // down on rock: it springs off again until it is clear
-      const sp = Math.max(6, Math.hypot(p.vx, p.vy) * 0.84), a = Math.atan2(p.vy, p.vx), hard = -p.vzAir;
-      p.vx = Math.cos(a) * sp; p.vy = Math.sin(a) * sp; p._sx = p.vx; p._sy = p.vy; p.vzAir = clamp(hard * 0.5, 7, 15); p.airTime = 0;
-      emitHit(p, events, 'crag', 'crag', Math.max(4, hard), sp);
-    } else { p._slung = false; touchDown(p, world, env, surface, input, events); }
+    touchDown(p, world, env, surface, input, events);
   } else if (!p.airborne && !wet) {
     p._skims = 0;
   }
-  if (!p.airborne || p._skims > 0) { p._slung = false; p._airShot = false; }
   p.z = p.airborne ? Math.max(0, p._za - H) : 0;
   if (!p.airborne) p._za = H;
 
@@ -852,7 +840,7 @@ export function stepPlayer(p, world, input, dt, pass, events, env = {}) {
       if (!p.airborne) leaveGround(p, 4, events, false);
     }
     // inside rock (should not happen): step out to the nearest open cell
-    if (!(p._slung && p.airborne) && solidFn(Math.floor(p.x), Math.floor(p.y))) {
+    if (solidFn(Math.floor(p.x), Math.floor(p.y))) {
       const [sx, sy] = findShore(world, p.x, p.y);
       p.x = sx; p.y = sy; p.vx = 0; p.vy = 0; p._sx = 0; p._sy = 0;
       settlePlayer(p, world);
