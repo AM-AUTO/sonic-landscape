@@ -46,7 +46,7 @@ for (let y = 0; y < PH; y++) for (let x = 0; x < PW; x++) { const dx = x - SW, d
 
 export function createLand() {
   const R = createRelief(), { mx, my, mz, mh, cam } = R, n = SW * SH, back = new Uint32Array(n), pull = new Float32Array(820), p0 = {}, p1 = {}, bits = [], rings = [], watch = [];
-  let w = null, N = 0, id = '', g = GLENS.corryvreckan, G = NEUTRAL, scar = null, cover = null, yaw = 0, last = null, order = [], keep = null, whirl = null, hitT = new Map(), shock = -9, wakeT = -9, wakeAt = null;
+  let crane = 0, w = null, N = 0, id = '', g = GLENS.corryvreckan, G = NEUTRAL, scar = null, cover = null, yaw = 0, last = null, order = [], keep = null, whirl = null, hitT = new Map(), shock = -9, wakeT = -9, wakeAt = null;
 
   function reset(world, spawnYaw) {
     w = world; N = w.size; cover = w.cover; id = w.level && GLENS[w.level.id] ? w.level.id : 'corryvreckan'; g = GLENS[id]; G = g.white ? LIGHT : LIGHTS[id] ? LIGHTS[id].map(u32) : NEUTRAL; scar = new Uint8Array((N * M) ** 2); last = null; bits.length = rings.length = watch.length = 0; hitT = new Map(); shock = wakeT = -9;
@@ -71,9 +71,10 @@ export function createLand() {
   /** s: { x, y, z, vx, vy, clock, beat, dt, still, grip, structures, lamp, wind, open, night } */
   function paint(fb, s) {
     const { clock } = s, speed = Math.hypot(s.vx, s.vy), t = s.still ? 0 : clock;
-    if (!s.still) turn(s.vx, s.vy, s.dt);
+    if (s.aim && !s.still) { const d = Math.atan2(Math.sin(s.aim.yaw - yaw), Math.cos(s.aim.yaw - yaw)); yaw += d * (1 - Math.exp(-Math.min(s.dt, 0.05) * 5)); } else if (!s.still) turn(s.vx, s.vy, s.dt);
+    crane += ((s.aim ? 0.35 + 0.65 * s.aim.power : s.z > 2 ? 0.45 : 0) - crane) * (1 - Math.exp(-Math.min(s.dt, 0.05) * 3));
     if (!s.still && last && s.z < 0.1) { const d = Math.hypot(s.x - last.x, s.y - last.y); if (d < 4) for (let i = 0; i <= d * 4; i++) mark(mix(last.x, s.x, i / (d * 4 + 1)), mix(last.y, s.y, i / (d * 4 + 1)), 0.8 + Math.min(0.6, speed * 0.03), 160); } last = s.z < 0.1 ? { x: s.x, y: s.y } : null;
-    R.cast(s.x, s.y, yaw, s.still ? 1 : 1 - Math.exp(-Math.max(s.dt, 0) * 2.2));
+    R.cast(s.x, s.y, yaw, s.still ? 1 : 1 - Math.exp(-Math.max(s.dt, 0) * 2.2), 1 + 0.8 * crane);
     ground(fb, s, t);
     gate(fb, s);
     bodies(fb, s, t);

@@ -445,8 +445,9 @@ function handleEvents(events) {
 
 // ---------------------------------------------------------------- menu actions
 function handleActions(actions) {
-  for (const a of actions) {
+  for (let a of actions) {
     if (a === 'mute') { toggleSound(); continue; }
+    if (a === 'click') { if (ui.screen === 'play' || ui.screen === 'unfold') continue; a = 'confirm'; }
     switch (ui.screen) {
       case 'title':
         if (a === 'confirm') { ui.screen = 'select'; ui.selected = Math.max(0, lastUnlocked()); }
@@ -556,6 +557,21 @@ function beatAt(clock, ago) {
   const p = clock.phase - (ago * clock.bpm) / 60;
   return Number.isFinite(p) ? ((p % 1) + 1) % 1 : null;
 }
+/**
+ * The slingshot. The pull is read against the view as it was when the stone was grabbed, and the view then swings round to
+ * look along the shot, so the pull never has to be corrected for the turning. Straight back throws straight ahead.
+ */
+const DRAW_TIME = 0.22;        // how fast the world runs while a moving stone is held
+let aim = null, shot = null, slow = 1;
+function readSling() {
+  const s = input.sling();
+  if (ui.screen !== 'play' || !game.state) { aim = null; shot = null; return; }
+  if (!s.down && !s.fired) { aim = null; return; }
+  if (!aim) aim = { yaw0: renderer.yaw };
+  const yaw = aim.yaw0 + Math.atan2(-s.x, s.y), power = Math.min(1, Math.hypot(s.x, s.y));
+  aim.hx = Math.sin(yaw); aim.hy = -Math.cos(yaw); aim.yaw = yaw; aim.power = power;
+  if (s.fired) { shot = { hx: aim.hx, hy: aim.hy, power }; aim = null; }
+}
 /** a lean is given on the screen; the stone is told it on the map, whichever way the view is turned */
 const byView = (i) => ((i.x || i.y) ? { ...i, ...renderer.lean(i.x, i.y) } : i);
 
@@ -566,17 +582,22 @@ function frame(now) {
   ui.time += dtReal;
 
   handleActions(input.consume());
+  readSling();
+  ui.aim = aim;
   ui.clock = audio && typeof audio.clock === 'function' ? audio.clock() : null;   // beat phase for the sim and the renderer
 
   const playing = ui.screen === 'play' || ui.screen === 'complete';
   if (playing && game.state) {
-    accumulator += dtReal * SPEED;
+    slow += ((aim && (game.player.speed > 0.6 || game.player.airborne) ? DRAW_TIME : 1) - slow) * Math.min(1, dtReal * 14);
+    accumulator += dtReal * SPEED * slow;
     let steps = 0;
     const maxSteps = 8 * SPEED;
     while (accumulator >= STEP && steps < maxSteps) {
       const held = autopilot && !autopilot.done ? autopilot.input(game.state) : byView(input.state());
       let inp = ui.screen === 'complete' ? null : held;
       if (inp && ui.clock) inp = { ...inp, beat: beatAt(ui.clock, accumulator - STEP) };
+      if (inp && (aim || shot)) inp = { ...inp, draw: aim, fire: shot };
+      shot = null;
       game.step(inp, STEP);
       if (recorder && !recorder.closed) {
         recorder.push(game.state);

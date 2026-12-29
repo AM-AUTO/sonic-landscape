@@ -3,7 +3,7 @@
  * See docs/CONTRACTS.md section 2 and docs/CONTRACTS-V3.md for GameState / Event shapes; deviations are noted inline.
  */
 import { COVER, GRID_CELLS, DAY_SECONDS, resonanceSeconds, LEVEL_BPM, CELL_METERS, dayPhase, seasonOf, startTimeOf } from '../world/codes.js';
-import { createPlayer, stepPlayer, settlePlayer, popStone, MAX_SPEED } from './player.js';
+import { createPlayer, stepPlayer, settlePlayer, popStone, fireSling, MAX_SPEED } from './player.js';
 import { Ground } from './features.js';
 import { PoiSystem, centre, gestureOf, solidsOf, ORBIT_FLING } from './pois.js';
 import {
@@ -281,6 +281,7 @@ export class Game {
       form: 0,                              // chain types woken so far this level (monotonic)
       awake: [],                            // [{poiId,type,t}] every POI woken this level: the map keeps its mark
       beat: null,                           // beat phase handed in with the input, if any
+      sling: null,                          // {hx,hy,power} while the stone is drawn back
       gateOpen: false,
       // {phase:'shut'|'opening'|'open', p 0..1, opensAt (state.t seconds), seconds, from, to, hum 0..1, early}
       gate: {
@@ -394,6 +395,10 @@ export class Game {
     if (this.structures.skims().length) this._env.skimHelp = this.structures.skims().concat(this._env.skimHelp);
     s.beat = typeof input.beat === 'number' ? input.beat : null;
     const x0 = p.x, y0 = p.y;
+    // the slingshot: held, the stone digs in; let go, it flies
+    s.sling = input.draw && !p.sunk && !(p.airborne && p._airShot) ? input.draw : null;
+    if (s.sling) input = { ...input, grip: true };
+    if (input.fire) fireSling(p, world, input.fire.hx, input.fire.hy, input.fire.power, events);
     s.timeScale = this.structures.timeScale(p);
     stepPlayer(p, world, input, dt * s.timeScale, this._pass, events, this._env);
     // the ground's own instruments

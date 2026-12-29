@@ -355,3 +355,7 @@ The flow is title → album track list (select) → play. A fixed-step loop runs
 The AudioContext is created and resumed on the first user gesture. Progress is saved to localStorage inside try/catch.
 `window.__contours = { game, audio, renderer }` is exposed for verification tools.
 `?level=N&autopilot=1` query params jump straight in for tests.
+
+## Slingshot
+
+`input.sling()` gives `{ down, x, y }` while the mouse (or a finger on the right half) is drawn back, and `{ fired, x, y }` once on release. `main.js` turns it by the view into a map direction and passes `draw` or `fire` = `{ hx, hy, power }` on the step input. `sim` sets `state.sling` while drawn, and emits `{ type: 'sling', power, air }`. `player.js` has `slingShot`, `slingPath` (the arc drawn on screen) and `fireSling`. Drawn, the stone grips and a moving world runs at 0.22 speed. One more shot is allowed before landing. `node tools/slinger.mjs 0 1 2` plays glens with shots only.

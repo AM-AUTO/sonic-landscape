@@ -24,6 +24,8 @@ export default {
   answer: [[3, 69, 2], [6, 71, 1], [9, 67, 4], [18, 64, 2], [21, 67, 1], [23, 62, 6]],
   bass: ['x.....x...o.....', 'x..o......x..o..', 'x.....o.x.......', 'x..x..o...x...o.'],
   rope: [0, 12, 7, 0, 10, 0, 14, 7, 0, 12, 0, 19, 10, 7, 0, 5],
+  // the opening's machine: X a blow that hauls the drone up, x iron, o a tick. Twenty-one steps, so it never sits on the bar
+  iron: 'X....x..X...o....x.o.',
   // k kick, s snare, h tick; capitals are loud
   kits: {
     pulse: ['K.........k.....', '..............h.', '....h.......h...'],
@@ -33,8 +35,12 @@ export default {
   },
   // Four bars each unless `bars` says otherwise; `lv` trims the whole scene. Levels: bed, choir, str(ings), tune, bass, rope, kit. A stage plays its list round, from the top each time it begins.
   scenes: {
-    alone: { bed: 1 },
-    far: { bed: 0.95, choir: 0.35, pluck: 0.5 },
+    // the opening: the drone torn and hauled about by something broken, with a voice in it, and holes
+    blow: { bars: 2, lv: 1.2, bed: 1, maul: 1, iron: 0.8, beast: 0.5 },
+    maw: { bars: 3, lv: 1.05, bed: 1, maul: 0.9, iron: 1, beast: 1, choir: 0.2, grit: 1, chords: 'dark' },
+    hole: { bars: 2, lv: 0.75, bed: 0.35, choir: 0.35, pluck: 0.4, hush: 1, grit: 1, chords: 'dark' },
+    far: { bars: 3, bed: 0.8, maul: 0.35, iron: 0.35, choir: 0.6, grit: 0.7, pluck: 0.5, chords: 'dark' },
+    haul: { bars: 3, bed: 0.8, maul: 0.8, iron: 0.9, beast: 0.5, str: 0.4, tune: 0.45, chords: 'dark' },
     call: { bed: 0.8, choir: 0.5, tune: 0.55, str: 0.2, pluck: 0.5, chords: 'plain' },
     floor: { bed: 0.75, choir: 0.45, str: 0.45, bass: 0.5, tune: 0.35, kit: 0.3, beat: 'pulse', chords: 'plain' },
     smear: { bed: 0.65, choir: 0.7, str: 0.45, tune: 0.8, bass: 0.55, rope: 0.35, kit: 0.35, beat: 'pulse', chords: 'under' },
@@ -53,7 +59,7 @@ export default {
     after: { bed: 0.8, choir: 0.3, hush: 1 },
   },
   stages: {
-    bare: ['alone', 'far', 'call', 'far', 'floor', 'call', 'alone', 'floor'],
+    bare: ['blow', 'maw', 'hole', 'haul', 'far', 'maw', 'call', 'hole', 'haul', 'floor'],
     water: ['smear', 'drift', 'smear', 'both', 'hollow', 'both', 'drift', 'floor'],
     stone: ['limp', 'limpTune', 'bone', 'limpTune', 'tear', 'hollow', 'both', 'tear'],
     rise: ['rise'],

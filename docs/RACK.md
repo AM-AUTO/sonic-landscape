@@ -20,3 +20,10 @@ a **bed**, patched on the desk, with a **track** over it. So far: Corryvreckan. 
 
 ## Checking (none of this replaces listening)
 `node tools/rack/run.mjs` records a run, `render.mjs` renders it (`--solo bed,kit`), `look.py` pictures it, `live.mjs` plays it in a browser.
+
+## The opening, the odd events and the slingshot
+
+- **Opening (`bare`)**: scenes `blow`, `maw`, `hole`, `haul`, `far`. Three layers belong to it: `maul` (the bed folded and hauled up by each blow), `iron` (a 21-step pattern of struck metal) and `beast` (two low tones a semitone apart).
+- **Odd events** (`goWrong`): after the first key place wakes, every few bars one of `stop back drag void fall bits run swarm` happens. The last four are not repeated. A hard landing brings the next one forward.
+- **Slingshot**: `land.pull` (0..1) holds the last moment and winds it in halves down to one turn of the chord's lowest note. The `sling` event lets it off.
+- `node tools/rack/run.mjs out.json 0 sling` records a run played with shots only.

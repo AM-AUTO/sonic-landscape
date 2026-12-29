@@ -28,12 +28,20 @@ for (const [id, G] of Object.entries(GLENS)) {
     for (const [s, list] of Object.entries(T.stages)) for (const n of list) { const c = T.scenes[n]; assert.ok(c, `${s} wants ${n}`); if (c.chords) assert.ok(T.chords[c.chords], n); if (c.beat) assert.ok(T.kits[c.beat]?.every((r) => r.length === 16), n); }
     const level = LEVELS.find((l) => l.id === id); for (const k of level.gate.chain) assert.ok(T.keys[k], k);
   });
-  test(`${id}: it opens quietly, grows as places wake, peaks at the gate and ends on the bed`, () => {
-    const p = new Performer(SR, { ...G, sample: hoot(), seed: 4 }); play(p, 2); const bare = play(p, 6);
+  test(`${id}: it opens on a blow and a hole, grows as places wake, peaks at the gate and ends on the bed`, () => {
+    const p = new Performer(SR, { ...G, sample: hoot(), seed: 4 }); const blow = play(p, 1); let hole = 0, bare = 0; for (let i = 0; i < 20; i++) { const v = play(p, 1); hole = Math.min(hole, v); bare += 10 ** (v / 10) / 20; } bare = 10 * Math.log10(bare);
     p.event('wake', { id: 'x', key: 'water' }); play(p, 3); assert.equal(p.stage, 'water'); const woken = play(p, 6);
     p.event('wake', { id: 'y', key: 'stone' }); p.event('opening', { seconds: 6 }); play(p, 3); assert.equal(p.stage, 'rise'); play(p, 3);
     p.event('open'); assert.equal(p.stage, 'peak'); const peak = play(p, 6); p.event('complete'); play(p, 1); assert.equal(p.stage, 'record'); p.event('end'); assert.equal(p.stage, 'after'); play(p, 8); const after = play(p, 3);
-    assert.ok(woken > bare + 1.5, `${bare} ${woken}`); assert.ok(peak > woken + 1.5, `${woken} ${peak}`); assert.ok(after < peak - 5, `${peak} ${after}`);
+    assert.ok(blow > hole + 7, `${blow} ${hole}`); assert.ok(peak > bare + 2, `${bare} ${peak}`); assert.ok(peak > woken + 1.5, `${woken} ${peak}`); assert.ok(after < peak - 5, `${peak} ${after}`);
+  });
+  test(`${id}: things go wrong with it once a place is awake, never the same one twice running, and it always comes back`, () => {
+    const p = new Performer(SR, { ...G, sample: hoot(), seed: 9 }); play(p, 24); assert.equal(p.log.filter((l) => l[1] === 'odd').length, 0); p.event('wake', { id: 'x', key: 'water' }); let quiet = 0; for (let i = 0; i < 70; i++) { quiet = play(p, 1) < -45 ? quiet + 1 : 0; assert.ok(quiet < 4, 'stuck in silence'); }
+    const odd = p.log.filter((l) => l[1] === 'odd').map((l) => l[2]); assert.ok(odd.length >= 4, odd.join()); odd.forEach((k, i) => assert.ok(k !== odd[i - 1], odd.join())); assert.ok(p.shift === 0 || p.after);
+  });
+  test(`${id}: drawing back winds the sound up and letting go lets it off`, () => {
+    const p = new Performer(SR, { ...G, sample: hoot(), seed: 2 }), land = { height: 0.2, slope: 0.1, speed: 0, ground: 1, gulf: 0, air: 0 }, L = new Float32Array(735), R = new Float32Array(735), run = (secs, pull) => { for (let i = 0; i < secs * 60; i++) { p.feed({ ...land, pull }); p.process(L, R, 735); assert.ok(L.every(Number.isFinite)); } };
+    run(3, 0); run(0.8, 0.4); assert.ok(p.wound); const loose = p.wound.h; run(0.8, 1); assert.ok(p.wound.h < loose && p.wound.h === 1); p.event('sling', { v: 1 }); assert.equal(p.wound, null); run(1, 0); assert.equal(p.wound, null);
   });
   test(`${id}: plays without its recording, and two runs are not the same`, () => {
     const a = new Performer(SR, { ...G, seed: 1 }), b = new Performer(SR, { ...G, seed: 2 }); for (const p of [a, b]) { p.event('wake', { id: 'y', key: 'stone' }); play(p, 14); }

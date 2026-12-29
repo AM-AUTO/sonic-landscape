@@ -159,3 +159,19 @@ export class Tape {
     }
   }
 }
+
+/** Something large under the hill: two low tones a semitone apart shaking each other, torn, through a mouth that opens and shuts. */
+export class Beast {
+  constructor(sr, rnd) { Object.assign(this, { sr, rnd, f: 55, to: 55, p: 0, q: 0, r: 0, e: 0, a: 0, up: 0, len: 1, m: 0.3, mt: 0.6, s: new Float64Array(6) }); }
+  roar(f, amp, len, from = f) { this.f = from; this.to = f; this.a = Math.max(this.a * this.e, amp); this.up = 1; this.len = len; this.mt = 0.5 + 0.5 * this.rnd(); }
+  render(B, n, amp, mouth) {
+    if (this.e < 0.0006 && !this.up) return; const { sr, s, rnd } = this; if (rnd() < 0.02) this.mt = rnd();
+    for (let i = 0; i < n; i++) {
+      if (this.up) { this.e += (1.05 - this.e) * 14 / sr; if (this.e >= 1) this.up = 0; } else this.e -= this.e / (sr * this.len); this.f += (this.to - this.f) * 2.2 / sr; this.m += (this.mt - this.m) * 5 / sr;
+      this.p += this.f / sr; if (this.p > 1) this.p -= 1; this.q += this.f * 1.0595 / sr; if (this.q > 1) this.q -= 1; this.r += this.f * 0.2503 / sr; if (this.r > 1) this.r -= 1;
+      const shake = 0.55 + 0.45 * sn(this.r), x = tanh(sn(this.p + 0.34 * sn(this.q) * this.e) * 5 * this.e * shake + (rnd() - 0.5) * 1.6 * this.e * Math.max(0, sn(this.q))), a = TAU * (170 + 620 * this.m + 500 * mouth) / sr, b = TAU * (720 + 1500 * (1 - this.m) + 900 * mouth) / sr;
+      s[0] += a * s[1]; s[1] += a * (x - s[0] - 0.28 * s[1]); s[2] += b * s[3]; s[3] += b * (x - s[2] - 0.22 * s[3]); s[4] += 0.013 * (x - s[4]);
+      const o = (s[4] * 0.9 + s[1] * 0.42 + s[3] * 0.24) * this.e * this.a * amp; B.l[i] += o * (0.8 + 0.2 * this.m); B.r[i] += o * (1 - 0.2 * this.m); B.hl[i] += s[3] * this.e * this.a * amp * 0.3; B.hr[i] += s[1] * this.e * this.a * amp * 0.2;
+    }
+  }
+}

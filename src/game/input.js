@@ -9,6 +9,9 @@
  *
  * Keys: WASD/arrows lean, Space hop (hold for higher), Shift grip (low gear), M map, L notes, N sound off/on, Esc pause,
  *       Enter confirm, Backspace back. Arrows/WASD (and gamepad d-pad) also emit up/down/left/right actions for menus.
+ * Mouse:  press and pull back, let go to throw (also a finger on the right half). A press that barely moves is a click:
+ *         'confirm'. The wheel is up / down. sling() -> { down, x, y } while held, x,y the pull as a share of a full draw;
+ *         { fired, x, y } once on release.
  * Touch: floating stick in the left 45 % of the target; buttons on the right: hop (hold), grip (hold),
  *        map / notes / pause (tap). Any other tap emits 'confirm'.
  * Gamepad (optional): left stick, A hop (and confirm in menus), B back, Y notes, RB/RT grip, Start pause, Select map.
@@ -24,6 +27,7 @@ const NAV_KEYS = {
 const MOVE_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight', 'Space']);
 const STICK_RADIUS = 56;
 const DEADZONE = 0.18;
+const TAP = 0.06;                 // a pull shorter than this share of a full draw is a click
 
 export function createInput(target) {
   const root = target || (typeof window !== 'undefined' ? window : null);
@@ -38,6 +42,8 @@ export function createInput(target) {
   const heldButtons = new Set();   // touch button ids currently held (by pointer id -> id)
   const pointerButton = new Map(); // pointerId -> button id
   let hopLatch = false;
+  const pull = { id: null, x0: 0, y0: 0, x: 0, y: 0, fired: null };
+  const reach = () => Math.max(90, Math.min(rectOf().height, rectOf().width * 0.56) * 0.34);   // px of a full draw
 
   const rectOf = () => {
     if (root && root.getBoundingClientRect) return root.getBoundingClientRect();
@@ -74,7 +80,7 @@ export function createInput(target) {
     keys.add(c);
   };
   const onKeyUp = (e) => { keys.delete(e.code); };
-  const onBlur = () => { keys.clear(); hopLatch = false; touch.stick.active = false; heldButtons.clear(); pointerButton.clear(); };
+  const onBlur = () => { keys.clear(); hopLatch = false; pull.id = null; pull.fired = null; touch.stick.active = false; heldButtons.clear(); pointerButton.clear(); };
 
   // ---- touch / pointer (only touch & pen are treated as virtual controls)
   const hitButton = (px, py) => {
@@ -83,7 +89,7 @@ export function createInput(target) {
     return null;
   };
   const onPointerDown = (e) => {
-    if (e.pointerType === 'mouse') return;
+    if (e.pointerType === 'mouse') { if (e.button === 0) grab(e); return; }
     const b = hitButton(e.clientX, e.clientY);
     if (b) {
       if (b.hold) { heldButtons.add(b.id); pointerButton.set(e.pointerId, b.id); if (b.id === 'hop') hopLatch = true; } else push(b.id);
@@ -93,9 +99,15 @@ export function createInput(target) {
     if (!touch.stick.active && e.clientX < r.left + r.width * 0.45 && e.clientY > r.top + r.height * 0.25) {
       const s = touch.stick;
       s.active = true; s.id = e.pointerId; s.cx = e.clientX; s.cy = e.clientY; s.x = 0; s.y = 0;
-    } else push('confirm');
+    } else grab(e);
   };
+  const grab = (e) => { if (pull.id !== null) return; pull.id = e.pointerId; pull.x0 = e.clientX; pull.y0 = e.clientY; pull.x = pull.y = 0; };
+  const onWheel = (e) => { const now = Date.now(); if (Math.abs(e.deltaY) > 8 && now - wheelT > 140) { wheelT = now; push(e.deltaY > 0 ? 'down' : 'up'); } };
+  const noMenu = (e) => { if (e.preventDefault) e.preventDefault(); };
+  let wheelT = 0;
   const onPointerMove = (e) => {
+    if (e.pointerId === pull.id && e.buttons & 2) { pull.id = null; return; }           // the other button lets it down gently
+    if (e.pointerId === pull.id) { const r = reach(); pull.x = (e.clientX - pull.x0) / r; pull.y = (e.clientY - pull.y0) / r; return; }
     const s = touch.stick;
     if (!s.active || e.pointerId !== s.id) return;
     let dx = e.clientX - s.cx, dy = e.clientY - s.cy;
@@ -106,6 +118,7 @@ export function createInput(target) {
     s.x = Math.max(-1, Math.min(1, dx / s.radius)); s.y = Math.max(-1, Math.min(1, dy / s.radius));
   };
   const onPointerUp = (e) => {
+    if (e.pointerId === pull.id) { pull.id = null; if (Math.hypot(pull.x, pull.y) < TAP) push('click'); else if (e.type !== 'pointercancel') pull.fired = { x: pull.x, y: pull.y }; return; }
     const s = touch.stick;
     if (s.active && e.pointerId === s.id) { s.active = false; s.x = 0; s.y = 0; }
     const id = pointerButton.get(e.pointerId);
@@ -118,6 +131,8 @@ export function createInput(target) {
     kt.addEventListener('keyup', onKeyUp);
     kt.addEventListener('blur', onBlur);
     root.addEventListener('pointerdown', onPointerDown);
+    root.addEventListener('contextmenu', noMenu);
+    root.addEventListener('wheel', onWheel, { passive: true });
     root.addEventListener('pointermove', onPointerMove);
     root.addEventListener('pointerup', onPointerUp);
     root.addEventListener('pointercancel', onPointerUp);
@@ -167,6 +182,7 @@ export function createInput(target) {
       if (m > 1) { x /= m; y /= m; }
       return { x, y, hop, grip };
     },
+    sling() { const f = pull.fired; pull.fired = null; return f ? { fired: true, x: f.x, y: f.y } : pull.id !== null && Math.hypot(pull.x, pull.y) >= TAP ? { down: true, x: pull.x, y: pull.y } : { down: false }; },
     consume() { if (!queue.length) return queue; const q = queue; queue = []; return q; },
     dispose() {
       if (root && root.removeEventListener) {
@@ -175,6 +191,8 @@ export function createInput(target) {
         kt.removeEventListener('keyup', onKeyUp);
         kt.removeEventListener('blur', onBlur);
         root.removeEventListener('pointerdown', onPointerDown);
+        root.removeEventListener('contextmenu', noMenu);
+        root.removeEventListener('wheel', onWheel);
         root.removeEventListener('pointermove', onPointerMove);
         root.removeEventListener('pointerup', onPointerUp);
         root.removeEventListener('pointercancel', onPointerUp);

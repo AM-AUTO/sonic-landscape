@@ -17,6 +17,7 @@ export class Listener {
     for (const e of state.events || []) switch (e.type) {
       case 'contour': out.push(['contour', { v: e.major ? 1 : 0.6, major: e.major }]); break;
       case 'hit': out.push(e.part === undefined ? ['knock', { v: 0.3 + 0.7 * num(e.impact, 0.4) }] : ['knock', { v: 0.45 }]); break;
+      case 'sling': out.push(['sling', { v: num(e.power, 0.5), air: !!e.air }]); break;
       case 'land': out.push(['land', { v: 0.3 + 0.7 * num(e.impact, 0.4) }]); break;
       case 'part': out.push(['part', { note: e.note }]); break;
       case 'skim': out.push(['skim', { n: e.n }]); break;
@@ -27,6 +28,7 @@ export class Listener {
     if (!this.opening && state.gate && state.gate.phase === 'opening') { this.opening = true; out.push(['opening', { seconds: num(state.gate.opensAt, 18) - num(state.t) }]); }
     if (!this.open && state.gateOpen) { this.open = true; out.push(['open', {}]); }
     if (!this.done && state.levelComplete) { this.done = true; out.push(['complete', {}]); }
+    land.pull = !show && state.sling ? num(state.sling.power) : 0;
     return { land, events: out };
   }
 }

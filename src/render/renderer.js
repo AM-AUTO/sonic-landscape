@@ -37,6 +37,7 @@ import { drawText } from './font.js';
 import { createWakes } from './wake.js';
 import { fieldLut, finish } from './field.js';
 import { createLand } from './land.js';
+import { slingPath } from '../game/player.js';
 import { LIGHTS, u32 } from './lights.js';
 import { dress, wear } from './skin.js';
 import { createPrint, ruleOf } from './glens.js';
@@ -463,7 +464,7 @@ export function createRenderer(canvas) {
     axisView[0] = T[0] * S.ax + T[1] * S.ay; axisView[1] = T[3] * S.ax + T[4] * S.ay; o.axis = axisView; o.time = R.clock; o.rim = 0; o.halo = U.snow;
     rasterBoulder(tile, o);
     for (let i = 0; i < tile.length; i++) { const v = tile[i]; if (v >>> 24) tile[i] = STONE[Math.min(5, ((v & 255) * 0.3 + ((v >> 8) & 255) * 0.59 + ((v >> 16) & 255) * 0.11) / 36 | 0)]; }
-    const lift = stoneLift(p), sx = Math.round(e.x), foot = Math.round(e.y), sy = foot - Math.round(o.r * 0.8) - lift + Math.round(squash * 5), r0 = o.r + 1.4, r1 = o.r + 2.8, q = Math.ceil(r1), out = land.white ? U.ink : U.snow, inn = land.white ? U.snow : U.ink;
+    const lift = Math.min(112, Math.round((p.z || 0) * land.cam.V.up * e.s)), sx = Math.round(e.x), foot = Math.round(e.y), sy = foot - Math.round(o.r * 0.8) - lift + Math.round(squash * 5), r0 = o.r + 1.4, r1 = o.r + 2.8, q = Math.ceil(r1), out = land.white ? U.ink : U.snow, inn = land.white ? U.snow : U.ink;
     if (lift > 2) { for (let x = -7; x <= 7; x++) for (let y = -2; y <= 2; y++) if (x * x / 49 + y * y / 5 <= 1) dotTo(f, sx + x, foot + y, out); for (let y = sy; y < foot; y += 2) dotTo(f, sx, y, U.ember); }      // its place on the ground, and how far off it
     for (let y = -q; y <= q; y++) for (let x = -q; x <= q; x++) { const d = x * x + y * y; if (d <= r1 * r1) dotTo(f, sx + x, sy + y, d > r0 * r0 ? out : inn); }
     for (let y = 0, i = 0; y < TILE; y++) for (let x = 0; x < TILE; x++, i++) if (tile[i] >>> 24) dotTo(f, sx - TILE / 2 + x, sy - TILE / 2 + y, tile[i]);
@@ -605,11 +606,12 @@ export function createRenderer(canvas) {
       x: pl.x, y: pl.y, z: pl.z || 0, vx: pl.vx || 0, vy: pl.vy || 0, clock: R.clock, beat, dt, still: !!dim, calm: calmed, structures: state.structures, awake: (id) => isAwake(state, id), lamp: lampNow,
       wind: weather && weather.wind, lie: rule === 'lies' ? state.lie : null, printed: rule === 'blank' ? print.printed : null, open: state.gateOpen ? 1 : gate.phase === 'opening' ? clamp(gate.p || 0, 0, 1) * 0.98 + 0.02 : 0,
       grip: rule === 'blank' ? clamp((state.survey || 0) * 2, 0, 1) : clamp(awakeOf(state).length / (chain + 1), 0, 1), focus: !!pl.grip, lift: stoneLift(pl),
-      hidden: rule === 'blank' ? (q) => !print.printed(Math.round(q.x), Math.round(q.y)) : null, stone: (f, e) => drawStone(f, state, e),
+      aim: dim ? null : R.ui && R.ui.aim, hidden: rule === 'blank' ? (q) => !print.printed(Math.round(q.x), Math.round(q.y)) : null, stone: (f, e) => drawStone(f, state, e),
     });
     land.paint(fb, landO);
     R.parts.clear(); R.ripples.length = 0; R.yaw = land.yaw;
     ctx.putImageData(fbImg, 0, 0);
+    if (!dim && ui.aim && state.sling) drawAim(state, ui.aim);
     drawNames(state, rule);
     if (!dim) {
       const x = R.stoneScreen.x + 16, y = R.stoneScreen.y - 20;
@@ -617,6 +619,17 @@ export function createRenderer(canvas) {
     }
     R.cam.drawX = camX; R.cam.drawY = camY;
     return true;
+  }
+  /** where the throw would go: its arc in dots, and the ground it would come down on */
+  function drawAim(state, a) {
+    const p = state.player, path = slingPath(p, state.world, a.hx, a.hy, a.power, (state.world.level && state.world.level.physics && state.world.level.physics.gravity) || 1), end = path[path.length - 1], e = {}, up = land.cam.V.up;
+    const every = path.length > 10 ? 4 : 1, run = Math.floor(R.clock * 14) % every; ctx.fillStyle = land.white ? PAL.ink : PAL.snow;
+    for (let i = run; i < path.length - 1; i += every) { const q = path[i]; if (!land.project(q.x, q.y, q.z * up, e)) continue; const r = e.z < 90 ? 2 : 1; ctx.fillRect(Math.round(e.x), Math.round(e.y) - (i < 6 ? 5 : 0), r, r); }
+    // the strain on it, behind the stone, and where it would come down
+    const sx = R.stoneScreen.x, sy = R.stoneScreen.y + 10, len = Math.round(6 + 62 * a.power); ctx.fillStyle = PAL.ember; for (let i = 0; i < len; i++) if (a.power >= 1 || i % 6 < 4) ctx.fillRect(sx, sy + i, 1, 1); ctx.fillRect(sx - 4, sy + len, 9, 1);
+    if (path.length < 10) return;
+    if (land.project(end.x, end.y, 0.1, e)) for (let i = 4; i < 9; i++) { ctx.fillRect(Math.round(e.x) - i, Math.round(e.y), 1, 1); ctx.fillRect(Math.round(e.x) + i, Math.round(e.y), 1, 1); ctx.fillRect(Math.round(e.x), Math.round(e.y) - i, 1, 1); }
+    for (const rad of [3.4, 7]) for (let i = 0; i < 44; i++) { ctx.fillStyle = rad > 4 ? (land.white ? PAL.ink : PAL.snow) : PAL.ember; const t = i / 44 * 6.283; if (land.project(end.x + Math.cos(t) * rad, end.y + Math.sin(t) * rad, 0.1, e)) ctx.fillRect(Math.round(e.x), Math.round(e.y), 1, 1); }
   }
   const ZERO = { x: 0, y: 0 }, lampNow = { x: 0, y: 0 };
 
@@ -685,7 +698,7 @@ export function createRenderer(canvas) {
     resize();
   }
 
-  const renderer = { lean: (x, y) => land.lean(x, y), setWorld, prepareWorld, draw, part, flashContour, ripple, pulse, impact, gesture, hop, skim, resize, _R: R, get scale() { return R.scale; }, fx: R.fx, onLightning: (cb) => R.fx.onLightning(cb) };
+  const renderer = { get yaw() { return land.yaw; }, lean: (x, y) => land.lean(x, y), setWorld, prepareWorld, draw, part, flashContour, ripple, pulse, impact, gesture, hop, skim, resize, _R: R, get scale() { return R.scale; }, fx: R.fx, onLightning: (cb) => R.fx.onLightning(cb) };
   R.stone = freshStone();
   return renderer;
 }

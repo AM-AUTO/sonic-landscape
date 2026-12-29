@@ -20,8 +20,8 @@ export function createRelief() {
   const at = (x, y) => { const fx = clamp(x - 0.5, 0, N - 1.001), fy = clamp(y - 0.5, 0, N - 1.001), i = fx | 0, j = fy | 0, u = fx - i, v = fy - j, q = j * N + i; return (H[q] * (1 - u) + H[q + 1] * u) * (1 - v) + (H[q + N] * (1 - u) + H[q + N + 1] * u) * v; };
 
   /** px, py in cells; yaw 0 looks north and grows clockwise. The camera cranes up over ground that would hide the stone. */
-  function cast(px, py, yaw = 0, ease = 1) {
-    const fx = Math.sin(yaw), fy = -Math.cos(yaw), rx = -fy, ry = fx, g = at(px, py) * k; let need = V.camH;
+  function cast(px, py, yaw = 0, ease = 1, raise = 1) {
+    const fx = Math.sin(yaw), fy = -Math.cos(yaw), rx = -fy, ry = fx, g = at(px, py) * k; let need = V.camH * raise;
     base = base === null ? g : base + clamp(g - base, -60, 60) * Math.min(1, ease * 3);
     for (let z = 12; z < V.z0 - 3; z += 2) for (let s = -3; s <= 3; s += 3) { const t = at(px + fx * (z - V.z0) + rx * s, py + fy * (z - V.z0) + ry * s) * k - g + 1.5; need = Math.max(need, t / (1 - z / V.z0)); }
     need = Math.min(need, 90); lift = lift ? lift + (need - lift) * (need > lift ? Math.min(1, ease * 2.5) : ease * 0.6) : need;
