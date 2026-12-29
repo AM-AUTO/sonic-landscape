@@ -54,7 +54,7 @@ function traceEvent(e, t) {
 
 async function session(id, { seed, length, solo, names, tick }) {
   const ctx = new OfflineAudioContext(2, Math.ceil(length * SR), SR);
-  const audio = await createAudio(ctx, { seed });
+  const audio = await createAudio(ctx, { seed, music: 'score' });
   if (audio.engine && audio.engine.ready) await audio.engine.ready;
   applySolo(audio.engine, solo, names);
   const idx = LEVELS.findIndex((l) => l.id === id);

@@ -13,7 +13,7 @@
  * There are no between-track story screens (parked, see docs/PARKED.md); ?nostory=1 is accepted and ignored.
  */
 import { LEVELS } from './world/levels/index.js';
-import { ARTEFACT_NAMES, TYPE_LABEL, INTRO, PAUSE, BANNER, SOUND, fmt } from './text.js';
+import { ARTEFACT_NAMES, TYPE_LABEL, INTRO, PAUSE, BANNER, SOUND, MUSIC, fmt } from './text.js';
 import { Game } from './game/sim.js';
 import { serialize, deserialize, revealNote } from './game/progression.js';
 import { Autopilot, planChainRoute } from './game/autopilot.js';
@@ -74,6 +74,10 @@ const SOUND_KEY = 'contours.sound.v1';
 const FADE_OUT = 0.3, FADE_IN = 0.2;           // seconds
 const SETTLE = 0.4;                            // the master eases towards its level: let it arrive before suspending
 const SOUND_LINE = 2;                          // how long the line saying so stays up
+const MUSIC_KEY = 'contours.music.v1';
+let music = 'rack';
+try { if (localStorage.getItem(MUSIC_KEY) === 'score') music = 'score'; } catch { /* storage unavailable */ }
+if (params.has('music')) music = params.get('music') === 'old' ? 'score' : 'rack';
 let soundOff = false;
 try { soundOff = localStorage.getItem(SOUND_KEY) === 'off'; } catch { /* storage unavailable */ }
 let soundLineT = 0;
@@ -110,6 +114,17 @@ function toggleSound() {
   sendVolume();
   soundLineT = SOUND_LINE;
 }
+/** The pause sheet: with a line to change the music where a glen has both. */
+function pauseItems() {
+  const two = audio?.canSwitch?.(game.level?.id), items = [...PAUSE.items];
+  if (two) items.push({ id: 'music', label: MUSIC[music] });
+  return items;
+}
+function switchMusic() {
+  music = music === 'rack' ? 'score' : 'rack';
+  try { localStorage.setItem(MUSIC_KEY, music); } catch { /* storage unavailable */ }
+  audio?.setMusic?.(music)?.catch?.((err) => console.error('audio.setMusic', err));
+}
 /** One short line at the top of whatever screen is up. */
 function drawSoundLine() {
   const g = canvas.getContext('2d'), text = soundOff ? SOUND.off : SOUND.on;
@@ -132,7 +147,7 @@ function startAudio() {
   if (!AC) return;
   audioCtx = new AC({ latencyHint: 'playback' });
   audioStarting = import('./audio/index.js')
-    .then((m) => m.createAudio(audioCtx, { seed: (Date.now() >>> 0) ^ 0x5eed }))
+    .then((m) => m.createAudio(audioCtx, { seed: (Date.now() >>> 0) ^ 0x5eed, music }))
     .then((a) => {
       audio = a;
       sentVolume = 1;
@@ -452,10 +467,11 @@ function handleActions(actions) {
         else if (a === 'down') ui.selected = (ui.selected + 1) % ui.items.length;
         else if (a === 'pause' || a === 'back') ui.screen = 'play';
         else if (a === 'confirm') {
-          const item = PAUSE.items[ui.selected].id;
+          const item = pauseItems()[ui.selected]?.id;
           if (item === 'resume') ui.screen = 'play';
           else if (item === 'notes') openNotes('pause');
           else if (item === 'map') ui.screen = 'map';
+          else if (item === 'music') switchMusic();
           else if (item === 'tracks') { ui.screen = 'select'; ui.selected = game.levelIndex; }
         }
         break;
@@ -609,6 +625,7 @@ function frame(now) {
   }
 
   ui.levels = LEVELS;
+  if (ui.screen === 'pause') ui.items = pauseItems().map((it) => it.label);
   ui.touch = input.touch;
   ui.touchVisible = touchSeen;
   ui.unlocked = game.progress.unlocked;

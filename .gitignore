@@ -2,3 +2,5 @@ node_modules/
 coverage/
 .DS_Store
 out/
+# recordings loaded on the desk: rights unknown, so they stay out of the public repository
+assets/sounds/

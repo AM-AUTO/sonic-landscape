@@ -110,6 +110,9 @@ export const PAUSE = Object.freeze({
   footer: 'ESC ROW ON · N SOUND',
 });
 
+/** On the pause sheet of a glen with two musics: the bed and its track, or the first score. */
+export const MUSIC = Object.freeze({ rack: 'MUSIC: NEW', score: 'MUSIC: AULD' });
+
 /** The line shown when N switches the sound. */
 export const SOUND = Object.freeze({ on: 'SOUND ON', off: 'SOUND AFF' });
 

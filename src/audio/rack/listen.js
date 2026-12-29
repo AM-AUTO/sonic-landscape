@@ -1,0 +1,32 @@
+/** Turns the game's state into what a Performer hears: the land's voltages, and events. Shared by the game and the renderer. */
+import { signals } from '../../../desk/rack.js';
+const num = (v, d = 0) => (Number.isFinite(v) ? v : d);
+export class Listener {
+  constructor(level, track) { this.keys = track.keys; this.whirl = (level.physics && level.physics.whirl) || { x: -999, y: -999 }; this.chain = (level.gate && level.gate.chain) || []; this.woken = new Set(); this.band = null; this.open = false; this.opening = false; this.done = false; this.playing = false; this.over = false; }
+  /** what is already true of a run joined part way */
+  joined(state) {
+    const awake = state.awake || []; for (const a of awake) this.woken.add(a.poiId); this.open = !!state.gateOpen; this.opening = this.open || !!(state.gate && state.gate.phase === 'opening'); this.done = !!state.levelComplete;
+    return { keys: awake.filter((a) => this.chain.includes(a.type)).map((a) => this.keys[a.type]).filter(Boolean), others: awake.filter((a) => !this.chain.includes(a.type)).map((a) => a.poiId), open: this.opening, done: false };
+  }
+  read(state) {
+    const out = [], show = state.playback && state.playback.sample ? state.playback.sample : null, p = state.player || {};
+    const land = show ? signals([num(show.x) * 10, num(show.y) * 10, num(show.elev), 14, Math.min(150, num(show.speed) * 10), num(show.cover), 0], this.whirl)
+      : signals([num(p.x) * 10, num(p.y) * 10, num(p.elevation), Math.atan(Math.abs(num(p.slope))) * 57.3, num(p.speed) * 10, num(p.cover), p.airborne ? 1 : 0], this.whirl);
+    if (show) { this.playing = true; const b = Math.floor(num(show.elev) / 20); if (this.band !== null && b !== this.band) out.push(['contour', { v: 0.6 }]); this.band = b; }
+    else if (this.playing) { this.playing = false; this.over = true; out.push(['end', {}]); }
+    for (const e of state.events || []) switch (e.type) {
+      case 'contour': out.push(['contour', { v: e.major ? 1 : 0.6, major: e.major }]); break;
+      case 'hit': out.push(e.part === undefined ? ['knock', { v: 0.3 + 0.7 * num(e.impact, 0.4) }] : ['knock', { v: 0.45 }]); break;
+      case 'land': out.push(['land', { v: 0.3 + 0.7 * num(e.impact, 0.4) }]); break;
+      case 'part': out.push(['part', { note: e.note }]); break;
+      case 'skim': out.push(['skim', { n: e.n }]); break;
+      case 'gesture': out.push(['gesture', { n: Math.round(num(e.progress) * 3) }]); break;
+      case 'poi': if (e.full && !this.woken.has(e.poi.id)) { this.woken.add(e.poi.id); out.push(['wake', { id: e.poi.id, key: this.chain.includes(e.poi.type) ? this.keys[e.poi.type] : null }]); } break;
+      default: break;
+    }
+    if (!this.opening && state.gate && state.gate.phase === 'opening') { this.opening = true; out.push(['opening', { seconds: num(state.gate.opensAt, 18) - num(state.t) }]); }
+    if (!this.open && state.gateOpen) { this.open = true; out.push(['open', {}]); }
+    if (!this.done && state.levelComplete) { this.done = true; out.push(['complete', {}]); }
+    return { land, events: out };
+  }
+}

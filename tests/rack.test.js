@@ -1,0 +1,48 @@
+/** The bed and the track over it: the patch is sound, the form follows the stone, and nothing depends on the recording. */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { TYPES, RACK } from '../desk/rack.js';
+import { GLENS } from '../src/audio/rack/glens.js';
+import { Performer } from '../src/audio/rack/performer.js';
+import { Listener } from '../src/audio/rack/listen.js';
+import { TRACKS } from '../src/audio/v3/tracks/index.js';
+import { LEVELS } from '../src/world/levels/index.js';
+import { LEVEL_BPM } from '../src/world/codes.js';
+
+const SR = 22050, land = { height: 0.2, slope: 0.4, speed: 0.4, ground: 0.5, gulf: 0, air: 0 };
+const hoot = () => Float32Array.from({ length: SR * 16 }, (_, i) => (i % (SR * 4) < SR ? 0.6 : 0) * Math.sin(i / SR * 652 * 2 * Math.PI));
+function play(p, secs, over = {}) {
+  const n = Math.floor(secs * SR), L = new Float32Array(n), R = new Float32Array(n); let e = 0;
+  for (let i = 0; i < n; i += 512) { p.feed({ ...land, ...over }); if (i % 5120 === 0) p.event('contour', { v: 0.6 }); p.process(L.subarray(i, i + 512), R.subarray(i, i + 512), Math.min(512, n - i)); }
+  for (let i = 0; i < n; i++) { assert.ok(Math.abs(L[i]) <= 1 && Math.abs(R[i]) <= 1, 'finite and inside full scale'); e += L[i] ** 2 + R[i] ** 2; }
+  return 10 * Math.log10(e / n / 2 + 1e-12);
+}
+for (const [id, G] of Object.entries(GLENS)) {
+  test(`${id}: every cable and knob of the bed exists on the desk`, () => {
+    const type = (m) => TYPES[RACK.find((r) => r.id === m)?.type];
+    for (const [a, b, v] of [...G.bed.cables, ...G.track.bedCables]) { const [am, ao] = a.split('.'), [bm, bi] = b.split('.'); assert.ok(type(am)?.outs.includes(ao), a); assert.ok(type(bm)?.ins.includes(bi), b); assert.ok(Number.isFinite(v)); }
+    for (const [k, v] of Object.entries(G.bed.knobs)) { const [m, q] = k.split('.'), d = type(m)?.knobs.find((x) => x.id === q); assert.ok(d && v >= d.min && v <= d.max, `${k} ${v}`); }
+  });
+  test(`${id}: the form is whole, and the beat is the one the physics expects`, () => {
+    const T = G.track; assert.equal(T.bpm, LEVEL_BPM[id]);
+    for (const [s, list] of Object.entries(T.stages)) for (const n of list) { const c = T.scenes[n]; assert.ok(c, `${s} wants ${n}`); if (c.chords) assert.ok(T.chords[c.chords], n); if (c.beat) assert.ok(T.kits[c.beat]?.every((r) => r.length === 16), n); }
+    const level = LEVELS.find((l) => l.id === id); for (const k of level.gate.chain) assert.ok(T.keys[k], k);
+  });
+  test(`${id}: it opens quietly, grows as places wake, peaks at the gate and ends on the bed`, () => {
+    const p = new Performer(SR, { ...G, sample: hoot(), seed: 4 }); play(p, 2); const bare = play(p, 6);
+    p.event('wake', { id: 'x', key: 'water' }); play(p, 3); assert.equal(p.stage, 'water'); const woken = play(p, 6);
+    p.event('wake', { id: 'y', key: 'stone' }); p.event('opening', { seconds: 6 }); play(p, 3); assert.equal(p.stage, 'rise'); play(p, 3);
+    p.event('open'); assert.equal(p.stage, 'peak'); const peak = play(p, 6); p.event('complete'); play(p, 1); assert.equal(p.stage, 'record'); p.event('end'); assert.equal(p.stage, 'after'); play(p, 8); const after = play(p, 3);
+    assert.ok(woken > bare + 1.5, `${bare} ${woken}`); assert.ok(peak > woken + 1.5, `${woken} ${peak}`); assert.ok(after < peak - 5, `${peak} ${after}`);
+  });
+  test(`${id}: plays without its recording, and two runs are not the same`, () => {
+    const a = new Performer(SR, { ...G, seed: 1 }), b = new Performer(SR, { ...G, seed: 2 }); for (const p of [a, b]) { p.event('wake', { id: 'y', key: 'stone' }); play(p, 14); }
+    assert.notDeepEqual(a.rows.flat().concat(a.line, a.turn, a.variation), b.rows.flat().concat(b.line, b.turn, b.variation));
+  });
+  test(`${id}: the first score is still there to go back to`, () => assert.ok(Object.values(TRACKS).some((t) => t.id === id)));
+}
+test('a place wakes once, and a run joined part way starts where it is', () => {
+  const level = LEVELS[0], G = GLENS.corryvreckan, ear = new Listener(level, G.track), poi = level.pois.find((q) => q.type === 'lochan'), st = { t: 1, player: { x: 1, y: 1 }, events: [{ type: 'poi', full: true, poi }] };
+  assert.deepEqual(ear.read(st).events.map((e) => e[0]), ['wake']); assert.equal(ear.read(st).events.length, 0);
+  const late = new Listener(level, G.track).joined({ awake: [{ poiId: poi.id, type: 'lochan' }], gateOpen: false }); assert.deepEqual(late.keys, ['water']);
+});

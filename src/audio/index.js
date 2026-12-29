@@ -1,5 +1,8 @@
 /**
- * CONTOURS audio — public facade (v3: the rolling stone). The music lives in ./v3 (docs/ALBUM.md).
+ * CONTOURS audio — public facade. Two kinds of music sit behind it:
+ *   ./rack  a bed patched on the desk with a track played over it (docs/RACK.md); so far Corryvreckan
+ *   ./v3    the first score (docs/ALBUM.md), still complete: every other glen plays it, and setMusic('score') brings it
+ *           back to a glen that has moved over, at any moment
  *
  *   const audio = await createAudio(ctx, { seed });
  *   await audio.setLevel(level);   // bakes the level's drum kits in slices; hold the level start on it (or audio.ready).
@@ -21,6 +24,7 @@
 import { createEngineV3 } from './v3/engine.js';
 import * as voices from './v3/voices/index.js';
 import { Score } from './v3/score.js';
+import { createRack } from './rack/index.js';
 
 /** shallow copy of a GameState with a replaced `events` array */
 export function withEvents(state, events) {
@@ -39,7 +43,32 @@ async function bakeTables(ctx, engine) {
   }
 }
 
-export async function createAudio(ctx, { seed = 1 } = {}) {
+export async function createAudio(ctx, { seed = 1, music = 'rack' } = {}) {
+  const old = await createScore(ctx, { seed });
+  const rack = await createRack(ctx, { seed }).catch((e) => { console.error('[audio] the rack is not available:', e); return null; });
+  let level = null, vol = 1, last = null;
+  const patched = (id = level && level.id) => music === 'rack' && !!rack && rack.has(id);
+  const volumes = () => { const p = patched(); old.setMasterVolume(p ? 0 : vol); if (rack) rack.volume(p ? vol : 0); };
+  const put = async (state) => { const def = level; if (patched()) await rack.load(def, state); else { if (rack) rack.stop(); await old.setLevel(def); } if (level === def) volumes(); };
+  const both = {
+    rack,
+    setLevel(def) { level = def; last = null; return put(null); },
+    get ready() { return patched() ? Promise.resolve() : old.ready; },
+    update(state) { if (state.level && (!level || state.level.id !== level.id)) this.setLevel(state.level); last = state; if (patched()) rack.update(state); else old.update(state); },
+    recordSeconds(state) { return patched() ? 27 : old.recordSeconds(state); },
+    clock() { return patched() ? rack.clock() : old.clock(); },
+    finaleCue() { return patched() ? null : old.finaleCue(); },
+    setMasterVolume(v) { vol = v; volumes(); },
+    /** 'rack' or 'score'; heard at once, from where the stone now is */
+    get music() { return music; },
+    canSwitch: (id) => !!rack && rack.has(id),
+    setMusic(m) { if (m === music) return Promise.resolve(); music = m; return level ? put(last) : Promise.resolve(); },
+    dispose() { if (rack) rack.dispose(); old.dispose(); },
+  };
+  return Object.create(old, Object.getOwnPropertyDescriptors(both));
+}
+
+async function createScore(ctx, { seed = 1 } = {}) {
   const engine = await createEngineV3(ctx, { seed });
   await voices.loadV3Worklets(ctx);
   await bakeTables(ctx, engine);
