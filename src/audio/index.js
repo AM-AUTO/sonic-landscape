@@ -72,12 +72,21 @@ export async function createAudio(ctx, { seed = 1, music = 'rack' } = {}) {
   return Object.create(old, Object.getOwnPropertyDescriptors(both));
 }
 
+async function powerStage(ctx) {
+  try {
+    await within(8000, ctx.audioWorklet.addModule(new URL('./power-worklet.js', import.meta.url)));
+    return new AudioWorkletNode(ctx, 'stone-power', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] });
+  } catch (e) { console.error('[audio] no power stage:', e); const g = ctx.createGain(); g.port = { postMessage() {} }; return g; }
+}
+const within = (ms, p) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('timed out')), ms))]);
+
 async function createScore(ctx, { seed = 1 } = {}) {
   const engine = await createEngineV3(ctx, { seed });
   await voices.loadV3Worklets(ctx);
   await bakeTables(ctx, engine);
   // a changed stone changes the whole mix (power.js): the last thing in the chain
-  await ctx.audioWorklet.addModule(new URL('./power-worklet.js', import.meta.url)); const out = engine.masterNodes.finalGain, power = new AudioWorkletNode(ctx, 'stone-power', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] }); out.disconnect(); out.connect(power); power.connect(ctx.destination); let now = null, bpm = 0;
+  // if it cannot be had, the music goes straight through
+  const out = engine.masterNodes.finalGain, power = await powerStage(ctx); out.disconnect(); out.connect(power); power.connect(ctx.destination); let now = null, bpm = 0;
   const change = (state) => {
     const kind = state.power && !state.levelComplete ? state.power.kind : null; if (kind !== now) { now = kind; const b = score.clock().bpm; if (b && b !== bpm) { bpm = b; power.port.postMessage({ tune: [bpm, 55] }); } power.port.postMessage({ set: kind }); }
     for (const e of state.events || []) if (e.type === 'shock') power.port.postMessage({ shock: [e.power, e.kind, e.n] });

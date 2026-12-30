@@ -114,7 +114,7 @@ export const PAUSE = Object.freeze({
 export const MUSIC = Object.freeze({ rack: 'MUSIC: NEW', score: 'MUSIC: AULD' });
 
 /** The line shown when N switches the sound. */
-export const SOUND = Object.freeze({ on: 'SOUND ON', off: 'SOUND AFF' });
+export const SOUND = Object.freeze({ on: 'SOUND ON', off: 'SOUND AFF', still: 'SOUND IS AFF. N PITS IT ON', failed: 'NAE SOUND. RELOAD THE PAGE', waiting: 'NAE SOUND YET. CLICK THE MAP' });
 
 export const NOTES = Object.freeze({
   heading: 'FIELD NOTES',

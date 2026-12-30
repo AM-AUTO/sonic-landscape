@@ -11,7 +11,7 @@ export async function createRack(ctx, { seed = 1 } = {}) {
   return {
     has: (id) => !failed && !!GLENS[id],
     async load(def, state = null) {
-      const G = GLENS[def.id], run = ++runs, sample = await recording(G.track.owl.file); if (run !== runs) return; level = def; ear = new Listener(def, G.track); joined = false; const join = state ? ear.joined(state) : null;
+      const G = GLENS[def.id], run = ++runs, sample = await Promise.race([recording(G.track.owl.file), new Promise((r) => setTimeout(() => r(null), 5000))]); if (run !== runs) return; level = def; ear = new Listener(def, G.track); joined = false; const join = state ? ear.joined(state) : null;
       node.port.postMessage({ load: { id: def.id, sample, seed: (seed + 7919 * runs) >>> 0, join } }); joined = true;
     },
     update(state) { if (ear && joined && state.level && level.id === state.level.id) node.port.postMessage(ear.read(state)); },

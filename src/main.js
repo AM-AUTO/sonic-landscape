@@ -81,6 +81,7 @@ if (params.has('music')) music = params.get('music') === 'old' ? 'score' : 'rack
 let soundOff = false;
 try { soundOff = localStorage.getItem(SOUND_KEY) === 'off'; } catch { /* storage unavailable */ }
 let soundLineT = 0;
+let soundFailed = false, noSoundT = 0, wasPlaying = false, soundLine = '';
 let fade = 1;                                  // 1 sounding … 0 held
 let silentFor = 0;                             // seconds at silence while held
 let sentVolume = 1;                            // what the music was last told
@@ -112,7 +113,17 @@ function toggleSound() {
   soundOff = !soundOff;
   try { localStorage.setItem(SOUND_KEY, soundOff ? 'off' : 'on'); } catch { /* storage unavailable */ }
   sendVolume();
-  soundLineT = SOUND_LINE;
+  soundLineT = SOUND_LINE; soundLine = soundOff ? SOUND.off : SOUND.on;
+}
+/** Silence is never left unexplained: switched off on an earlier visit, not started, or held back by the browser. */
+function explainSilence(dt) {
+  const playing = ui.screen === 'play';
+  if (playing && !muted) {
+    if (!wasPlaying && soundOff) { soundLineT = 6; soundLine = SOUND.still; }
+    noSoundT = audio && audioCtx.state === 'running' ? 0 : noSoundT + dt;
+    if (soundFailed || noSoundT > 3) { soundLineT = 0.5; soundLine = soundFailed ? SOUND.failed : SOUND.waiting; }
+  }
+  wasPlaying = playing;
 }
 /** The pause sheet: with a line to change the music where a glen has both. */
 function pauseItems() {
@@ -127,7 +138,7 @@ function switchMusic() {
 }
 /** One short line at the top of whatever screen is up. */
 function drawSoundLine() {
-  const g = canvas.getContext('2d'), text = soundOff ? SOUND.off : SOUND.on;
+  const g = canvas.getContext('2d'), text = soundLine;
   const w = measureText(text, { spacing: 2 }) + 16, x = Math.round((canvas.width - w) / 2);
   const y = ui.screen === 'play' || ui.screen === 'pause' || ui.screen === 'complete' ? 15 : 3;   // under the HUD's top bar
   g.save();
@@ -155,7 +166,7 @@ function startAudio() {
       const level = loading ? loading.level : game.level;
       if (ui.screen !== 'title' && ui.screen !== 'select' && level) audio.setLevel(level);
     })
-    .catch((err) => { console.error('audio failed to start', err); });
+    .catch((err) => { soundFailed = true; console.error('audio failed to start', err); });
 }
 window.addEventListener('pointerdown', startAudio, { passive: true });
 window.addEventListener('keydown', startAudio);
@@ -662,6 +673,7 @@ function frame(now) {
   ui.completed = game.progress.completed;
   ui.progress = game.progress;
   renderer.draw(ui.screen === 'title' || ui.screen === 'select' || ui.screen === 'unfold' ? null : game.state, ui);
+  explainSilence(dtReal);
   if (soundLineT > 0) { soundLineT -= dtReal; drawSoundLine(); }
 }
 
