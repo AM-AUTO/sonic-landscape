@@ -15,6 +15,7 @@ registerProcessor('glen', class extends AudioWorkletProcessor {
   process(_, [o]) {
     const P = this.p; if (!P || !this.begun) return true; const n = o[0].length, r = o[1] || o[0]; this.idle += n / sampleRate; const to = this.idle > 0.35 ? 0 : 1; if (!to && this.g < 0.001) return true;
     P.process(o[0], r, n); for (let i = 0; i < n; i++) { this.g += (to - this.g) * 0.0002; o[0][i] *= this.g; if (r !== o[0]) r[i] *= this.g; }
+    const M = P.mood, key = P.n + (M.odd || '') + M.storm; if (key !== this.key) { this.key = key; this.port.postMessage({ now: { ...M, beat: Math.max(0, P.n) / 4, bpm: P.bpmNow, at: currentTime, pcs: P.chord.pad.concat(P.chord.bass).map((m) => m % 12) } }); }
     if (P.rephased) { P.rephased = false; this.port.postMessage({ t0: currentTime }); }
     return true;
   }

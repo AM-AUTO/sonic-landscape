@@ -39,6 +39,10 @@ function lay(world) {
     const s = spot(9); if (!s || !ok(s.x, s.y, stanes.length ? 11 : 9) || stanes.some((d) => Math.hypot(d.x - s.x, d.y - s.y) < 30) || dykes.some((d) => Math.hypot(d.x - s.x, d.y - s.y) < 9)) continue;
     stanes.push({ id: stanes.length, kind: KINDS[(start + stanes.length) % 4], x: s.x, y: s.y });
   }
+  // each kind stands where there is a use for it: iron by a wall, thunder among walls, hollow by water, glass on the flat
+  const wall = (q) => Math.min(...dykes.map((d) => Math.hypot(d.x - q.x, d.y - q.y))), walls = (q) => -dykes.filter((d) => Math.hypot(d.x - q.x, d.y - q.y) < 45).length + wall(q) / 1000, flat = (q) => world.slopeAt(q.x, q.y);
+  const water = (q) => { for (let r = 4; r < 60; r += 4) for (let a = 0; a < 6.28; a += 0.52) { const c = world.coverAt(q.x + Math.cos(a) * r, q.y + Math.sin(a) * r); if (c === COVER.DEEP || c === COVER.SHALLOW) return r; } return 99; }, use = { airn: wall, howe: water, thunner: walls, gless: flat }, left = stanes.slice();
+  for (let i = 0; left.length; i++) { const kind = KINDS[(start + i) % 4], q = left.reduce((a, b) => (use[kind](b) < use[kind](a) ? b : a)); q.kind = kind; left.splice(left.indexOf(q), 1); }
   cache.set(world, (got = { dykes, stanes })); return got;
 }
 export const dykesOf = (world) => lay(world).dykes;

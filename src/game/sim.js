@@ -382,15 +382,22 @@ export class Game {
   /** The stones that change ours: taken by rolling through them. And the blows that carry through the ground. */
   _powers(s, p, dt, events) {
     if (s.power && (s.power.left -= dt) <= 0) { events.push({ type: 'power', kind: null, was: s.power.kind }); s.power = null; }
-    if (!p.sunk && p.z < 4) for (const q of s.stanes) if (s.t >= q.back && Math.abs(q.x - p.x) < 2.8 && Math.abs(q.y - p.y) < 2.8) { q.back = s.t + STANE_BACK; const secs = POWERS[q.kind].secs; s.power = { kind: q.kind, left: secs, secs }; events.push({ type: 'power', kind: q.kind, x: q.x, y: q.y }); }
+    if (!p.sunk && p.z < 4) for (const q of s.stanes) if (s.t >= q.back && Math.abs(q.x - p.x) < 2.8 && Math.abs(q.y - p.y) < 2.8) { q.back = s.t + STANE_BACK; const secs = POWERS[q.kind].secs; s.power = { kind: q.kind, left: secs, secs }; events.push({ type: 'power', kind: q.kind, x: q.x, y: q.y }); this._show(q.kind, s, p, events); }
     const kind = s.power && s.power.kind; let force = 0, r = 0;
     for (const e of events) {
       const f = e.type === 'land' ? e.impact : e.type === 'hit' ? Math.min(1, e.vn / 14) : e.type === 'sling' ? e.power * 0.8 : 0; if (!f || f <= force) continue;
-      if (kind === 'thunner' && f > 0.12) { force = f; r = 6 + 9 * f; } else if (kind === 'airn' && e.type === 'land' && f > 0.25) { force = f; r = 3 + 4 * f; } else if (kind === 'gless' && e.type !== 'sling' && f > 0.72) { force = 1; r = 12; } else if (e.type === 'land' && f > 0.7) { force = f; r = 3.5; }
+      if (kind === 'thunner' && f > 0.12) { force = f; r = e.type === 'sling' ? 14 : 6 + 9 * f; } else if (kind === 'airn' && e.type === 'land' && f > 0.25) { force = f; r = 3 + 4 * f; } else if (kind === 'gless' && e.type !== 'sling' && f > 0.72) { force = 1; r = 12; } else if (e.type === 'land' && f > 0.7) { force = f; r = 3.5; }
     }
     if (!force || s.t - this._shockT < 0.4) return; this._shockT = s.t;
     const n = this.structures.blast(p.x, p.y, r, force, s.t, events); if (kind || n) events.push({ type: 'shock', kind: kind || null, x: p.x, y: p.y, r, power: force, n });
     if (kind === 'gless') { events.push({ type: 'power', kind: null, was: 'gless', burst: true }); s.power = null; }
+  }
+
+  /** a stone just changed does what it can do now, once, unasked */
+  _show(kind, s, p, events) {
+    if (kind === 'howe') popStone(p, 9, events);
+    else if (kind === 'gless') { const v = Math.hypot(p.vx, p.vy), k = v > 0.5 ? Math.min(2, Math.max(v + 6, 14) / v) : 1; p.vx *= k; p.vy *= k; }
+    else { const r = kind === 'thunner' ? 15 : 8, n = this.structures.blast(p.x, p.y, r, 1, s.t, events); events.push({ type: 'shock', kind, x: p.x, y: p.y, r, power: 1, n }); this._shockT = s.t; }
   }
 
   /** the way a push would go from where the stone is now */

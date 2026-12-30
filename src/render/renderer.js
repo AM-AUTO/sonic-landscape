@@ -24,6 +24,7 @@ import { buildSheetSteps, palettesFor, createBlitter, bankThreshold, ROLE } from
 import { createLasting } from './lasting.js';
 import { createRecordScreen } from './recordscreen.js';
 import { thumbSheet, SIDE } from './playback.js';
+import { BANNER } from '../text.js';
 import { createUnfold } from './unfold.js';
 import { drain } from './slice.js';
 import { LVL_OFF, bakeMapSteps, bakeOverview, gatePlacement } from './mapbake.js';
@@ -514,8 +515,8 @@ export function createRenderer(canvas) {
   let builtFor = null;
   const structured = (id) => { const l = R.world.structures; if (l) for (let i = 0; i < l.length; i++) if (l[i].poiId === id) return true; return false; };
   /** one name per landmark, on a stalk with its height; by ear it shows only once found, on the blank sheet once surveyed */
-  function drawNames(state, rule) {
-    const know = state.knowledge || {}, e = {}, taken = [];
+  function drawNames(state, rule, sign) {
+    const know = state.knowledge || {}, e = {}, taken = sign ? [sign] : [];
     const want = new Set((state.chainProgress || []).filter((c) => !c.resonating && c.nearest).map((c) => c.nearest.id || c.nearest.poiId)), at = (q) => want.has(q.id) || (state.chainProgress || []).some((c) => !c.resonating && c.nearest && Math.hypot(c.nearest.x - q.x, c.nearest.y - q.y) < 1.5);
     const near = (R.world.pois || []).map((q) => ({ q, d: Math.hypot(q.x - state.player.x, q.y - state.player.y) })).filter((o) => o.d < 105 || at(o.q)).sort((m, n) => at(n.q) - at(m.q) || m.d - n.d);
     for (const { q, d } of near) {
@@ -528,7 +529,7 @@ export function createRenderer(canvas) {
       if (Math.abs(x - R.stoneScreen.x) < half + 12 && Math.abs(y - R.stoneScreen.y) < 22) continue;
       if (rule !== 'blank' && x + half > SW - MINI - 8 && y < STRIP_H + MINI + 8) continue;
       if ((state.t || 0) < 5.5 && y < 78 && Math.abs(x - SW / 2) < 130 + half) continue;                 // the title card is there
-      if (taken.some((t) => Math.abs(t.x - x) < t.half + half && Math.abs(t.y - y) < 15)) continue;
+      if (taken.some((t) => Math.abs(t.x - x) < t.half + half && Math.abs(t.y - y) < 18)) continue;
       taken.push({ x, y, half });
       const goal = rule === 'normal' && at(q), ink = goal ? PAL.ember : land.white ? PAL.ink : PAL.fog, bg = land.white ? PAL.snow : PAL.ink, tx = clamp(x, half + 2, SW - half - 2);
       for (let yy = y + 7; yy < foot - 3.2 * e.s; yy++) { px(ctx, x, yy, ink); if (goal) px(ctx, x + 1, yy, ink); }
@@ -608,12 +609,16 @@ export function createRenderer(canvas) {
     if (rule === 'blank') { o.lut = o.lutB = survey.day; o.veil = o.veilB = survey.dayVeil; o.pool = null; o.bankT = 256; }
     const calmed = reducedMotion();
     if (!state.player) { R.blit(fb, R.sheet, camX, camY, Object.assign(o, { lut: plainLut, lutB: plainLut, veil: plainLut, veilB: plainLut, pool: null, bankT: 256 })); finish(fb); ctx.putImageData(fbImg, 0, 0); return true; }
-    if (wakes.note(state, awakeOf(state), R.clock)) { S.wakeT = R.contactT = R.clock; land.wake(pl.x, pl.y, R.clock); }
+    if (wakes.note(state, awakeOf(state), R.clock)) { S.wakeT = R.contactT = R.clock; const q = (R.world.pois || []).reduce((a, b) => (!a || Math.hypot(b.x - pl.x, b.y - pl.y) < Math.hypot(a.x - pl.x, a.y - pl.y) ? b : a), null); land.wake(q ? q.x : pl.x, q ? q.y : pl.y, R.clock, q && q.type); }
     if (rule === 'blank' && !dim) print.update(state, R.clock);
     const L = rule === 'ear' && state.lamp ? state.lamp : ZERO, ease = Math.min(1, dt * 3);
     S0.lx = (S0.lx || 0) + (L.x - (S0.lx || 0)) * ease; S0.ly = (S0.ly || 0) + (L.y - (S0.ly || 0)) * ease; lampNow.x = S0.lx; lampNow.y = S0.ly;
     const gate = state.gate || {}, chain = (R.world.gate && R.world.gate.chain && R.world.gate.chain.length) || 3;
+    // how wild it is: the music first, then the stone's own pace and blows; it comes on fast and settles slowly
+    const M = ui.mood, sp01 = clamp((pl.speed || 0) / 20, 0, 1), jolt = clamp(1 - (R.clock - S.shakeT) / 1.4, 0, 1) * clamp((S.shakeA || 0) / 3, 0, 1), want = clamp((M ? 0.8 * M.storm + 0.25 * sp01 * (0.3 + M.storm) : 0.75 * sp01) + 0.35 * jolt + (state.power ? 0.12 : 0), 0, 1);
+    R.storm = (R.storm || 0) + (want - (R.storm || 0)) * (1 - Math.exp(-dt * (want > (R.storm || 0) ? 3.5 : 0.9)));
     Object.assign(landO, {
+      storm: R.storm, odd: M ? M.odd : null, power: state.power ? state.power.kind : null, gesture: state.gesture || null,
       x: pl.x, y: pl.y, z: pl.z || 0, vx: pl.vx || 0, vy: pl.vy || 0, clock: R.clock, beat, dt, still: !!dim, calm: calmed, structures: state.structures, awake: (id) => isAwake(state, id), lamp: lampNow,
       wind: weather && weather.wind, lie: rule === 'lies' ? state.lie : null, printed: rule === 'blank' ? print.printed : null, open: state.gateOpen ? 1 : gate.phase === 'opening' ? clamp(gate.p || 0, 0, 1) * 0.98 + 0.02 : 0,
       stanes: state.stanes, time: state.t, grip: rule === 'blank' ? clamp((state.survey || 0) * 2, 0, 1) : clamp(awakeOf(state).length / (chain + 1), 0, 1), focus: !!pl.grip, lift: stoneLift(pl),
@@ -623,13 +628,22 @@ export function createRenderer(canvas) {
     R.parts.clear(); R.ripples.length = 0; R.yaw = land.yaw;
     ctx.putImageData(fbImg, 0, 0);
     if (!dim && ui.aim && state.sling) drawAim(state, ui.aim);
-    drawNames(state, rule);
+    drawNames(state, rule, dim ? null : drawPowers(state));
     if (!dim) {
       const x = R.stoneScreen.x + 16, y = R.stoneScreen.y - 20;
       drawText(ctx, String(Math.round(land.at(pl.x, pl.y))), x, y, PAL.ember, { font: 'small', halo: land.white ? PAL.snow : PAL.ink });
     }
     R.cam.drawX = camX; R.cam.drawY = camY;
     return true;
+  }
+  /** what a stone that changes ours is, said over it from a way off; and while it lasts, what ours can do now and for how long */
+  const ui0 = () => R.ui || {};
+  function drawPowers(state) {
+    const p = state.player, hi = land.white ? PAL.ink : PAL.snow, lo = land.white ? PAL.snow : PAL.ink, e = {}; let best = null, box = null;
+    for (const q of (ui0().message && R.ui.messageT > 0 ? [] : state.stanes) || []) { const d = Math.hypot(q.x - p.x, q.y - p.y); if ((state.t || 0) >= q.back && d < 60 && (!best || d < best.d)) best = { q, d }; }
+    if (best && land.project(best.q.x, best.q.y, 0, e) && e.x > 0 && e.x < SW) { const T = BANNER.power[best.q.kind], r = clamp(1.5 * e.s, 3, 15), y = Math.max(STRIP_H + 4, Math.round(e.y - r * 4 - 17)), h = T.does.length * 2.6 + 4, x = clamp(Math.round(e.x), h, SW - h); if (y < SH - 60) { drawText(ctx, T.name, x, y, hi, { align: 'center', halo: lo }); if (best.d < 38) drawText(ctx, T.does, x, y + 10, hi, { font: 'small', align: 'center', halo: lo }); box = { x, y: y + 5, half: best.d < 38 ? h : 24 }; } }
+    const P = state.power; if (!P) return box; const T = BANNER.power[P.kind], w = 176, x = (SW - w) >> 1, y = SH - 55; if (P.left < 4 && Math.floor(R.clock * 6) % 2) return box;
+    ctx.fillStyle = hi; ctx.fillRect(x - 1, y - 1, w + 2, 24); ctx.fillStyle = lo; ctx.fillRect(x, y, w, 22); drawText(ctx, T.name, x + 5, y + 3, hi, {}); drawText(ctx, String(Math.ceil(P.left)), x + w - 5, y + 3, hi, { align: 'right' }); drawText(ctx, T.does, x + 5, y + 13, hi, { font: 'small' }); ctx.fillStyle = hi; ctx.fillRect(x, y + 20, Math.round(w * P.left / P.secs), 2); return box;
   }
   /** the way the push would go: a line over the ground that thins as it slows, lifted where the land throws the stone up */
   function drawAim(state, a) {
@@ -710,7 +724,7 @@ export function createRenderer(canvas) {
     resize();
   }
 
-  const renderer = { get yaw() { return land.yaw; }, lean: (x, y) => land.lean(x, y), setWorld, prepareWorld, draw, part, shock, power, flashContour, ripple, pulse, impact, gesture, hop, skim, resize, _R: R, get scale() { return R.scale; }, fx: R.fx, onLightning: (cb) => R.fx.onLightning(cb) };
+  const renderer = { land, get yaw() { return land.yaw; }, lean: (x, y) => land.lean(x, y), setWorld, prepareWorld, draw, part, shock, power, flashContour, ripple, pulse, impact, gesture, hop, skim, resize, _R: R, get scale() { return R.scale; }, fx: R.fx, onLightning: (cb) => R.fx.onLightning(cb) };
   R.stone = freshStone();
   return renderer;
 }

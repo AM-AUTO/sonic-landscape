@@ -54,10 +54,10 @@ const MAKE = {
       o[6] = L.air; o[7] = s[3]; o[8] = s[4];
     };
   },
-  clock(sr) {
+  clock(sr, R) {
     let ph = 0, n = 0, g = 0; const rs = rise();
     return (i, k, o) => {
-      if (rs(i[1])) { ph = 0; n = 0; g = 0; }
+      if (rs(i[1])) { ph = 0; n = 0; g = 0; } if (R.sync) { R.sync = false; ph = 0.99999; n = 959; }
       const f = k[0] / 60 * 4 * Math.pow(2, i[0] * 2), len = n % 2 ? 1 - k[1] : 1 + k[1];
       ph += f / sr / len; if (ph >= 1) { ph -= 1; n = (n + 1) % 960; g = Math.floor(sr * 0.012); }
       const on = g > 0 ? (g--, 1) : 0;

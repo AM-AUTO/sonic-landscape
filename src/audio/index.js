@@ -50,7 +50,7 @@ export async function createAudio(ctx, { seed = 1, music = 'rack' } = {}) {
   const owls = createOwls(ctx, old.power, { seed });
   let level = null, vol = 1, last = null;
   /** pitch classes an owl may land on now */
-  const pcs = () => { if (patched()) return [9, 4, 7, 11]; try { const c = old.score.places.chord(), l = (c.pad || c.v || []).filter(Number.isFinite).map((m) => ((m % 12) + 12) % 12); return l.length ? l : [9, 4]; } catch (e) { return [9, 4]; } };
+  const pcs = () => { if (patched()) return (rack.mood && level.id !== 'corryvreckan' && rack.mood.pcs) || [9, 4, 7, 11]; try { const c = old.score.places.chord(), l = (c.pad || c.v || []).filter(Number.isFinite).map((m) => ((m % 12) + 12) % 12); return l.length ? l : [9, 4]; } catch (e) { return [9, 4]; } };
   const patched = (id = level && level.id) => music === 'rack' && !!rack && rack.has(id);
   const volumes = () => { const p = patched(); old.setMasterVolume(p ? 0 : vol); if (rack) rack.volume(p ? vol : 0); owls.volume(vol); };
   const put = async (state) => { const def = level; if (patched()) await rack.load(def, state); else { if (rack) rack.stop(); await old.setLevel(def); } if (level === def) volumes(); };
@@ -61,6 +61,8 @@ export async function createAudio(ctx, { seed = 1, music = 'rack' } = {}) {
     update(state) { if (state.level && (!level || state.level.id !== level.id)) this.setLevel(state.level); last = state; if (patched()) rack.update(state); else old.update(state); owls.update(state, both.clock(), pcs(), patched()); },
     recordSeconds(state) { return patched() ? 27 : old.recordSeconds(state); },
     clock() { return patched() ? rack.clock() : old.clock(); },
+    /** how wild the music is, for the picture: { storm, odd } or null when the first score is playing */
+    mood() { return patched() ? rack.mood : null; },
     finaleCue() { return patched() ? null : old.finaleCue(); },
     setMasterVolume(v) { vol = v; volumes(); },
     /** 'rack' or 'score'; heard at once, from where the stone now is */

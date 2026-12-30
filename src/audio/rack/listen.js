@@ -2,7 +2,7 @@
 import { signals } from '../../../desk/rack.js';
 const num = (v, d = 0) => (Number.isFinite(v) ? v : d);
 export class Listener {
-  constructor(level, track) { this.keys = track.keys; this.whirl = (level.physics && level.physics.whirl) || { x: -999, y: -999 }; this.chain = (level.gate && level.gate.chain) || []; this.woken = new Set(); this.band = null; this.open = false; this.opening = false; this.done = false; this.playing = false; this.over = false; }
+  constructor(level, track) { this.keys = track.keys; this.whirl = (level.physics && level.physics.whirl) || { x: -999, y: -999 }; this.heights = track.heights || null; this.near = (track.near || []).map((id) => (level.pois || []).find((p) => p.id === id)).filter(Boolean); this.chain = (level.gate && level.gate.chain) || []; this.woken = new Set(); this.band = null; this.open = false; this.opening = false; this.done = false; this.playing = false; this.over = false; }
   /** what is already true of a run joined part way */
   joined(state) {
     const awake = state.awake || []; for (const a of awake) this.woken.add(a.poiId); this.open = !!state.gateOpen; this.opening = this.open || !!(state.gate && state.gate.phase === 'opening'); this.done = !!state.levelComplete;
@@ -30,6 +30,9 @@ export class Listener {
     if (!this.opening && state.gate && state.gate.phase === 'opening') { this.opening = true; out.push(['opening', { seconds: num(state.gate.opensAt, 18) - num(state.t) }]); }
     if (!this.open && state.gateOpen) { this.open = true; out.push(['open', {}]); }
     if (!this.done && state.levelComplete) { this.done = true; out.push(['complete', {}]); }
+    // a glen's own floor and top fill the height jack, and the places it names pull as the whirlpool does
+    const at = show || p; if (this.heights) { const [lo, hi] = this.heights; land.height = Math.max(0, Math.min(1, (num(show ? show.elev : p.elevation) - lo) / (hi - lo))); }
+    if (this.near.length) land.gulf = Math.max(0, ...this.near.map((q) => 1 - Math.hypot(q.x - num(at.x), q.y - num(at.y)) / 75));
     land.pull = !show && state.sling ? num(state.sling.power) : 0;
     land.power = !show && state.power && !state.levelComplete ? state.power.kind : null;
     return { land, events: out };

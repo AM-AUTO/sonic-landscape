@@ -40,3 +40,23 @@ a **bed**, patched on the desk, with a **track** over it. So far: Corryvreckan. 
 
 ## The colour of each glen
 `src/render/lights.js` DYES: one colour of its own per glen, worn by one thing there. Red belongs to what is happening now, in all of them.
+
+## All eight glens
+
+`src/audio/rack/glens.js` says which bed each glen plays. Corryvreckan has its own; the others play the desk's starting patches straight from
+`desk/patches.js`, with no cable added and nothing changed, so an edit there is heard in the game.
+
+| Glen | Patch | What the track does |
+|---|---|---|
+| Ben Cruachan | Broken clock | the patch's clock is the track's; its loudest thing is a door shutting |
+| Glen Lyon | Contour lines | no drums; a choir of one hoot, wider and never harder |
+| The Cuillin | The washtub | three magnetic places pull the patch as the whirlpool does; half-time, few drums |
+| Rannoch Moor | Peat acid | dub under the line; the peak takes the line away |
+| Cairngorm | White-out | single blows far apart; the peak is a silence, then a slam |
+| Glen Coe | The washtub, then Broken clock | drums too fast against a lament too slow; the drums stop and the lament does not |
+| Ben Nevis | all five in turn | one patch to a place, then Corryvreckan's bed alone |
+
+A track names its stages by how many keys are awake (`k1`, `k2` ..). `beds` gives a stage its own patch, `heights` the glen's floor and top,
+`near` the places that drive the washtub's pull, `oddEvery` the seconds between things going wrong, `storm` in a scene how wild the picture is.
+
+The picture follows `audio.mood()`: `{ storm, odd }`. Check flashing at its worst with `node tools/v3-flash.mjs <ids> 24 --storm`.

@@ -415,8 +415,7 @@ function handleEvents(events) {
         saveSoon();                                       // what is broken stays broken
         break;
       case 'power':
-        renderer.power?.(ev);
-        if (ev.kind) say(BANNER.power[ev.kind].title, { kind: 'artefact', sub: BANNER.power[ev.kind].sub, dur: 3.5, now: !ui.messageT || ui.messageKind !== 'artefact' });
+        renderer.power?.(ev); if (ev.kind) showT = 0.9;
         break;
       case 'shock':
         renderer.shock?.(ev);
@@ -581,7 +580,7 @@ function beatAt(clock, ago) {
  * look along the shot, so the pull never has to be corrected for the turning. Straight back throws straight ahead.
  */
 const DRAW_TIME = 0.22;        // how fast the world runs while a moving stone is held
-let aimT = -1, aimPath = []; let aim = null, shot = null, slow = 1;
+let aimT = -1, aimPath = []; let aim = null, shot = null, slow = 1, showT = 0;
 function readSling() {
   const s = input.sling();
   if (ui.screen !== 'play' || !game.state) { aim = null; shot = null; return; }
@@ -604,11 +603,13 @@ function frame(now) {
   readSling();
   if (aim && !(ui.time - aimT < 0.03)) { aimT = ui.time; aimPath = game.foresee(aim.hx, aim.hy, aim.power, 2.4); }
   if (aim) aim.path = aimPath; ui.aim = aim;
+  ui.mood = audio && audio.mood ? audio.mood() : null;
   ui.clock = audio && typeof audio.clock === 'function' ? audio.clock() : null;   // beat phase for the sim and the renderer
 
   const playing = ui.screen === 'play' || ui.screen === 'complete';
   if (playing && game.state) {
-    slow += ((aim && game.player.speed > 0.6 && !game.player.airborne ? DRAW_TIME : 1) - slow) * Math.min(1, dtReal * 14);
+    showT = Math.max(0, showT - dtReal);          // a stone just changed: a breath of slow time to see what it did
+    slow += ((showT > 0 ? 0.35 : aim && game.player.speed > 0.6 && !game.player.airborne ? DRAW_TIME : 1) - slow) * Math.min(1, dtReal * 14);
     accumulator += dtReal * SPEED * slow;
     let steps = 0;
     const maxSteps = 8 * SPEED;
